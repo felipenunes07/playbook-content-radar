@@ -506,10 +506,13 @@ Deno.serve(async (request) => {
       .select('id')
       .in('source', ['prospect_enrich', 'prospect_company_backfill'])
       .eq('status', 'running')
-      .gte('started_at', new Date(Date.now() - 8 * 60000).toISOString())
+      // Janela de 3 min (era 8): o runtime mata a function em ~150s, então nenhuma
+      // rodada legítima passa disso. Um run travado prendia o cron por 8 min
+      // (11/09/2026 13:36 → 13:46); agora custa no máximo um tick e meio.
+      .gte('started_at', new Date(Date.now() - 3 * 60000).toISOString())
       .limit(1);
     if (activeRuns?.length) {
-      return json({ success: false, busy: true, error: 'Já existe uma análise em andamento. Aguarde ela terminar (ou até 8 minutos, se tiver travado).' });
+      return json({ success: false, busy: true, error: 'Já existe uma análise em andamento. Aguarde ela terminar (ou até 3 minutos, se tiver travado).' });
     }
 
     runId = await startRun(client, runSource);
