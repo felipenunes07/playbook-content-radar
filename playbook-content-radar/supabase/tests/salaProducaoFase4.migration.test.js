@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-const read = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+// CRLF → LF: no Windows o git pode trazer o SQL com CRLF e os replace de várias linhas não acham o trecho.
+const read = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 
 const STORAGE_STUB = read('./sql/00_storage_stub.sql');
 const SCHEMA_ATUAL = read('./sql/00_schema_atual.sql');

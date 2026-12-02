@@ -1,0 +1,135 @@
+/* Revisão dos bots. A base visual vem de ideaProduction.css (classes ipw-*,
+   iguais às da Sala de produção). Aqui só o que a Sala não tem: prévia de
+   mídia, "o que mudou", status e os botões de decisão. Só variáveis do app
+   (src/styles.css :root); nenhuma cor solta. */
+
+/* abas: 7 status em vez das 4 etapas da Sala; rolam na horizontal se faltar espaço */
+.brq-stage-nav{display:flex;overflow-x:auto;scrollbar-width:none}
+.brq-stage-nav::-webkit-scrollbar{display:none}
+.brq-stage-nav button{flex:1 0 auto}
+
+/* status com as cores de voto do app */
+.brq-status{display:inline-flex;align-items:center;gap:3px;font-size:10px;font-weight:800;white-space:nowrap}
+.brq-status.is-waiting{color:var(--linkedin-blue)}
+.brq-status.is-adjust{color:var(--vote-amber)}
+.brq-status.is-approved{color:var(--vote-green)}
+.brq-status.is-rejected{color:var(--vote-red)}
+.brq-status.is-scheduled,.brq-status.is-published,.brq-status.is-other{color:var(--linkedin-mid-gray)}
+.ipw-inspector-title .brq-status{font-size:11px;letter-spacing:.035em;text-transform:uppercase}
+.brq-inspector .ipw-source-line{flex-wrap:wrap;gap:4px 14px}
+.brq-inspector .ipw-source-line span{display:inline-flex;align-items:center;gap:4px}
+
+/* filtros no trilho da fila, no formato da busca da Sala */
+.brq-filters{display:grid;gap:8px;margin:0 14px 12px}
+.brq-filters .ipw-search{margin:0;gap:10px}
+.brq-filters .ipw-search>span{flex:0 0 74px;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+.brq-filters select{width:100%;height:38px;border:0;outline:0;background:transparent;color:var(--linkedin-dark-gray);font:inherit;font-size:13px}
+.ipw-work-thumb svg{color:var(--linkedin-mid-gray)}
+
+/* avisos */
+.brq-notice{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 14px;padding:11px 14px;border:1px solid currentColor;border-radius:var(--radius-sm);font-size:13px;line-height:1.45}
+.brq-notice>svg{flex:0 0 auto}
+.brq-notice>span{flex:1 1 220px;min-width:0}
+.brq-notice.is-ok{background:var(--vote-green-bg);color:var(--vote-green)}
+.brq-notice.is-warn{background:var(--vote-amber-bg);color:var(--vote-amber)}
+.brq-notice.is-error{background:var(--vote-red-bg);color:var(--vote-red)}
+.brq-notice-close{display:grid;place-items:center;width:28px;height:28px;border:0;background:transparent;color:inherit;cursor:pointer}
+.brq-inspector>.brq-notice{margin:16px 30px 0}
+
+/* prévia */
+.brq-preview{display:flex;flex-direction:column;gap:12px}
+.brq-video{display:block;width:100%;max-height:70vh;aspect-ratio:9/16;border-radius:var(--radius-sm);background:var(--li-bg-dark);object-fit:contain}
+.brq-video.is-compact{max-height:200px}
+.brq-single-image{display:block;width:100%;max-height:70vh;border-radius:var(--radius-sm);background:var(--linkedin-blue-light);object-fit:contain}
+.brq-missing{display:flex;align-items:center;justify-content:center;gap:8px;min-height:110px;padding:14px;background:var(--vote-red-bg);color:var(--vote-red);font-size:12px;text-align:center}
+.brq-carousel{border:1px solid var(--linkedin-light-gray);border-radius:var(--radius-sm);background:var(--li-bg-light);box-shadow:var(--shadow-linkedin)}
+.brq-carousel-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;background:var(--li-bg-dark)}
+.brq-carousel-track::-webkit-scrollbar{display:none}
+.brq-carousel-track:focus-visible{outline:2px solid var(--linkedin-blue);outline-offset:-2px}
+.brq-slide{flex:0 0 100%;display:grid;place-items:center;margin:0;aspect-ratio:4/5;max-height:70vh;scroll-snap-align:center}
+.brq-slide img{width:100%;height:100%;object-fit:contain;user-select:none}
+.brq-carousel-bar{display:flex;align-items:center;gap:10px;padding:8px 10px}
+.brq-carousel-bar .ipw-secondary-action{min-height:40px;padding:0 12px}
+.brq-carousel-bar .ipw-secondary-action:disabled{opacity:.4;cursor:default}
+.brq-dots{display:flex;flex:1;justify-content:center;gap:6px}
+.brq-dots button{width:8px;height:8px;padding:0;border:0;border-radius:50%;background:var(--linkedin-light-gray);cursor:pointer}
+.brq-dots button.is-active{background:var(--linkedin-blue)}
+.brq-counter{color:var(--linkedin-dark-gray);font-size:12px;font-weight:800;font-variant-numeric:tabular-nums}
+.brq-embed{display:flex;flex-direction:column;gap:4px}
+.brq-embed iframe{display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:var(--radius-sm);background:var(--li-bg-dark)}
+.brq-embed.is-vertical iframe{aspect-ratio:9/16;max-height:70vh}
+.brq-embed .ipw-inline-link{margin-top:6px}
+
+/* textos do painel 02 */
+.brq-inspector .ipw-angle-block>span{display:inline-flex;align-items:center;gap:5px}
+.brq-pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.brq-muted{margin:0;color:var(--linkedin-mid-gray);font-size:12px}
+.brq-links{display:flex;flex-direction:column;gap:8px;margin:8px 0 0;padding:0;list-style:none}
+.brq-links li{display:flex;flex-direction:column;gap:2px}
+.brq-links .ipw-inline-link{margin-top:0}
+.brq-links small{color:var(--linkedin-mid-gray);font-size:11px}
+.brq-related{margin-top:6px}
+.brq-related .ipw-review-item{color:var(--linkedin-blue)}
+.brq-history{display:flex;flex-direction:column;gap:8px;margin:8px 0 0;padding:0;list-style:none}
+.brq-history li{padding:9px 12px;border-left:3px solid var(--linkedin-light-gray);background:var(--linkedin-bg)}
+.brq-history li.is-approve{border-left-color:var(--vote-green)}
+.brq-history li.is-adjust{border-left-color:var(--vote-amber)}
+.brq-history li.is-reject{border-left-color:var(--vote-red)}
+.brq-history li>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px}
+.brq-history strong{font-size:13px}
+.brq-history small{color:var(--linkedin-mid-gray);font-size:11px}
+.brq-history p{margin:5px 0 0}
+
+/* o que mudou */
+.brq-trigger{margin:9px 0 10px;padding:9px 12px;border-left:3px solid var(--vote-amber);background:var(--vote-amber-bg);color:var(--linkedin-dark-gray);font-size:13px;line-height:1.55}
+.brq-trigger small{display:block;margin-bottom:2px;color:var(--vote-amber);font-size:11px;font-weight:800}
+.brq-diff-row+.brq-diff-row{margin-top:10px}
+.brq-diff-row h4{margin:0 0 5px;color:var(--linkedin-mid-gray);font-size:10px;font-weight:850;letter-spacing:.07em;text-transform:uppercase}
+.brq-diff-cols{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.brq-diff-cols>div{min-width:0;padding:9px 10px;border:1px solid var(--linkedin-light-gray)}
+.brq-diff-cols>div>small{display:block;margin-bottom:4px;font-size:10px;font-weight:850;letter-spacing:.05em;text-transform:uppercase}
+.brq-diff-cols .is-before{background:var(--vote-red-bg)}
+.brq-diff-cols .is-before>small{color:var(--vote-red)}
+.brq-diff-cols .is-after{background:var(--vote-green-bg)}
+.brq-diff-cols .is-after>small{color:var(--vote-green)}
+.brq-diff-cols p,.brq-diff-cols ul{margin:0;font-size:13px}
+.brq-diff-cols ul{padding-left:16px}
+.brq-mini-media{display:grid;grid-template-columns:repeat(auto-fill,minmax(54px,1fr));gap:5px}
+.brq-mini-media img{width:100%;aspect-ratio:4/5;object-fit:cover}
+.brq-mini-media .brq-video,.brq-mini-media a{grid-column:1/-1}
+
+/* decisão: rodapé do inspetor, botões grandes nas cores de voto */
+.brq-actions{display:block}
+/* o rodapé da Sala deixa span/strong do primeiro bloco em display:block; aqui não */
+.brq-actions .brq-decision .brq-decision-label small{display:inline;margin:0;color:var(--linkedin-mid-gray);font-size:11px;font-weight:400;letter-spacing:0;text-transform:none}
+.brq-actions .brq-decision .brq-decision-label strong{display:inline;margin:0;color:var(--linkedin-dark-gray);font-size:11px}
+.brq-decision{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);grid-template-areas:"label label" "text buttons";gap:8px 14px}
+.brq-decision-label{grid-area:label;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 8px}
+.brq-decision-label label{color:var(--linkedin-dark-gray);font-size:12px;font-weight:800}
+.brq-decision-label small{color:var(--linkedin-mid-gray);font-size:11px;text-align:right}
+.brq-decision textarea{grid-area:text;width:100%;min-height:52px;padding:9px 11px;border:1px solid var(--linkedin-light-gray);border-radius:var(--radius-sm);font-family:var(--font-body);font-size:14px;resize:vertical}
+.brq-decision textarea:focus{outline:0;border-color:var(--linkedin-blue);box-shadow:0 0 0 3px var(--linkedin-blue-light)}
+.brq-decision-buttons{grid-area:buttons;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.brq-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:52px;padding:0 8px;border:0;border-radius:var(--radius-sm);color:var(--li-text-white);font-family:var(--font-body);font-size:14px;font-weight:800;line-height:1.1;cursor:pointer;transition:filter .15s ease,opacity .15s ease}
+.brq-btn svg{flex:0 0 auto}
+.brq-btn:hover:not(:disabled){filter:brightness(.92)}
+.brq-btn:disabled{opacity:.35;cursor:not-allowed}
+.brq-btn:focus-visible{outline:2px solid var(--linkedin-blue);outline-offset:2px}
+.brq-btn.is-approve{background:var(--vote-green)}
+.brq-btn.is-adjust{background:var(--vote-amber)}
+.brq-btn.is-reject{background:var(--vote-red)}
+.brq-decision-note{color:var(--linkedin-mid-gray);font-size:13px}
+
+.brq-spin{animation:brq-spin 1s linear infinite}
+@keyframes brq-spin{to{transform:rotate(360deg)}}
+
+/* celular: mesmo corte da Sala de produção (760 px) */
+@media(max-width:760px){
+  .brq-inspector>.brq-notice{margin:14px 18px 0}
+  .brq-video,.brq-slide,.brq-single-image{max-height:62vh}
+  .brq-diff-cols{grid-template-columns:1fr}
+  .brq-decision{grid-template-columns:1fr;grid-template-areas:"label" "text" "buttons"}
+  .brq-decision-buttons{gap:6px}
+  .brq-btn{flex-direction:column;gap:3px;min-height:58px;padding:4px;font-size:13px}
+}
+@media(prefers-reduced-motion:reduce){.brq-spin{animation:none}}

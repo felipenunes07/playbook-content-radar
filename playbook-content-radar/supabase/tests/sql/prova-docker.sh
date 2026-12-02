@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prova das Fases 1, 2 e 4 num Postgres do Supabase em Docker (nada remoto).
+# Prova das Fases 1, 2, 3 e 4 num Postgres do Supabase em Docker (nada remoto).
 # Uso, na pasta playbook-content-radar/:  bash supabase/tests/sql/prova-docker.sh
 # Sobe supabase/postgres:17.6.1.054, aplica as migrações como o usuário postgres
 # (o mesmo do remoto), roda as asserções e remove o container no fim.
@@ -37,7 +37,11 @@ run postgres "$MIG/20261202120000_sala_producao_fase1.sql"
 run postgres "$MIG/20261202130000_sala_producao_fase2.sql"
 # Rodar a Fase 2 de novo não pode quebrar (idempotente).
 run postgres "$MIG/20261202130000_sala_producao_fase2.sql"
+run postgres "$MIG/20261202140000_sala_producao_fase3.sql"
+# Rodar a Fase 3 de novo não pode quebrar (idempotente).
+run postgres "$MIG/20261202140000_sala_producao_fase3.sql"
 run postgres "$DIR/10_prova_inbox_upsert_item.sql"
+run postgres "$DIR/20_prova_review_content_item.sql"
 # Fase 4 (depende das Fases 1 e 2), de novo para provar que é idempotente.
 run postgres "$MIG/20261202150000_sala_producao_fase4.sql"
 run postgres "$MIG/20261202150000_sala_producao_fase4.sql"

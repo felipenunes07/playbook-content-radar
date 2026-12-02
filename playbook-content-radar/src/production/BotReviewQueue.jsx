@@ -1,0 +1,565 @@
+// "Revisão dos bots": tela própria no menu lateral (view 'bot-review'), no
+// mesmo padrão visual da Sala de produção (classes ipw-* de ideaProduction.css).
+// Lê e decide só pela Edge Function production-room (via `api`), nunca direto
+// do banco. Sem PIN e sem login: a decisão grava o perfil logado no app, que
+// precisa estar em BOT_REVIEWERS (src/teamConfig.js).
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
+  ExternalLink, FileText, GitCompare, History, Images, Layers, Link2, Loader2, PenLine, PlayCircle,
+  RefreshCw, Send, X, XCircle,
+} from 'lucide-react';
+import './ideaProduction.css';
+import './botReviewQueue.css';
+import {
+  DECIDABLE_STATUSES, DECISION_LABELS, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
+  canReview, decisionBlock, embedUrl, formatDateTime, formatDay, formatViews, groupMedia, hostLabel,
+  isVerticalLink, kindLabel, mediaSrc, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff,
+} from './botReview.js';
+import { BOT_REVIEWERS } from '../teamConfig.js';
+
+const KIND_ICON = {
+  roteiro: FileText,
+  reels_editado: Clapperboard,
+  reels_avatar: Clapperboard,
+  carrossel: Images,
+  post_tweet: FileText,
+  video_longo: PlayCircle,
+};
+
+const STATUS_ICON = {
+  'Aguardando Victor': Clock3,
+  Ajustar: PenLine,
+  Aprovado: CheckCircle2,
+  Reprovado: XCircle,
+  Agendado: CalendarDays,
+  Published: Send,
+};
+
+function StatusText({ status }) {
+  const Icon = STATUS_ICON[status] || Clock3;
+  return <span className={`brq-status is-${STATUS_TONE[status] || 'other'}`}><Icon size={11} /> {statusLabel(status)}</span>;
+}
+
+function mediaHint(card) {
+  if (card.media_kind === 'video') return 'Vídeo';
+  if (card.media_kind === 'carousel') return `${card.media_count} imagens`;
+  if (card.media_kind === 'image') return 'Imagem';
+  if (card.media_kind === 'link') return 'Link';
+  return 'Só texto';
+}
+
+function BotCard({ card, selected, onOpen }) {
+  const Icon = KIND_ICON[card.content_kind] || FileText;
+  return (
+    <button type="button" className={`ipw-work-item ${selected ? 'is-selected' : ''}`} onClick={() => onOpen(card.id)}>
+      <span className="ipw-work-thumb">
+        {card.cover_url ? <img src={card.cover_url} alt="" loading="lazy" /> : <Icon size={18} />}
+      </span>
+      <span className="ipw-work-copy">
+        <span className="ipw-work-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)}</span><StatusText status={card.status} /></span>
+        <strong>{card.title}</strong>
+        <small>
+          {card.origin_bot} · {card.publish_date ? `para ${formatDay(card.publish_date)}` : 'sem data'} · v{card.version} · {mediaHint(card)}
+          {card.review_count > 0 && ` · ${card.review_count} ${card.review_count === 1 ? 'revisão' : 'revisões'}`}
+        </small>
+      </span>
+      <ChevronRight size={16} className="ipw-chevron" />
+    </button>
+  );
+}
+
+// ─── prévia ─────────────────────────────────────────────────────────────────
+
+function Missing({ label = 'Arquivo indisponível. Recarregue para gerar um link novo.' }) {
+  return <div className="brq-missing"><AlertTriangle size={16} /> {label}</div>;
+}
+
+export function Carousel({ images }) {
+  const [index, setIndex] = useState(0);
+  const trackRef = useRef(null);
+  const total = images.length;
+
+  const go = (next) => {
+    const target = Math.max(0, Math.min(total - 1, next));
+    setIndex(target);
+    const el = trackRef.current;
+    if (el && typeof el.scrollTo === 'function') el.scrollTo({ left: target * el.clientWidth, behavior: 'smooth' });
+  };
+
+  const onScroll = () => {
+    const el = trackRef.current;
+    if (!el || !el.clientWidth) return;
+    const current = Math.round(el.scrollLeft / el.clientWidth);
+    if (current !== index) setIndex(Math.max(0, Math.min(total - 1, current)));
+  };
+
+  return (
+    <div className="brq-carousel" aria-roledescription="carrossel" aria-label={`Carrossel com ${total} imagens`}>
+      <div className="brq-carousel-track" ref={trackRef} onScroll={onScroll} tabIndex={0}
+        onKeyDown={(e) => { if (e.key === 'ArrowRight') go(index + 1); if (e.key === 'ArrowLeft') go(index - 1); }}>
+        {images.map((img, i) => {
+          const src = mediaSrc(img);
+          return (
+            <figure className="brq-slide" key={img.path || img.url || i}>
+              {src ? <img src={src} alt={`Imagem ${i + 1} de ${total}`} loading={i < 2 ? 'eager' : 'lazy'} draggable={false} /> : <Missing />}
+            </figure>
+          );
+        })}
+      </div>
+      {total > 1 && (
+        <div className="brq-carousel-bar">
+          <button type="button" className="ipw-secondary-action" onClick={() => go(index - 1)} disabled={index === 0} aria-label="Imagem anterior"><ChevronLeft size={16} /></button>
+          <div className="brq-dots">{images.map((_, i) => <button type="button" key={i} className={i === index ? 'is-active' : ''} onClick={() => go(i)} aria-label={`Ir para imagem ${i + 1}`} />)}</div>
+          <span className="brq-counter" aria-live="polite" data-testid="carousel-counter">{index + 1}/{total}</span>
+          <button type="button" className="ipw-secondary-action" onClick={() => go(index + 1)} disabled={index === total - 1} aria-label="Próxima imagem"><ChevronRight size={16} /></button>
+        </div>
+      )}
+      {total <= 1 && <span className="brq-counter" data-testid="carousel-counter">1/1</span>}
+    </div>
+  );
+}
+
+function VideoPlayer({ attachment, compact = false }) {
+  const src = mediaSrc(attachment);
+  if (!src) return <Missing />;
+  return (
+    <video className={`brq-video ${compact ? 'is-compact' : ''}`} src={src} controls playsInline preload={compact ? 'none' : 'metadata'}
+      data-testid="bot-video" />
+  );
+}
+
+function LinkEmbed({ attachment, kind, title }) {
+  const src = embedUrl(attachment);
+  const href = safeHref(attachment.url);
+  if (!src) {
+    return href ? <a className="ipw-inline-link" href={href} target="_blank" rel="noreferrer noopener"><Link2 size={13} /> Abrir vídeo ({hostLabel(href)})</a> : <Missing label="Link inválido." />;
+  }
+  return (
+    <div className={`brq-embed ${isVerticalLink(attachment, kind) ? 'is-vertical' : ''}`}>
+      <iframe src={src} title={`Prévia: ${title}`} loading="lazy" allow="accelerometer; encrypted-media; picture-in-picture; fullscreen"
+        allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
+      {href && <a className="ipw-inline-link" href={href} target="_blank" rel="noreferrer noopener"><ExternalLink size={13} /> Abrir em {hostLabel(href)}</a>}
+    </div>
+  );
+}
+
+export function MediaPreview({ attachments, kind, title }) {
+  const { videos, images, links } = groupMedia(attachments);
+  if (!videos.length && !images.length && !links.length) {
+    return <div className="ipw-original-copy">{kind === 'roteiro' ? 'Roteiro: sem mídia, só texto.' : 'O bot ainda não enviou a mídia.'}</div>;
+  }
+  return (
+    <div className="brq-preview">
+      {videos.map((v, i) => <VideoPlayer key={v.path || i} attachment={v} />)}
+      {images.length > 1 && <Carousel images={images} />}
+      {images.length === 1 && (mediaSrc(images[0]) ? <img className="brq-single-image" src={mediaSrc(images[0])} alt="Imagem do post" /> : <Missing />)}
+      {links.map((l, i) => <LinkEmbed key={l.url || i} attachment={l} kind={kind} title={title} />)}
+    </div>
+  );
+}
+
+function MiniMedia({ list }) {
+  const media = sortMedia(list);
+  if (!media.length) return <p className="brq-muted">Sem mídia</p>;
+  return (
+    <div className="brq-mini-media">
+      {media.map((a, i) => {
+        const src = mediaSrc(a);
+        if (a.kind === 'video') return <VideoPlayer key={i} attachment={a} compact />;
+        if (a.kind === 'image') return src ? <img key={i} src={src} alt={`Imagem ${i + 1}`} loading="lazy" /> : <Missing key={i} />;
+        const href = safeHref(a.url);
+        return href ? <a key={i} href={href} target="_blank" rel="noreferrer noopener">{hostLabel(href)}</a> : null;
+      })}
+    </div>
+  );
+}
+
+function DiffValue({ field, value }) {
+  if (field === 'attachments') return <MiniMedia list={value} />;
+  if (field === 'publish_date') return <p>{formatDay(value) || 'Sem data'}</p>;
+  if (field === 'source_links') {
+    const links = Array.isArray(value) ? value : [];
+    return links.length ? <ul>{links.map((l, i) => <li key={i}>{l.label || hostLabel(l.url)}</li>)}</ul> : <p className="brq-muted">Sem fontes</p>;
+  }
+  return value ? <p className="brq-pre">{value}</p> : <p className="brq-muted">Vazio</p>;
+}
+
+function WhatChanged({ diff }) {
+  if (!diff) return null;
+  return (
+    <section className="ipw-angle-block brq-diff" aria-label="O que mudou">
+      <span><GitCompare size={12} /> O que mudou da versão {diff.previousVersion} para a {diff.currentVersion}</span>
+      {diff.trigger && (
+        <blockquote className="brq-trigger">
+          <small>{diff.trigger.reviewer} {DECISION_LABELS[diff.trigger.decision]?.toLowerCase()} na versão {diff.previousVersion}:</small>
+          “{diff.trigger.comment}”
+        </blockquote>
+      )}
+      {diff.fields.length ? diff.fields.map((f) => (
+        <div className="brq-diff-row" key={f.key}>
+          <h4>{f.label}</h4>
+          <div className="brq-diff-cols">
+            <div className="is-before"><small>Versão {diff.previousVersion}</small><DiffValue field={f.key} value={f.before} /></div>
+            <div className="is-after"><small>Versão {diff.currentVersion} (atual)</small><DiffValue field={f.key} value={f.after} /></div>
+          </div>
+        </div>
+      )) : <p className="brq-muted">O bot reenviou sem mudar texto nem mídia.</p>}
+    </section>
+  );
+}
+
+// ─── detalhe ────────────────────────────────────────────────────────────────
+
+function Block({ title, icon: Icon, children }) {
+  return (
+    <section className="ipw-angle-block">
+      <span>{Icon && <Icon size={12} />} {title}</span>
+      {children}
+    </section>
+  );
+}
+
+function Related({ parent, childItems, onOpenItem }) {
+  if (!parent && !childItems?.length) return null;
+  const row = (card, prefix) => (
+    <button type="button" key={card.id} className="ipw-review-item" onClick={() => onOpenItem(card.id)}>
+      <Link2 size={15} />
+      <span><strong>{card.code} · {kindLabel(card.content_kind)}</strong><small>{prefix} · {statusLabel(card.status)}</small></span>
+      <ChevronRight size={15} />
+    </button>
+  );
+  return (
+    <Block title="Ligação roteiro ↔ reels" icon={Link2}>
+      <div className="brq-related">
+        {parent && row(parent, 'Roteiro deste conteúdo')}
+        {childItems?.map((c) => row(c, 'Feito a partir deste roteiro'))}
+      </div>
+    </Block>
+  );
+}
+
+function ReviewHistory({ reviews }) {
+  return (
+    <Block title="Histórico de revisões" icon={History}>
+      {reviews?.length ? (
+        <ol className="brq-history">
+          {reviews.map((r) => (
+            <li key={r.id} className={`is-${r.decision}`}>
+              <div><strong>{r.reviewer} {DECISION_LABELS[r.decision]?.toLowerCase() || r.decision}</strong><small>versão {r.version} · {formatDateTime(r.created_at)}</small></div>
+              {r.comment && <p>{r.comment}</p>}
+            </li>
+          ))}
+        </ol>
+      ) : <p>Ainda sem decisão.</p>}
+    </Block>
+  );
+}
+
+function LinkList({ title, items, render }) {
+  if (!items?.length) return null;
+  return <Block title={title}><ul className="brq-links">{items.map(render)}</ul></Block>;
+}
+
+function DecisionPanel({ item, currentUser, comment, setComment, busy, onDecide }) {
+  if (!canReview(currentUser)) {
+    return <div className="brq-decision-note">Só {BOT_REVIEWERS.join(' ou ')} decidem. Você está como {currentUser || 'visitante'}.</div>;
+  }
+  if (!DECIDABLE_STATUSES.includes(item.status)) {
+    return <div className="brq-decision-note">Este conteúdo está <strong>{statusLabel(item.status)}</strong> e não aceita mais decisão.</div>;
+  }
+  const blocked = (d) => busy || Boolean(decisionBlock(item, d, comment, currentUser));
+  return (
+    <div className="brq-decision">
+      <div className="brq-decision-label">
+        <label htmlFor="brq-comment">Comentário para o bot</label>
+        <small>Decidindo como <strong>{currentUser}</strong> · versão {item.version}</small>
+      </div>
+      <textarea id="brq-comment" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={5000}
+        placeholder="Obrigatório para pedir ajuste ou reprovar" />
+      <div className="brq-decision-buttons">
+        <button type="button" className="brq-btn is-approve" disabled={blocked('approve')} onClick={() => onDecide('approve')}>
+          {busy === 'approve' ? <Loader2 size={17} className="brq-spin" /> : <Check size={17} />} Aprovar
+        </button>
+        <button type="button" className="brq-btn is-adjust" disabled={blocked('adjust')} onClick={() => onDecide('adjust')}>
+          {busy === 'adjust' ? <Loader2 size={17} className="brq-spin" /> : <PenLine size={17} />} Pedir ajuste
+        </button>
+        <button type="button" className="brq-btn is-reject" disabled={blocked('reject')} onClick={() => onDecide('reject')}>
+          {busy === 'reject' ? <Loader2 size={17} className="brq-spin" /> : <X size={17} />} Reprovar
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Notice({ tone, children, onClose, onRetry }) {
+  return (
+    <div className={`brq-notice is-${tone}`} role={tone === 'ok' ? 'status' : 'alert'}>
+      {tone === 'ok' ? <Check size={15} /> : <AlertTriangle size={15} />}
+      <span>{children}</span>
+      {onRetry && <button type="button" className="ipw-secondary-action" onClick={onRetry}><RefreshCw size={13} /> Tentar de novo</button>}
+      {onClose && <button type="button" className="brq-notice-close" onClick={onClose} aria-label="Fechar aviso"><X size={14} /></button>}
+    </div>
+  );
+}
+
+const CONFLICT_TEXT = (version) =>
+  `O bot mandou uma versão nova enquanto você olhava. Recarreguei a versão ${version}: confira antes de decidir. Seu comentário continua aqui.`;
+
+function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenItem }) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState(null);
+  const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState(null);
+  const latest = useRef(0);
+
+  const load = useCallback(async () => {
+    const ticket = ++latest.current;
+    setLoading(true);
+    setError('');
+    try {
+      const result = await api.get(id);
+      if (ticket === latest.current) setData(result);
+      return result;
+    } catch (err) {
+      if (ticket === latest.current) setError(err?.message || String(err));
+      return null;
+    } finally {
+      if (ticket === latest.current) setLoading(false);
+    }
+  }, [api, id]);
+
+  useEffect(() => {
+    setData(null);
+    setNotice(null);
+    setComment('');
+    load();
+  }, [load]);
+
+  const decide = async (decision) => {
+    if (!data?.item || busy) return;
+    setBusy(decision);
+    setNotice(null);
+    try {
+      await api.review(reviewPayload(data.item, decision, comment, currentUser));
+      setComment('');
+      onDecided(decision, data.item);
+      await load();
+    } catch (err) {
+      if (err?.code === 'version_conflict') {
+        const fresh = await load();
+        setNotice({ tone: 'warn', text: CONFLICT_TEXT(fresh?.item?.version ?? '?') });
+        onChanged();
+      } else if (err?.code === 'status_locked') {
+        await load();
+        setNotice({ tone: 'warn', text: `${err.message}. Recarreguei o conteúdo.` });
+        onChanged();
+      } else {
+        setNotice({ tone: 'error', text: err?.message || 'Não consegui gravar a decisão. Tente de novo.' });
+      }
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const item = data?.item;
+  const diff = useMemo(() => (data ? versionDiff(data.item, data.versions, data.reviews) : null), [data]);
+
+  return (
+    <article className="ipw-inspector brq-inspector" aria-label="Detalhe do conteúdo">
+      <header className="ipw-inspector-header">
+        <div className="ipw-inspector-title">
+          {item ? (
+            <>
+              <StatusText status={item.status} />
+              <h2>{item.title}</h2>
+              <div className="ipw-source-line">
+                <span>{item.code && <strong>{item.code}</strong>} {kindLabel(item.content_kind)} · <strong>{item.origin_bot}</strong> · versão {item.version}</span>
+                <span><CalendarDays size={12} /> {item.publish_date ? `para ${formatDay(item.publish_date)}` : 'sem data sugerida'}</span>
+                <span>{item.platform || 'sem plataforma'} · chegou em {formatDateTime(item.created_at)}</span>
+              </div>
+            </>
+          ) : <h2>{loading ? 'Carregando…' : 'Conteúdo'}</h2>}
+        </div>
+      </header>
+
+      {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
+      {error && <Notice tone="error" onRetry={load}>{error}</Notice>}
+      {loading && !item && <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando prévia…</strong></div>}
+
+      {item && (
+        <div className="ipw-editorial-grid">
+          <section className="ipw-original-pane">
+            <div className="ipw-pane-label"><span>01</span><div><strong>Prévia</strong><small>Como o bot entregou</small></div></div>
+            <MediaPreview attachments={item.attachments} kind={item.content_kind} title={item.title} />
+          </section>
+          <section className="ipw-playbook-pane">
+            <div className="ipw-pane-label"><span>02</span><div><strong>Conteúdo</strong><small>Texto, fontes e histórico</small></div></div>
+            <WhatChanged diff={diff} />
+            {item.script && <Block title="Roteiro" icon={FileText}><p className="brq-pre">{item.script}</p></Block>}
+            {item.caption && <Block title="Legenda"><p className="brq-pre">{item.caption}</p></Block>}
+            <LinkList title="Fontes" items={item.source_links} render={(l, i) => {
+              const href = safeHref(l?.url);
+              return <li key={i}>{href ? <a className="ipw-inline-link" href={href} target="_blank" rel="noreferrer noopener">{l.label || hostLabel(href)} <ExternalLink size={12} /></a> : <span>{l?.label || 'link inválido'}</span>}<small>{href && hostLabel(href)}</small></li>;
+            }} />
+            <LinkList title="Inspiração" items={item.inspiration} render={(l, i) => {
+              const href = safeHref(l?.url);
+              const meta = [l?.platform, formatDay(l?.posted_at), formatViews(l?.views)].filter(Boolean).join(' · ');
+              return <li key={i}>{href ? <a className="ipw-inline-link" href={href} target="_blank" rel="noreferrer noopener">{l.platform ? `Post no ${l.platform}` : hostLabel(href)} <ExternalLink size={12} /></a> : <span>link inválido</span>}<small>{meta}</small></li>;
+            }} />
+            <Related parent={data.parent} childItems={data.children} onOpenItem={onOpenItem} />
+            <ReviewHistory reviews={data.reviews} />
+          </section>
+        </div>
+      )}
+
+      {item && (
+        <footer className="ipw-inspector-actions brq-actions">
+          <DecisionPanel item={item} currentUser={currentUser} comment={comment} setComment={setComment} busy={busy} onDecide={decide} />
+        </footer>
+      )}
+    </article>
+  );
+}
+
+// ─── tela ───────────────────────────────────────────────────────────────────
+
+const EMPTY_FILTERS = { content_kind: '', origin_bot: '', platform: '' };
+const DONE_TEXT = { approve: 'aprovado', adjust: 'voltou para ajuste', reject: 'reprovado' };
+
+export default function BotReviewQueue({ api, currentUser }) {
+  const [status, setStatus] = useState(QUEUE_STATUS);
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [data, setData] = useState({ items: [], facets: null, key: null });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [selectedId, setSelectedId] = useState(null);
+  const [notice, setNotice] = useState('');
+  const latest = useRef(0);
+  const focusRef = useRef(null);
+
+  const query = useMemo(() => Object.fromEntries(Object.entries({ status, ...filters }).filter(([, v]) => v)), [status, filters]);
+  const queryKey = JSON.stringify(query);
+
+  const load = useCallback(async () => {
+    const ticket = ++latest.current;
+    setLoading(true);
+    setError('');
+    try {
+      const result = await api.list(query);
+      if (ticket === latest.current) setData({ items: result.items || [], facets: result.facets || null, key: JSON.stringify(query) });
+    } catch (err) {
+      if (ticket === latest.current) setError(err?.message || String(err));
+    } finally {
+      if (ticket === latest.current) setLoading(false);
+    }
+  }, [api, query]);
+
+  useEffect(() => { load(); }, [load]);
+
+  // Como na Sala de produção: o primeiro da lista já abre no detalhe.
+  // Só depois que a lista do filtro atual chegou (não a do filtro anterior).
+  useEffect(() => {
+    if (!selectedId && data.key === queryKey && data.items.length) setSelectedId(data.items[0].id);
+  }, [data, queryKey, selectedId]);
+
+  const counts = data.facets?.counts || {};
+  const waiting = counts[QUEUE_STATUS] || 0;
+  const setFilter = (key) => (e) => { setSelectedId(null); setFilters((f) => ({ ...f, [key]: e.target.value })); };
+  const anyFilter = Object.values(filters).some(Boolean);
+
+  const open = (id) => {
+    setSelectedId(id);
+    // No celular a lista fica em cima e o detalhe embaixo (igual à Sala de produção).
+    if (typeof window !== 'undefined' && window.innerWidth <= 760) {
+      requestAnimationFrame(() => focusRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
+    }
+  };
+
+  const onDecided = (decision, item) => {
+    setNotice(`${item.code ? `${item.code} · ` : ''}${kindLabel(item.content_kind)}: ${DONE_TEXT[decision]}.`);
+    load();
+  };
+
+  const tabs = [...REVIEW_STATUSES.map((s) => ({ key: s, label: statusLabel(s), icon: STATUS_ICON[s], count: counts[s] || 0 })),
+    { key: '', label: 'Todos', icon: Layers, count: data.facets?.total ?? 0 }];
+  const activeLabel = status ? statusLabel(status) : 'Todos os conteúdos';
+
+  return (
+    <section className="idea-production-workspace brq" aria-labelledby="brq-title">
+      <header className="ipw-command-header">
+        <div>
+          <span className="ipw-eyebrow">Sala de produção</span>
+          <h1 id="brq-title">Revisão dos bots</h1>
+          <p>
+            <strong data-testid="queue-count">{waiting}</strong> {waiting === 1 ? 'conteúdo aguarda' : 'conteúdos aguardam'} o Victor.
+            {' '}Roteiros, Reels e carrosséis que os bots entregaram: aprove, peça ajuste ou reprove.
+          </p>
+        </div>
+        <div className="ipw-user-mode"><span>{canReview(currentUser) ? 'Revisando como' : 'Vendo como'}</span><strong>{currentUser}</strong></div>
+      </header>
+
+      <nav className="ipw-stage-nav brq-stage-nav" aria-label="Status">
+        {tabs.map(({ key, label, icon: Icon, count }) => (
+          <button type="button" key={key || 'todos'} aria-pressed={status === key} className={status === key ? 'active' : ''}
+            onClick={() => { setStatus(key); setSelectedId(null); }}>
+            <Icon size={15} /><span>{label}</span><strong>{count}</strong>
+          </button>
+        ))}
+      </nav>
+
+      {notice && <Notice tone="ok" onClose={() => setNotice('')}>{notice}</Notice>}
+      {error && <Notice tone="error" onRetry={load}>Não consegui carregar os conteúdos dos bots: {error}</Notice>}
+
+      <div className="ipw-workspace">
+        <aside className="ipw-work-rail">
+          <div className="ipw-rail-header">
+            <div><span>Fila</span><strong>{activeLabel}</strong></div>
+            <span>{data.items.length}</span>
+          </div>
+          <div className="brq-filters">
+            <label className="ipw-search"><span>Tipo</span>
+              <select value={filters.content_kind} onChange={setFilter('content_kind')}>
+                <option value="">Todos</option>
+                {Object.entries(KIND_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              </select>
+            </label>
+            <label className="ipw-search"><span>Bot</span>
+              <select value={filters.origin_bot} onChange={setFilter('origin_bot')}>
+                <option value="">Todos</option>
+                {(data.facets?.origin_bots || []).map((b) => <option key={b} value={b}>{b}</option>)}
+              </select>
+            </label>
+            <label className="ipw-search"><span>Plataforma</span>
+              <select value={filters.platform} onChange={setFilter('platform')}>
+                <option value="">Todas</option>
+                {(data.facets?.platforms || []).map((p) => <option key={p} value={p}>{p}</option>)}
+              </select>
+            </label>
+            {anyFilter && <button type="button" className="ipw-secondary-action" onClick={() => setFilters(EMPTY_FILTERS)}>Limpar filtros</button>}
+          </div>
+          <div className="ipw-work-list" aria-busy={loading}>
+            {loading && !data.items.length ? (
+              <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando…</strong></div>
+            ) : data.items.length ? data.items.map((card) => (
+              <BotCard key={card.id} card={card} selected={card.id === selectedId} onOpen={open} />
+            )) : !error && (
+              <div className="ipw-list-empty"><CheckCircle2 size={20} /><strong>{status === QUEUE_STATUS ? 'Nada esperando o Victor agora' : 'Nada com esses filtros'}</strong><span>Quando um bot entregar, aparece aqui.</span></div>
+            )}
+          </div>
+        </aside>
+
+        <main className="ipw-focus-area" ref={focusRef}>
+          {selectedId ? (
+            <BotReviewDetail key={selectedId} id={selectedId} api={api} currentUser={currentUser}
+              onDecided={onDecided} onChanged={load} onOpenItem={open} />
+          ) : (
+            <div className="ipw-focus-empty"><CheckCircle2 size={24} /><strong>Fila vazia</strong><span>Escolha outro status ou espere o próximo envio dos bots.</span></div>
+          )}
+        </main>
+      </div>
+    </section>
+  );
+}

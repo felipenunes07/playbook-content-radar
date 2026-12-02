@@ -1,0 +1,175 @@
+// MODO DEMONSTRAÇÃO da revisão dos bots. Só existe no `npm run dev` com
+// ?demo=bots (ver o fim de src/main.jsx); não entra no build de produção.
+// Dados falsos em memória, sem Supabase. As respostas passam pela MESMA lógica
+// da Edge Function (handleRoom em supabase/functions/_shared/productionRoom.ts);
+// só o banco é simulado, com as regras da RPC review_content_item.
+// Abre o app completo, já na view 'bot-review'. Parâmetros: ?demo=bots&user=Felipe (padrão Victor).
+import React from 'react';
+import { RoomApiError } from './productionRoomApi.js';
+import { handleRoom } from '../../supabase/functions/_shared/productionRoom.ts';
+import { TEAM_MEMBERS } from '../teamConfig.js';
+
+// Vídeo de exemplo público (MDN, licença CC0).
+const MP4 = 'https://developer.mozilla.org/shared-assets/videos/flower.mp4';
+const YT = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
+
+const SLIDE_COLORS = ['#0a66c2', '#142033', '#0d8a5c', '#b25e00', '#5b3aa8', '#c8372b', '#0a66c2'];
+const SLIDE_TEXT = [
+  'Cursor 3 mudou', 'O modo agente', 'Antes: 1 arquivo', 'Agora: o repo todo',
+  'Onde ainda erra', 'Como usar amanhã', 'Salva este post',
+];
+const slide = (i, total = 7, prefix = '') => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350">
+<rect width="1080" height="1350" fill="${SLIDE_COLORS[i % SLIDE_COLORS.length]}"/>
+<text x="90" y="200" font-family="Arial" font-size="56" fill="#ffffffaa">${prefix}${i + 1}/${total}</text>
+<text x="90" y="640" font-family="Arial" font-weight="bold" font-size="84" fill="#fff">${SLIDE_TEXT[i % SLIDE_TEXT.length]}</text>
+<text x="90" y="1240" font-family="Arial" font-size="44" fill="#ffffffcc">@playbooklab · placeholder</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+};
+
+const ids = {
+  roteiro: '11111111-1111-4111-8111-111111111111',
+  reels: '22222222-2222-4222-8222-222222222222',
+  carrossel: '33333333-3333-4333-8333-333333333333',
+  video: '44444444-4444-4444-8444-444444444444',
+  tweet: '55555555-5555-4555-8555-555555555555',
+  avatar: '66666666-6666-4666-8666-666666666666',
+};
+
+const ago = (h) => new Date(Date.now() - h * 3600_000).toISOString();
+
+// URL "assinada" do demo: o path do bucket aponta para um arquivo público.
+const FILES = {};
+const stored = (path, url, extra) => { FILES[path] = url; return { provider: 'storage', path, ...extra }; };
+
+function seed() {
+  const items = [
+    {
+      id: ids.reels, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R03 - O que muda no Cursor 3 (Reels)',
+      status: 'Aguardando Victor', platform: 'Instagram', version: 2, publish_date: '2026-12-10', created_at: ago(30), updated_at: ago(1),
+      parent_id: ids.roteiro, script: null,
+      caption: 'O Cursor 3 agora edita o repositório inteiro. Testei por uma semana: o que melhorou, onde ainda erra e como usar amanhã.\n\nComente CURSOR que eu te mando o passo a passo.',
+      source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }],
+      inspiration: [{ url: 'https://www.instagram.com/reel/ABC123/', platform: 'Instagram', posted_at: '2026-11-28', views: 182000 }],
+      attachments: [stored('items/r03/v2/final.mp4', MP4, { kind: 'video', mime: 'video/mp4', order: 0, width: 1080, height: 1920 })],
+    },
+    {
+      id: ids.roteiro, code: 'R03', content_kind: 'roteiro', origin_bot: 'Showrunner', title: 'R03 - O que muda no Cursor 3',
+      status: 'Aprovado', platform: 'Instagram', version: 1, publish_date: '2026-12-10', created_at: ago(52), updated_at: ago(48), parent_id: null,
+      script: 'GANCHO (0-3s): "O Cursor 3 acabou de fazer meu time parar de abrir 12 abas."\n\nCORPO:\n1. Antes: a IA via um arquivo por vez.\n2. Agora: o modo agente lê o repositório inteiro e propõe a mudança em vários arquivos.\n3. Onde ainda erra: migração de banco e testes que dependem de rede.\n\nCTA: "Comente CURSOR que eu te mando o passo a passo."',
+      caption: 'Cursor 3: o que mudou de verdade (e onde ainda erra).',
+      source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }, { url: 'https://github.com/getcursor/cursor', label: 'GitHub' }],
+      inspiration: [
+        { url: 'https://www.instagram.com/reel/ABC123/', platform: 'Instagram', posted_at: '2026-11-28', views: 182000 },
+        { url: 'https://www.tiktok.com/@dev/video/123', platform: 'TikTok', posted_at: '2026-11-25', views: 1240000 },
+      ],
+      attachments: [],
+    },
+    {
+      id: ids.carrossel, code: 'C12', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C12 - Cursor 3 em 7 slides',
+      status: 'Aguardando Victor', platform: 'Instagram', version: 1, publish_date: '2026-12-12', created_at: ago(5), updated_at: ago(5), parent_id: null,
+      script: null, caption: 'Salva para ler depois. Qual slide te surpreendeu?',
+      source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }],
+      inspiration: [{ url: 'https://x.com/someone/status/1', platform: 'X', posted_at: '2026-11-30', views: 54000 }],
+      attachments: Array.from({ length: 7 }, (_, i) => stored(`items/c12/v1/${i + 1}.png`, slide(i), { kind: 'image', mime: 'image/png', order: i, width: 1080, height: 1350 })),
+    },
+    {
+      id: ids.video, code: 'V01', content_kind: 'video_longo', origin_bot: 'Showrunner', title: 'V01 - Tutorial completo do Cursor 3',
+      status: 'Aguardando Victor', platform: 'YouTube', version: 1, publish_date: '2026-12-15', created_at: ago(3), updated_at: ago(3), parent_id: null,
+      script: 'Abertura, 3 blocos de demonstração e fechamento com CTA para a newsletter.', caption: 'Tutorial completo do Cursor 3, do zero.',
+      source_links: [], inspiration: [],
+      attachments: [{ kind: 'link', provider: 'youtube', url: YT, cover_url: 'https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg', order: 0 }],
+    },
+    {
+      id: ids.avatar, code: 'R04', content_kind: 'reels_avatar', origin_bot: 'Reels Avatar', title: 'R04 - 3 prompts que eu uso todo dia',
+      status: 'Ajustar', platform: 'Instagram', version: 1, publish_date: null, created_at: ago(20), updated_at: ago(18), parent_id: null,
+      script: null, caption: '3 prompts que eu uso todo dia.', source_links: [], inspiration: [],
+      attachments: [stored('items/r04/v1/avatar.mp4', MP4, { kind: 'video', mime: 'video/mp4', order: 0 })],
+    },
+    {
+      id: ids.tweet, code: 'T07', content_kind: 'post_tweet', origin_bot: 'Carrossel Twitter', title: 'T07 - "IA não substitui dev"',
+      status: 'Reprovado', platform: 'Instagram', version: 1, publish_date: null, created_at: ago(70), updated_at: ago(60), parent_id: null,
+      script: null, caption: 'IA não substitui dev. Substitui quem não usa IA.', source_links: [], inspiration: [],
+      attachments: [stored('items/t07/v1/1.png', slide(6, 1, 'Tweet '), { kind: 'image', mime: 'image/png', order: 0 })],
+    },
+  ];
+  const versions = [{
+    item_id: ids.reels, version: 1, created_by: 'Reels Editor', created_at: ago(20),
+    snapshot: {
+      title: 'R03 - O que muda no Cursor 3 (Reels)', script: null, publish_date: '2026-12-10',
+      caption: 'O Cursor 3 chegou. Vem ver o que mudou!\n\nLink na bio.',
+      source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }],
+      attachments: [stored('items/r03/v1/rascunho.mp4', MP4, { kind: 'video', mime: 'video/mp4', order: 0 })],
+    },
+  }];
+  const reviews = [
+    { id: 'rv-1', item_id: ids.reels, version: 1, decision: 'adjust', comment: 'Corta os 3 primeiros segundos (tela preta) e troca o CTA: "comente CURSOR" em vez de "link na bio".', reviewer: 'Victor', created_at: ago(22) },
+    { id: 'rv-2', item_id: ids.roteiro, version: 1, decision: 'approve', comment: null, reviewer: 'Victor', created_at: ago(48) },
+    { id: 'rv-3', item_id: ids.avatar, version: 1, decision: 'adjust', comment: 'O avatar está falando rápido demais. Reduz 10% a velocidade.', reviewer: 'Felipe', created_at: ago(18) },
+    { id: 'rv-4', item_id: ids.tweet, version: 1, decision: 'reject', comment: 'Frase batida, já postamos algo parecido em outubro.', reviewer: 'Victor', created_at: ago(60) },
+  ];
+  return { items, versions, reviews };
+}
+
+const STATUS_AFTER = { approve: 'Aprovado', adjust: 'Ajustar', reject: 'Reprovado' };
+const dbError = (code, message) => Object.assign(new Error(message), { code });
+
+export function createDemoRoomApi() {
+  const db = seed();
+  // O carrossel C12 simula o conflito: na primeira decisão o bot "acaba de
+  // mandar" a versão 2, e a tela precisa avisar e recarregar.
+  let conflictPending = true;
+
+  const deps = {
+    async listItems(filters) {
+      return db.items
+        .filter((i) => i.origin_bot && Object.entries(filters).every(([k, v]) => i[k] === v))
+        .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    },
+    async facetRows() { return db.items.filter((i) => i.origin_bot); },
+    async reviewItemIds(itemIds) { return db.reviews.filter((r) => itemIds.includes(r.item_id)); },
+    async getItem(id) { return db.items.find((i) => i.id === id) ?? null; },
+    async getChildren(parentId) { return db.items.filter((i) => i.parent_id === parentId); },
+    async getVersions(itemId) { return db.versions.filter((v) => v.item_id === itemId); },
+    async getReviews(itemId) { return db.reviews.filter((r) => r.item_id === itemId); },
+    async signUrls(paths) { return Object.fromEntries(paths.filter((p) => FILES[p]).map((p) => [p, FILES[p]])); },
+    async reviewItem({ id, version, decision, comment, reviewer }) {
+      const item = db.items.find((i) => i.id === id);
+      if (!item) throw dbError('P0002', 'item não existe');
+      if (item.id === ids.carrossel && conflictPending) {
+        conflictPending = false;
+        db.versions.push({ item_id: item.id, version: item.version, created_by: item.origin_bot, created_at: new Date().toISOString(),
+          snapshot: { ...item, attachments: item.attachments } });
+        item.version += 1;
+        item.caption = 'Salva para ler depois. Qual slide te surpreendeu? (v2: CTA novo)';
+        item.attachments = item.attachments.map((a, i) => (i === 0 ? { ...a, ...stored('items/c12/v2/1.png', slide(0, 7, 'v2 · '), {}) } : a));
+      }
+      if (item.version !== version) throw dbError('PV409', `versão desatualizada: você viu a versão ${version}, a atual é a ${item.version}`);
+      if (!['Aguardando Victor', 'Ajustar', 'Aprovado'].includes(item.status)) throw dbError('55000', `item está ${item.status}; não aceita decisão`);
+      if (item.status === 'Aprovado' && decision === 'approve') throw dbError('55000', 'item já está Aprovado');
+      db.reviews.push({ id: `rv-${db.reviews.length + 1}`, item_id: id, version, decision, comment, reviewer, created_at: new Date().toISOString() });
+      item.status = STATUS_AFTER[decision];
+      item.updated_at = new Date().toISOString();
+      return item;
+    },
+  };
+
+  const call = async (body) => {
+    await new Promise((r) => setTimeout(r, 250));
+    const res = await handleRoom({ method: 'POST', body: JSON.stringify(body) }, deps);
+    if (res.status >= 400) throw new RoomApiError(res.body.error, { status: res.status, code: res.body.code ?? null });
+    return res.body;
+  };
+  return {
+    list: (filters = {}) => call({ action: 'list', ...filters }),
+    get: (id) => call({ action: 'get', id }),
+    review: (payload) => call({ action: 'review', ...payload }),
+  };
+}
+
+/** Abre o app completo (menu lateral, perfil) na Revisão dos bots, com a API falsa. */
+export function renderBotReviewDemo(root, App) {
+  const param = new URLSearchParams(window.location.search).get('user');
+  const user = TEAM_MEMBERS.includes(param) ? param : 'Victor';
+  root.render(<App roomApiOverride={createDemoRoomApi()} initialUser={user} />);
+}

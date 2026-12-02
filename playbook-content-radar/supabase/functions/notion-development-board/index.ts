@@ -189,6 +189,9 @@ async function listProductionRows(client: any) {
     .from('content_production_items')
     .select('*')
     .eq('owner_name', OWNER_NAME)
+    // Conteúdo dos bots fica na Sala de Produção (production-room), não no kanban.
+    // Depende da coluna origin_bot (migração da Fase 1).
+    .is('origin_bot', null)
     .order('created_at', { ascending: false });
 
   if (error) throw error;

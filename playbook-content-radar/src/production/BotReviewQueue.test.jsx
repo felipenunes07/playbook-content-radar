@@ -1,0 +1,240 @@
+/* @vitest-environment jsdom */
+import '@testing-library/jest-dom/vitest';
+import React from 'react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import BotReviewQueue from './BotReviewQueue.jsx';
+import IdeaProductionWorkspace from './IdeaProductionWorkspace.jsx';
+import { RoomApiError } from './productionRoomApi.js';
+
+afterEach(cleanup);
+
+const REELS = '22222222-2222-4222-8222-222222222222';
+const CARROSSEL = '33333333-3333-4333-8333-333333333333';
+const VIDEO = '44444444-4444-4444-8444-444444444444';
+const DRIVE = '77777777-7777-4777-8777-777777777777';
+
+const card = (over) => ({
+  code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R03 reels', status: 'Aguardando Victor',
+  platform: 'Instagram', version: 2, publish_date: '2026-12-10', created_at: '2026-12-02T10:00:00Z', parent_id: null,
+  media_kind: 'video', media_count: 1, cover_url: null, review_count: 1, ...over,
+});
+
+const LIST = {
+  ok: true,
+  items: [
+    card({ id: REELS }),
+    card({ id: CARROSSEL, code: 'C12', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C12 carrossel', version: 1, media_kind: 'carousel', media_count: 7, cover_url: 'https://signed/1.png', review_count: 0 }),
+    card({ id: VIDEO, code: 'V01', content_kind: 'video_longo', title: 'V01 vídeo longo', version: 1, media_kind: 'link', platform: 'YouTube' }),
+  ],
+  facets: {
+    counts: { 'Aguardando Victor': 3, Aprovado: 1 }, total: 4,
+    origin_bots: ['Carrossel Twitter', 'Reels Editor'], platforms: ['Instagram', 'YouTube'], content_kinds: [],
+  },
+};
+
+const detail = (item, extra = {}) => ({
+  ok: true,
+  item: { script: null, caption: null, source_links: [], inspiration: [], attachments: [], ...item },
+  versions: [], reviews: [], parent: null, children: [], ...extra,
+});
+
+const DETAILS = {
+  [REELS]: detail(
+    {
+      ...LIST.items[0], caption: 'Legenda nova', script: null,
+      source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }],
+      inspiration: [{ url: 'https://www.instagram.com/reel/ABC/', platform: 'Instagram', posted_at: '2026-11-28', views: 182000 }],
+      attachments: [{ kind: 'video', provider: 'storage', path: 'items/a/v2/final.mp4', order: 0, signed_url: 'https://signed/final.mp4' }],
+    },
+    {
+      versions: [{ version: 1, created_by: 'Reels Editor', created_at: '2026-12-01T10:00:00Z', snapshot: { caption: 'Legenda velha', attachments: [{ kind: 'video', provider: 'storage', path: 'items/a/v1/velho.mp4', order: 0, signed_url: 'https://signed/velho.mp4' }] } }],
+      reviews: [{ id: 'r1', version: 1, decision: 'adjust', comment: 'Corta os 3 primeiros segundos', reviewer: 'Victor', created_at: '2026-12-01T12:00:00Z' }],
+      parent: card({ id: '11111111-1111-4111-8111-111111111111', content_kind: 'roteiro', title: 'R03 roteiro', status: 'Aprovado' }),
+    },
+  ),
+  [CARROSSEL]: detail({
+    ...LIST.items[1],
+    attachments: Array.from({ length: 7 }, (_, i) => ({ kind: 'image', provider: 'storage', path: `p${i}.png`, order: 6 - i, signed_url: `https://signed/${6 - i}.png` })),
+  }),
+  [VIDEO]: detail({ ...LIST.items[2], attachments: [{ kind: 'link', provider: 'youtube', url: 'https://youtu.be/aqz-KE-bpKQ', order: 0 }] }),
+  [DRIVE]: detail({ ...card({ id: DRIVE, code: 'V02', content_kind: 'video_longo', title: 'V02 drive' }), attachments: [{ kind: 'link', provider: 'drive', url: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view', order: 0 }] }),
+};
+
+function fakeApi(over = {}) {
+  return {
+    list: vi.fn(async () => LIST),
+    get: vi.fn(async (id) => DETAILS[id]),
+    review: vi.fn(async () => ({ ok: true, item: { status: 'Aprovado' } })),
+    ...over,
+  };
+}
+
+// O detalhe fica ao lado da lista (como na Sala de produção), não em modal.
+async function openCard(title) {
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(title) }));
+  const detail = await screen.findByRole('article', { name: 'Detalhe do conteúdo' });
+  await within(detail).findByRole('heading', { name: title });
+  return detail;
+}
+const statusTab = (name) => within(screen.getByRole('navigation', { name: 'Status' })).getByRole('button', { name });
+
+describe('BotReviewQueue', () => {
+  it('abre na fila "Aguardando Victor" com a contagem e os cartões', async () => {
+    const api = fakeApi();
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    expect(await screen.findByText('R03 reels')).toBeInTheDocument();
+    expect(api.list).toHaveBeenCalledWith({ status: 'Aguardando Victor' });
+    expect(screen.getByTestId('queue-count')).toHaveTextContent('3');
+    expect(screen.getByText('C12 carrossel')).toBeInTheDocument();
+    expect(screen.getByText(/7 imagens/)).toBeInTheDocument();
+  });
+
+  it('filtros por status, tipo, bot e plataforma vão para a função', async () => {
+    const api = fakeApi();
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    await screen.findByText('R03 reels');
+    fireEvent.click(statusTab(/Aprovado/));
+    await waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ status: 'Aprovado' }));
+    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'carrossel' } });
+    fireEvent.change(screen.getByLabelText('Bot'), { target: { value: 'Carrossel Twitter' } });
+    fireEvent.change(screen.getByLabelText('Plataforma'), { target: { value: 'Instagram' } });
+    await waitFor(() => expect(api.list).toHaveBeenLastCalledWith({
+      status: 'Aprovado', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', platform: 'Instagram',
+    }));
+    fireEvent.click(statusTab(/Todos/));
+    await waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', platform: 'Instagram' }));
+  });
+
+  it('detalhe do Reel: vídeo, links, ligação com o roteiro, histórico e o que mudou', async () => {
+    const api = fakeApi();
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const dialog = await openCard('R03 reels');
+    const videos = await within(dialog).findAllByTestId('bot-video');
+    expect(videos[0]).toHaveAttribute('src', 'https://signed/final.mp4');
+    expect(videos[0]).toHaveAttribute('controls');
+    expect(videos[0]).toHaveAttribute('playsinline');
+    expect(within(dialog).getByRole('link', { name: /Anúncio oficial/ })).toHaveAttribute('href', 'https://cursor.com/blog');
+    expect(within(dialog).getByRole('link', { name: /Post no Instagram/ })).toHaveAttribute('href', 'https://www.instagram.com/reel/ABC/');
+    expect(within(dialog).getByText(/182 mil views/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Roteiro deste conteúdo/)).toBeInTheDocument();
+    // O que mudou: versão anterior ao lado da atual, com o comentário que pediu a mudança.
+    const diff = within(dialog).getByRole('region', { name: 'O que mudou' });
+    expect(within(diff).getByText(/Corta os 3 primeiros segundos/)).toBeInTheDocument();
+    expect(within(diff).getByText('Legenda velha')).toBeInTheDocument();
+    expect(within(diff).getByText('Legenda nova')).toBeInTheDocument();
+    expect(within(diff).getAllByTestId('bot-video').map((v) => v.getAttribute('src'))).toEqual(['https://signed/velho.mp4', 'https://signed/final.mp4']);
+  });
+
+  it('Pedir ajuste e Reprovar ficam desabilitados sem comentário; ajuste manda o payload certo', async () => {
+    const api = fakeApi();
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const dialog = await openCard('R03 reels');
+    const adjust = await within(dialog).findByRole('button', { name: /Pedir ajuste/ });
+    const reject = within(dialog).getByRole('button', { name: /Reprovar/ });
+    expect(adjust).toBeDisabled();
+    expect(reject).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: /Aprovar/ })).toBeEnabled();
+
+    fireEvent.change(within(dialog).getByLabelText(/Comentário/), { target: { value: '   ' } });
+    expect(adjust).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/Comentário/), { target: { value: ' Troca o CTA ' } });
+    expect(adjust).toBeEnabled();
+    fireEvent.click(adjust);
+
+    await waitFor(() => expect(api.review).toHaveBeenCalledWith({
+      id: REELS, version: 2, decision: 'adjust', comment: 'Troca o CTA', reviewer: 'Victor',
+    }));
+    expect(await screen.findByRole('status')).toHaveTextContent('R03 · Reels editado: voltou para ajuste.');
+  });
+
+  it('aprovar manda o perfil logado como revisor (Felipe) e sem comentário', async () => {
+    const api = fakeApi();
+    render(<BotReviewQueue api={api} currentUser="Felipe" />);
+    const dialog = await openCard('R03 reels');
+    fireEvent.click(await within(dialog).findByRole('button', { name: /Aprovar/ }));
+    await waitFor(() => expect(api.review).toHaveBeenCalledWith({ id: REELS, version: 2, decision: 'approve', comment: null, reviewer: 'Felipe' }));
+  });
+
+  it('quem não está na lista de revisores não vê os botões', async () => {
+    render(<BotReviewQueue api={fakeApi()} currentUser="Junior" />);
+    const dialog = await openCard('R03 reels');
+    await within(dialog).findAllByTestId('bot-video');
+    expect(within(dialog).queryByRole('button', { name: /Aprovar/ })).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/Só Victor ou Felipe decidem/)).toBeInTheDocument();
+  });
+
+  it('carrossel: imagens na ordem, contador 1/7 e navegação', async () => {
+    render(<BotReviewQueue api={fakeApi()} currentUser="Victor" />);
+    const dialog = await openCard('C12 carrossel');
+    const counter = await within(dialog).findByTestId('carousel-counter');
+    expect(counter).toHaveTextContent('1/7');
+    const imgs = within(dialog).getAllByRole('img', { name: /Imagem \d de 7/ });
+    expect(imgs.map((i) => i.getAttribute('src'))).toEqual([0, 1, 2, 3, 4, 5, 6].map((n) => `https://signed/${n}.png`));
+    expect(within(dialog).getByRole('button', { name: 'Imagem anterior' })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Próxima imagem' }));
+    expect(counter).toHaveTextContent('2/7');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ir para imagem 7' }));
+    expect(counter).toHaveTextContent('7/7');
+    expect(within(dialog).getByRole('button', { name: 'Próxima imagem' })).toBeDisabled();
+  });
+
+  it('YouTube embute com youtube-nocookie e Drive com /preview', async () => {
+    const api = fakeApi({
+      list: vi.fn(async () => ({ ...LIST, items: [...LIST.items, card({ id: DRIVE, code: 'V02', title: 'V02 drive', media_kind: 'link' })] })),
+    });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    let dialog = await openCard('V01 vídeo longo');
+    expect(await within(dialog).findByTitle(/Prévia/)).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ');
+    dialog = await openCard('V02 drive');
+    expect(await within(dialog).findByTitle(/Prévia/)).toHaveAttribute('src', 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/preview');
+  });
+
+  it('conflito de versão: mostra mensagem clara, recarrega e mantém o comentário', async () => {
+    let version = 2;
+    const api = fakeApi({
+      get: vi.fn(async (id) => ({ ...DETAILS[id], item: { ...DETAILS[id].item, version } })),
+      review: vi.fn(async () => {
+        version = 3;
+        throw new RoomApiError('versão desatualizada', { status: 409, code: 'version_conflict' });
+      }),
+    });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const dialog = await openCard('R03 reels');
+    fireEvent.change(await within(dialog).findByLabelText(/Comentário/), { target: { value: 'Troca o CTA' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Pedir ajuste/ }));
+    expect(await within(dialog).findByText(/O bot mandou uma versão nova enquanto você olhava. Recarreguei a versão 3/)).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(within(dialog).getByLabelText(/Comentário/)).toHaveValue('Troca o CTA');
+    expect(within(dialog).getByText(/Decidindo como/, { selector: 'small' })).toHaveTextContent('Decidindo como Victor · versão 3');
+  });
+
+  it('erro da função aparece com "Tentar de novo"', async () => {
+    const api = fakeApi({ list: vi.fn().mockRejectedValueOnce(new Error('função fora do ar')).mockResolvedValue(LIST) });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('função fora do ar');
+    fireEvent.click(screen.getByRole('button', { name: /Tentar de novo/ }));
+    expect(await screen.findByText('R03 reels')).toBeInTheDocument();
+  });
+});
+
+describe('Sala de produção', () => {
+  it('não carrega mais a revisão dos bots no topo (ela tem tela própria no menu)', () => {
+    render(<IdeaProductionWorkspace ideas={[]} currentUser="Victor" updateState={() => {}} onOpenStudio={() => {}} onSchedule={() => {}} />);
+    expect(screen.queryByText('Revisão dos bots')).not.toBeInTheDocument();
+    expect(screen.getByText('Do radar ao post publicado')).toBeInTheDocument();
+  });
+});
+
+describe('Revisão dos bots no padrão do app', () => {
+  it('abre o primeiro da fila no detalhe, com cabeçalho e abas da Sala de produção', async () => {
+    const api = fakeApi();
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Revisão dos bots' })).toBeInTheDocument();
+    expect(screen.getByText('Sala de produção')).toHaveClass('ipw-eyebrow');
+    expect(statusTab(/Aguardando Victor/)).toHaveClass('active');
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith(REELS));
+    const detail = await screen.findByRole('article', { name: 'Detalhe do conteúdo' });
+    expect(detail).toHaveClass('ipw-inspector');
+  });
+});
