@@ -5,7 +5,17 @@
 // Documentação para os bots: docs/production-inbox.md
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { adminClient } from '../_shared/server.ts';
-import { BUCKET, handleInbox, InboxError, parseBotKeys, type InboxDeps, type InboxItem } from '../_shared/productionInbox.ts';
+import {
+  type ApprovedItem,
+  BUCKET,
+  type FeedRow,
+  handleInbox,
+  InboxError,
+  type InboxDeps,
+  type InboxItem,
+  type MarkedItem,
+  parseBotKeys,
+} from '../_shared/productionInbox.ts';
 
 const ITEM_COLUMNS = 'id, code, content_kind, origin_bot, version, status, updated_at, title, parent_id, attachments';
 
@@ -44,6 +54,52 @@ function deps(keys: Array<[string, string]>): InboxDeps {
       return { size: Number(data.size ?? 0), mime: data.contentType ?? null };
     },
     uuid: () => crypto.randomUUID(),
+    async feed(since, originBot, limit) {
+      let query = client
+        .from('v_content_review_feed')
+        .select('review_id, created_at, decision, comment, reviewer, version, item_id, code, content_kind, origin_bot, title, status')
+        .gt('created_at', since)
+        .order('created_at', { ascending: true })
+        .order('review_id', { ascending: true })
+        .limit(limit);
+      if (originBot) query = query.eq('origin_bot', originBot);
+      const { data, error } = await query;
+      if (error) throw error;
+      return (data ?? []) as FeedRow[];
+    },
+    async listApproved(limit) {
+      const { data, error } = await client
+        .from('content_production_items')
+        .select('id, code, content_kind, origin_bot, title, platform, caption, publish_date, version, attachments')
+        .eq('status', 'Aprovado')
+        .not('code', 'is', null)
+        .order('publish_date', { ascending: true, nullsFirst: false })
+        .order('created_at', { ascending: true })
+        .limit(limit);
+      if (error) throw error;
+      return (data ?? []) as ApprovedItem[];
+    },
+    async createSignedUrls(paths, expiresIn) {
+      const { data, error } = await storage.createSignedUrls(paths, expiresIn);
+      if (error) throw new Error(`Não foi possível assinar os links: ${error.message}`);
+      const out: Record<string, string> = {};
+      for (const row of data ?? []) if (row.path && row.signedUrl && !row.error) out[row.path] = row.signedUrl;
+      return out;
+    },
+    async markScheduled(bot, key, scheduledAt) {
+      const { data, error } = await client.rpc('inbox_mark_scheduled', {
+        p_bot: bot, p_code: key.code, p_content_kind: key.content_kind, p_scheduled_at: scheduledAt,
+      });
+      if (error) throw error;
+      return data as MarkedItem;
+    },
+    async markPublished(bot, key, publishedUrl) {
+      const { data, error } = await client.rpc('inbox_mark_published', {
+        p_bot: bot, p_code: key.code, p_content_kind: key.content_kind, p_published_url: publishedUrl,
+      });
+      if (error) throw error;
+      return data as MarkedItem;
+    },
   };
 }
 

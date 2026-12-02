@@ -7,6 +7,11 @@ export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 export const MAX_BODY_CHARS = 512 * 1024;
 export const MAX_FILES_PER_ATTACH = 10;
 export const UPLOAD_URL_TTL_SECONDS = 2 * 60 * 60; // padrão do Supabase para link de upload
+export const SIGNED_URL_TTL_SECONDS = 60 * 60; // links de leitura do list_approved
+export const FEED_DEFAULT_LIMIT = 50;
+export const FEED_MAX_LIMIT = 200;
+export const APPROVED_DEFAULT_LIMIT = 50;
+export const APPROVED_MAX_LIMIT = 100;
 
 export const CONTENT_KINDS = ['roteiro', 'reels_editado', 'reels_avatar', 'carrossel', 'post_tweet', 'video_longo'] as const;
 export type ContentKind = typeof CONTENT_KINDS[number];
@@ -227,13 +232,53 @@ export type FileToAttach = {
   duration_s?: number;
 };
 
+export type FeedScope = { bot: string } | { all: true } | { own: true };
+
 export type InboxRequest =
   | { action: 'upsert_item'; item: UpsertItem }
+  | { action: 'feed'; since: string; limit: number; scope: FeedScope }
+  | { action: 'list_approved'; limit: number }
+  | (ItemKey & { action: 'mark_scheduled'; scheduled_at: string })
+  | (ItemKey & { action: 'mark_published'; published_url: string })
   | (ItemKey & { action: 'request_upload'; file_name: string; mime: string; size: number })
   | (ItemKey & { action: 'attach_file'; files: FileToAttach[]; replace: boolean })
   | (ItemKey & { action: 'add_link'; url: string; provider: 'youtube' | 'drive'; cover_url: string | null; order: number; replace: boolean });
 
-const ACTIONS = ['upsert_item', 'request_upload', 'attach_file', 'add_link'];
+const ACTIONS = [
+  'upsert_item', 'request_upload', 'attach_file', 'add_link',
+  'feed', 'list_approved', 'mark_scheduled', 'mark_published',
+];
+
+const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+const HAS_ZONE = /[T ]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})$/;
+
+/**
+ * Data (e hora) ISO. Com `requireZone`, exige hora e fuso (Z ou ±hh:mm), para
+ * um horário de agendamento nunca ser lido no fuso errado. Devolve o texto
+ * como veio (sem passar por Date), para não perder os microssegundos que o
+ * banco devolve no next_since.
+ */
+export function isoDateTime(value: unknown, field: string, requireZone: boolean): string {
+  const ok = typeof value === 'string'
+    && value.length <= 40
+    && ISO_DATE_TIME.test(value)
+    && (!requireZone || HAS_ZONE.test(value))
+    && !Number.isNaN(Date.parse(value.replace(' ', 'T')));
+  if (!ok) {
+    throw new InboxError(
+      requireZone
+        ? `${field} deve ser data e hora ISO com fuso (ex.: 2026-12-10T12:00:00-03:00)`
+        : `${field} deve ser uma data ISO (ex.: 2026-12-01T00:00:00Z)`,
+    );
+  }
+  return value as string;
+}
+
+function httpsUrl(value: unknown, field: string): string {
+  const url = httpUrl(value, field);
+  if (!url.startsWith('https://')) throw new InboxError(`${field} precisa começar com https://`);
+  return url;
+}
 
 function parseItem(raw: unknown): UpsertItem {
   if (!isObj(raw)) throw new InboxError('item deve ser um objeto');
@@ -293,6 +338,22 @@ export function parseInboxRequest(body: unknown): InboxRequest {
 
   if (action === 'upsert_item') return { action, item: parseItem(body.item) };
 
+  if (action === 'feed') {
+    const since = isoDateTime(body.since, 'since', false);
+    const limit = int(body, 'limit', 1, FEED_MAX_LIMIT, false) ?? FEED_DEFAULT_LIMIT;
+    if (body.all !== undefined && body.all !== null && typeof body.all !== 'boolean') {
+      throw new InboxError('all deve ser true ou false');
+    }
+    const bot = text(body, 'bot', 60, false);
+    if (bot && body.all === true) throw new InboxError('Use bot ou all, não os dois');
+    const scope: FeedScope = bot ? { bot } : body.all === true ? { all: true } : { own: true };
+    return { action, since, limit, scope };
+  }
+
+  if (action === 'list_approved') {
+    return { action, limit: int(body, 'limit', 1, APPROVED_MAX_LIMIT, false) ?? APPROVED_DEFAULT_LIMIT };
+  }
+
   const key: ItemKey = { code: code(body), content_kind: contentKind(body) };
 
   if (action === 'request_upload') {
@@ -328,6 +389,14 @@ export function parseInboxRequest(body: unknown): InboxRequest {
     }
     if (new Set(files.map((f) => f.path)).size !== files.length) throw new InboxError('O mesmo path aparece duas vezes');
     return { action, ...key, files, replace: replaceFlag(body) };
+  }
+
+  if (action === 'mark_scheduled') {
+    return { action, ...key, scheduled_at: isoDateTime(body.scheduled_at, 'scheduled_at', true) };
+  }
+
+  if (action === 'mark_published') {
+    return { action, ...key, published_url: httpsUrl(body.published_url, 'published_url') };
   }
 
   // add_link
@@ -397,6 +466,37 @@ export type InboxItem = {
 
 export type StoredObject = { size: number; mime: string | null };
 
+/** Uma linha de v_content_review_feed. */
+export type FeedRow = {
+  review_id: string;
+  created_at: string;
+  decision: 'approve' | 'adjust' | 'reject';
+  comment: string | null;
+  reviewer: string;
+  version: number;
+  item_id: string;
+  code: string | null;
+  content_kind: string | null;
+  origin_bot: string | null;
+  title: string;
+  status: string;
+};
+
+export type ApprovedItem = {
+  id: string;
+  code: string;
+  content_kind: string;
+  origin_bot: string | null;
+  title: string;
+  platform: string | null;
+  caption: string | null;
+  publish_date: string | null;
+  version: number;
+  attachments: unknown[];
+};
+
+export type MarkedItem = InboxItem & { scheduled_at: string | null; published_url: string | null };
+
 export type InboxDeps = {
   keys: Array<[string, string]>;
   findItem(code: string, kind: string): Promise<InboxItem | null>;
@@ -405,6 +505,15 @@ export type InboxDeps = {
   createSignedUploadUrl(path: string): Promise<{ signedUrl: string; token: string }>;
   statObject(path: string): Promise<StoredObject | null>;
   uuid(): string;
+  /** v_content_review_feed com created_at > since, em ordem crescente. originBot null = todos. */
+  feed(since: string, originBot: string | null, limit: number): Promise<FeedRow[]>;
+  /** Itens com status Aprovado e code, por data sugerida. */
+  listApproved(limit: number): Promise<ApprovedItem[]>;
+  /** Links assinados de leitura. Path sem link fica fora do mapa. */
+  createSignedUrls(paths: string[], expiresIn: number): Promise<Record<string, string>>;
+  /** public.inbox_mark_scheduled / inbox_mark_published. Erro do banco sobe com `code`. */
+  markScheduled(bot: string, key: ItemKey, scheduledAt: string): Promise<MarkedItem>;
+  markPublished(bot: string, key: ItemKey, publishedUrl: string): Promise<MarkedItem>;
 };
 
 export type InboxResponse = { status: number; body: Record<string, unknown> };
@@ -434,6 +543,41 @@ function itemSummary(item: InboxItem, result?: string) {
     parent_id: item.parent_id ?? null,
     ...(result ? { result } : {}),
   };
+}
+
+type Attachment = Record<string, unknown>;
+
+/** Mídias na ordem, com link assinado nas do bucket (null se o arquivo já foi apagado). */
+function mediaWithUrls(attachments: unknown[], signed: Record<string, string>) {
+  return (attachments.filter(isObj) as Attachment[])
+    .slice()
+    .sort((a, b) => Number(a.order ?? 0) - Number(b.order ?? 0))
+    .map((a) => {
+      const fromStorage = a.provider === 'storage' && typeof a.path === 'string';
+      return {
+        kind: a.kind ?? null,
+        provider: a.provider ?? null,
+        order: a.order ?? null,
+        mime: a.mime ?? null,
+        width: a.width ?? null,
+        height: a.height ?? null,
+        ...(a.duration_s !== undefined ? { duration_s: a.duration_s } : {}),
+        url: fromStorage ? signed[a.path as string] ?? null : (a.url ?? null),
+        cover_url: a.cover_url ?? null,
+        ...(fromStorage ? { path: a.path } : {}),
+        ...(a.deleted_at ? { deleted_at: a.deleted_at } : {}),
+      };
+    });
+}
+
+function storagePaths(attachments: unknown[]): string[] {
+  return (attachments.filter(isObj) as Attachment[])
+    .filter((a) => a.provider === 'storage' && typeof a.path === 'string' && !a.deleted_at)
+    .map((a) => a.path as string);
+}
+
+function markedSummary(item: MarkedItem) {
+  return { ...itemSummary(item), scheduled_at: item.scheduled_at ?? null, published_url: item.published_url ?? null };
 }
 
 async function ownedItem(deps: InboxDeps, bot: string, key: ItemKey): Promise<InboxItem> {
@@ -547,6 +691,61 @@ export async function handleInbox(
         }
         const key = { code: req.code, content_kind: req.content_kind };
         return await upsert(deps, bot, req.replace ? { ...key, attachments } : { ...key, append_attachments: attachments }, item);
+      }
+
+      case 'feed': {
+        const originBot = 'bot' in req.scope ? req.scope.bot : 'all' in req.scope ? null : bot;
+        const rows = await deps.feed(req.since, originBot, req.limit);
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            items: rows,
+            next_since: rows.length ? rows[rows.length - 1].created_at : req.since,
+            has_more: rows.length === req.limit,
+          },
+        };
+      }
+
+      case 'list_approved': {
+        const items = await deps.listApproved(req.limit);
+        const paths = [...new Set(items.flatMap((i) => storagePaths(i.attachments ?? [])))];
+        const signed = paths.length ? await deps.createSignedUrls(paths, SIGNED_URL_TTL_SECONDS) : {};
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            expires_in: SIGNED_URL_TTL_SECONDS,
+            items: items.map((i) => ({
+              id: i.id,
+              code: i.code,
+              content_kind: i.content_kind,
+              origin_bot: i.origin_bot,
+              version: i.version,
+              title: i.title,
+              platform: i.platform,
+              caption: i.caption,
+              publish_date: i.publish_date,
+              media: mediaWithUrls(i.attachments ?? [], signed),
+            })),
+          },
+        };
+      }
+
+      case 'mark_scheduled':
+      case 'mark_published': {
+        const itemKey = { code: req.code, content_kind: req.content_kind };
+        let marked: MarkedItem;
+        try {
+          marked = req.action === 'mark_scheduled'
+            ? await deps.markScheduled(bot, itemKey, req.scheduled_at)
+            : await deps.markPublished(bot, itemKey, req.published_url);
+        } catch (error) {
+          return dbErrorToResponse(error);
+        }
+        // Quem marcou também fica no banco (status_changed_by).
+        console.log(`production-inbox: ${bot} ${req.action} ${req.code} (${req.content_kind}) → ${marked.status}`);
+        return { status: 200, body: { ok: true, item: markedSummary(marked) } };
       }
 
       case 'add_link': {

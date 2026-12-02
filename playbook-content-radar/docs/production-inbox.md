@@ -1,10 +1,12 @@
 # production-inbox: como os bots entregam na Sala de Produção
 
-Para: Showrunner (roteiros), Reels Editor, Reels Avatar, Carrossel Twitter (carrosséis e posts tweet) e, depois, vídeo longo.
+Para: Showrunner (roteiros), Reels Editor, Reels Avatar, Carrossel Twitter (carrosséis e posts tweet), vídeo longo (depois) e Social Media | Instagram (agendamento e publicação).
 
 Cada entrega vira um item na Sala de Produção com status **Aguardando Victor**. O bot não precisa de service key nem de login: usa só a própria chave no cabeçalho `x-bot-key`.
 
-> Estado: a migração **não foi aplicada** e a função **não foi publicada**. Veja "Antes de usar" no fim.
+Depois da revisão do Victor, os bots leem as decisões (`feed`), e o bot de agendamento pega os aprovados (`list_approved`) e marca o que agendou e publicou (`mark_scheduled`, `mark_published`). Veja "Saída: decisões, agendamento e publicação".
+
+> Estado: Fases 1 e 2 aplicadas. A Fase 4 (ações de saída e limpeza) **não foi aplicada** nem publicada. Veja "Antes de usar" no fim.
 
 ## Endereço e cabeçalhos
 
@@ -64,7 +66,7 @@ Erro:
 | 403 | Item de outro bot, ou `path` que não é deste item |
 | 404 | Item não existe (crie com `upsert_item` primeiro) ou arquivo não foi enviado |
 | 405 | Método diferente de POST |
-| 409 | Item já Agendado ou Published |
+| 409 | Item já Agendado ou Published (envio do bot), ou status que não permite agendar/publicar |
 | 413 | Corpo maior que 512 KB |
 | 500 | Erro do servidor: tente de novo mais tarde |
 
@@ -214,10 +216,192 @@ Depois de um "Ajustar", repita os passos 2 e 3 com as imagens novas → versão 
 
 Post tweet: o mesmo fluxo, com `content_kind: "post_tweet"` e 1 imagem.
 
+---
+
+## Saída: decisões, agendamento e publicação
+
+Mesmo endereço e mesma `x-bot-key`. Qualquer bot com chave válida pode usar estas ações.
+
+### Ação `feed`: decisões novas do Victor
+
+Uma linha por decisão (aprovar, pedir ajuste, reprovar), da mais antiga para a mais nova.
+
+| Campo | Regra |
+|---|---|
+| `since` | obrigatório. Data ISO; devolve só decisões **depois** dela. Na primeira vez, use uma data antiga (ex.: `2026-12-01T00:00:00Z`) |
+| `limit` | opcional, padrão 50, máximo 200 |
+| `all` | opcional. `true` devolve as decisões de **todos** os bots (é o que o Social Media usa) |
+| `bot` | opcional. Devolve só as decisões dos itens deste bot (ex.: `"Showrunner"`). Não use junto com `all` |
+
+Sem `all` e sem `bot`, devolve só as decisões dos itens do próprio bot da chave.
+
+```bash
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
+  "action": "feed", "since": "2026-12-01T00:00:00Z"
+}'
+```
+
+```json
+{ "ok": true,
+  "items": [
+    { "review_id": "…", "created_at": "2026-12-03T14:05:11.482913+00:00", "decision": "adjust",
+      "comment": "Gancho mais curto", "reviewer": "Victor", "version": 1,
+      "item_id": "…", "code": "R03", "content_kind": "reels_editado", "origin_bot": "Reels Editor",
+      "title": "R03 - O que muda no Cursor 3", "status": "Ajustar" } ],
+  "next_since": "2026-12-03T14:05:11.482913+00:00",
+  "has_more": false }
+```
+
+- Guarde o `next_since` e mande ele como `since` na próxima chamada, **sem mudar o texto** (ele tem microssegundos). Assim a mesma decisão não volta.
+- `has_more: true`: a página veio cheia; chame de novo com o `next_since`.
+- `version` é a versão que o Victor revisou. `status` é o status **atual** do item.
+- `decision: "adjust"` ou `"reject"` sempre vem com `comment`. Para ajustar, refaça e reenvie com `upsert_item`/`attach_file` (nasce a versão seguinte).
+
+### Ação `list_approved`: o que está pronto para agendar
+
+Para o Social Media | Instagram. Devolve os itens com status **Aprovado**, por data sugerida (`publish_date`; sem data por último).
+
+| Campo | Regra |
+|---|---|
+| `limit` | opcional, padrão 50, máximo 100 |
+
+```bash
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
+  "action": "list_approved"
+}'
+```
+
+```json
+{ "ok": true, "expires_in": 3600,
+  "items": [
+    { "id": "…", "code": "R03", "content_kind": "reels_editado", "origin_bot": "Reels Editor", "version": 2,
+      "title": "R03 - O que muda no Cursor 3", "platform": "Instagram",
+      "caption": "Legenda aprovada", "publish_date": "2026-12-10",
+      "media": [
+        { "kind": "video", "provider": "storage", "order": 0, "mime": "video/mp4", "width": 1080, "height": 1920,
+          "duration_s": 44.8, "url": "https://…/storage/v1/object/sign/bot-deliveries/items/…?token=…",
+          "cover_url": null, "path": "items/…/v1/….mp4" } ] } ] }
+```
+
+- `media` vem na ordem (`order`). O `url` das mídias do armazenamento é um link assinado que vale **1 hora** (`expires_in`): baixe o arquivo logo, ou chame `list_approved` de novo para um link novo.
+- Para link de YouTube/Drive, `url` é o próprio link.
+
+### Ação `mark_scheduled`: agendou no Zernio
+
+Leva o item de **Aprovado** para **Agendado** e grava o horário. Também serve para **reagendar** um item já Agendado.
+
+| Campo | Regra |
+|---|---|
+| `code`, `content_kind` | o item (vêm do `list_approved`) |
+| `scheduled_at` | obrigatório. Data e hora ISO **com fuso**, ex.: `2026-12-10T12:00:00-03:00` |
+
+```bash
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
+  "action": "mark_scheduled", "code": "R03", "content_kind": "reels_editado",
+  "scheduled_at": "2026-12-10T12:00:00-03:00"
+}'
+```
+
+```json
+{ "ok": true, "item": { "id": "…", "code": "R03", "content_kind": "reels_editado", "version": 2,
+  "status": "Agendado", "parent_id": "…", "scheduled_at": "2026-12-10T15:00:00+00:00", "published_url": null } }
+```
+
+### Ação `mark_published`: o post foi ao ar
+
+Leva o item de **Agendado** (ou direto de **Aprovado**) para **Published** e grava o link do post.
+
+| Campo | Regra |
+|---|---|
+| `code`, `content_kind` | o item |
+| `published_url` | obrigatório, começa com `https://` |
+
+```bash
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
+  "action": "mark_published", "code": "R03", "content_kind": "reels_editado",
+  "published_url": "https://www.instagram.com/reel/ABC123/"
+}'
+```
+
+Repetir a mesma chamada (mesmo link) num item já Published responde `200` sem mudar nada; pode repetir depois de uma falha de rede.
+
+### Regras das marcações
+
+- Status errado responde **`409`** com a mensagem (ex.: `item R03 (reels_editado) está Aguardando Victor; só Aprovado ou Agendado pode ser agendado`). Item que não existe responde `404`.
+- Item **Agendado** ou **Published** não aceita mais versão nova do bot que criou (`409`).
+- O banco grava quem marcou (`status_changed_by`) e quando o status mudou (`status_changed_at`).
+
+## Fluxo completo: do Victor ao Instagram
+
+1. O bot que criou chama `feed` (com o `next_since` da última vez) e vê `adjust` com o comentário.
+2. Refaz e reenvia → versão 2, Aguardando Victor.
+3. O Victor aprova → o item fica **Aprovado** e o `feed` mostra `approve`.
+4. O Social Media chama `list_approved`, baixa as mídias pelos links e agenda no Zernio.
+5. `mark_scheduled` com o horário → **Agendado**.
+6. Quando o post vai ao ar, `mark_published` com o link → **Published**.
+
+## Limpeza dos mp4 (função `production-cleanup`)
+
+Regra aprovada pelo Felipe: **30 dias** depois de o item ficar **Published** ou **Reprovado**, os arquivos `video/mp4` dele saem do bucket `bot-deliveries`, de todas as versões. Imagens ficam. O anexo continua na lista com `deleted_at`, e o link do post (`published_url`) continua no item.
+
+- Não é para os bots: autentica pelo cabeçalho `x-cron-key` (segredo `CLEANUP_CRON_KEY`).
+- Por padrão **só lista** o que apagaria (`dry_run: true`). Para apagar: `{"dry_run": false}`.
+- Um mp4 enviado **depois** de o item entrar em Published/Reprovado não é apagado (um bot pode estar refazendo um item reprovado).
+- Os 30 dias contam de `status_changed_at`. Para os itens que já existiam antes da Fase 4, conta a partir do dia em que a migração for aplicada.
+- O histórico de versões (`content_item_versions`) guarda o `path` dos mp4 antigos; depois da limpeza esses arquivos não abrem mais.
+
+Teste manual (só lista, não apaga):
+
+```bash
+curl -s -X POST "https://xcihctupmfawtawbzwvm.supabase.co/functions/v1/production-cleanup" \
+  -H "Content-Type: application/json" -H "x-cron-key: $CLEANUP_CRON_KEY" -d '{}'
+```
+
+```json
+{ "ok": true, "dry_run": true, "cutoff": "2027-01-02T06:30:00.000Z",
+  "items": [ { "id": "…", "code": "R03", "content_kind": "reels_editado", "status": "Published",
+    "status_changed_at": "2026-12-01T18:00:00+00:00",
+    "files": [ { "path": "items/…/v1/….mp4", "size": 20000000 } ],
+    "attachments_to_mark": [ "items/…/v1/….mp4" ] } ],
+  "files_count": 1, "bytes": 20000000 }
+```
+
+### Agendamento diário (ativar depois do deploy)
+
+Rodar no SQL Editor **só depois** do deploy da função e do segredo. Primeiro guarde a chave no Vault com o mesmo valor do segredo `CLEANUP_CRON_KEY` (os segredos `project_url` e `publishable_key` já existem, são os dos outros crons):
+
+```sql
+-- select vault.create_secret('<mesmo valor de CLEANUP_CRON_KEY>', 'cleanup_cron_key');
+--
+-- Todo dia às 06:30 UTC (03:30 em Brasília), apagando de verdade:
+-- select cron.schedule(
+--   'production-cleanup-diario',
+--   '30 6 * * *',
+--   $job$
+--   select net.http_post(
+--     url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/production-cleanup',
+--     headers := jsonb_build_object(
+--       'Content-Type', 'application/json',
+--       'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'publishable_key'),
+--       'x-cron-key', (select decrypted_secret from vault.decrypted_secrets where name = 'cleanup_cron_key')
+--     ),
+--     body := jsonb_build_object('dry_run', false),
+--     timeout_milliseconds := 120000
+--   );
+--   $job$
+-- );
+--
+-- Ver o resultado das últimas rodadas:
+-- select status_code, content::jsonb->'files_count', created from net._http_response order by created desc limit 5;
+--
+-- Desligar:
+-- select cron.unschedule('production-cleanup-diario');
+```
+
 ## Limites
 
 - **50 MB por arquivo** (limite do bucket `bot-deliveries`, igual ao máximo do plano grátis).
-- **1 GB no total** no plano grátis do Supabase. Um Reel de 45 s tem de 10 a 30 MB, então cabem uns 40 a 80 vídeos. A limpeza dos mp4 antigos é decisão pendente.
+- **1 GB no total** no plano grátis do Supabase. Um Reel de 45 s tem de 10 a 30 MB, então cabem uns 40 a 80 vídeos. Por isso os mp4 são apagados 30 dias depois de o item ficar Published ou Reprovado (veja "Limpeza dos mp4").
 - **Vídeo longo só por link** (`add_link`), nunca por upload.
 - Tipos aceitos: mp4, jpeg, png e webp.
 - Até 10 arquivos por `attach_file`. Até 20 links em `source_links` e em `inspiration`.
@@ -237,3 +421,12 @@ Post tweet: o mesmo fluxo, com `content_kind: "post_tweet"` e 1 imagem.
    Uma forma de gerar cada chave: `openssl rand -hex 24`. Entregue a cada bot só a chave dele. Para revogar um bot, tire a chave dele do JSON.
 3. Fazer o deploy da função `production-inbox`. O `config.toml` já está com `verify_jwt = false`, porque a autenticação é a `x-bot-key`.
 4. Teste rápido: um `upsert_item` com um `code` de teste e a chave de um bot deve responder `201`. O mesmo envio sem chave deve responder `401`.
+
+### Fase 4 (saída e limpeza)
+
+1. Aplicar `supabase/migrations/20261202150000_sala_producao_fase4.sql` (colunas `status_changed_at`/`status_changed_by`, funções `inbox_mark_*` e as duas da limpeza). Não cria cron.
+2. Acrescentar no `BOT_INBOX_KEYS` a chave do bot de agendamento, ex.: `"<chave-social>": "Social Media"`.
+3. Deploy de novo da `production-inbox` (ações novas) e deploy da `production-cleanup` (`verify_jwt = false` já está no `config.toml`).
+4. Criar o segredo `CLEANUP_CRON_KEY` (24+ caracteres, ex.: `openssl rand -hex 24`).
+5. Rodar a limpeza uma vez em `dry_run` (curl acima) e conferir a lista.
+6. Ativar o cron diário (bloco SQL comentado em "Agendamento diário").
