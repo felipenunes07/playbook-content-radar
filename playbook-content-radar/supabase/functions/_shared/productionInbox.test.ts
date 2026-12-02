@@ -61,6 +61,12 @@ function fakeDeps(opts: {
     },
     statObject: async (path) => opts.objects?.[path] ?? null,
     uuid: () => FILE_UUID,
+    // Ações da Fase 4: testadas em productionInbox.saida.test.ts.
+    feed: async () => [],
+    listApproved: async () => [],
+    createSignedUrls: async () => ({}),
+    markScheduled: async () => { throw new Error('não usado aqui'); },
+    markPublished: async () => { throw new Error('não usado aqui'); },
   };
   return { deps, calls, signed };
 }

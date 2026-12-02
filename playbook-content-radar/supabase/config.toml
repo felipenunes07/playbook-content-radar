@@ -44,3 +44,6 @@ verify_jwt = false
 
 [functions.production-room]
 verify_jwt = false
+
+[functions.production-cleanup]
+verify_jwt = false
