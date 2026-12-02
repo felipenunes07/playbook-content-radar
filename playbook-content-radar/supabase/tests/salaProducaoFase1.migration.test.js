@@ -62,15 +62,14 @@ const SCHEMA_ATUAL = `
   grant all on public.content_production_items to anon, authenticated, service_role;
 `;
 
-// 13 linhas: os 5 status que existem no banco hoje mais os 2 que o front usa.
+// As 13 linhas como estão no banco remoto (lido em 02/12/2026, tudo em NFC;
+// 'Em edição' = hex 456d20656469c3a7c3a36f).
 const STATUS_ATUAIS = [
-  'Not started', 'Not started', 'Not started',
-  'In progress', 'In progress',
-  'Em edição', 'Em edição',
-  'Published', 'Published', 'Published',
+  ...Array(6).fill('Not started'),
+  ...Array(2).fill('In progress'),
+  ...Array(2).fill('Em edição'),
+  ...Array(2).fill('Published'),
   'Cancelled',
-  'Ready to publish',
-  'Programado',
 ];
 
 const COLUNAS_ANTIGAS = `id, owner_name, title, platform, template_key, template_name, status,
@@ -121,7 +120,8 @@ const review = (db, itemId, decision, comment) =>
     [itemId, decision, comment],
   );
 
-describe('migração Sala de Produção — Fase 1', () => {
+// Cada teste sobe um Postgres WASM novo (1–2 s); o padrão de 5 s do Vitest é curto.
+describe('migração Sala de Produção — Fase 1', { timeout: 30_000 }, () => {
   let db;
   let antes;
 
@@ -131,10 +131,18 @@ describe('migração Sala de Produção — Fase 1', () => {
     await seed(db);
     antes = await linhasAntigas(db);
     await db.exec(MIGRATION);
-  });
+  }, 30_000);
 
   afterEach(async () => {
     await db.close();
+  });
+
+  it('o seed usa os mesmos bytes do banco remoto', async () => {
+    const { rows } = await db.query(
+      `select distinct encode(convert_to(status, 'UTF8'), 'hex') as hex
+         from public.content_production_items where status like 'Em edi%'`,
+    );
+    expect(rows).toEqual([{ hex: '456d20656469c3a7c3a36f' }]);
   });
 
   it('as 13 linhas antigas continuam iguais, com os defaults novos', async () => {
@@ -160,12 +168,13 @@ describe('migração Sala de Produção — Fase 1', () => {
   });
 
   it('aceita todos os status da lista e recusa status inválido', async () => {
-    for (const status of ['Aguardando Victor', 'Aprovado', 'Ajustar', 'Reprovado', 'Agendado']) {
+    // Ready to publish e Programado: o front usa, mas ainda não há linha com eles.
+    for (const status of ['Ready to publish', 'Programado', 'Aguardando Victor', 'Aprovado', 'Ajustar', 'Reprovado', 'Agendado']) {
       await novoItem(db, { status, code: `X-${status}` });
     }
     await expect(novoItem(db, { status: 'Done', code: 'X1' })).rejects.toThrow(/status_check/);
     await expect(
-      db.query(`update public.content_production_items set status = 'em edição' where title = 'Item 6'`),
+      db.query(`update public.content_production_items set status = 'em edição' where title = 'Item 1'`),
     ).rejects.toThrow(/status_check/);
   });
 
