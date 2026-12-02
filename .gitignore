@@ -38,3 +38,6 @@ Thumbs.db
 
 # Local collector raw dumps
 **/tmp/
+
+# O app fica em playbook-content-radar/; a raiz não tem package.json
+/package-lock.json
