@@ -7,11 +7,11 @@ import {
   buildCalendarHeatmap,
   buildMovingAverageTrend,
   buildWeeklyCadence,
+  buildDailyCadence,
   filterContent,
   filterYoutube,
   groupPerformance,
   rankContent,
-  summarizeBookingsByMaterial,
 } from './analytics.js';
 
 const posts = [
@@ -35,29 +35,6 @@ describe('filterContent', () => {
   it('returns all rows for empty filters and none for a non-matching selection', () => {
     expect(filterContent(posts, {})).toHaveLength(3);
     expect(filterContent(posts, { owner: 'Felipe' })).toEqual([]);
-  });
-});
-
-describe('summarizeBookingsByMaterial', () => {
-  const now = new Date('2026-07-16T12:00:00Z');
-  const bookings = [
-    { lead_magnet: 'claude_pequenos_negocios', status: 'ACCEPTED', start_time: '2026-08-04T20:00:00Z', created_at: '2026-07-16T17:31:00Z' },
-    { lead_magnet: 'claude_pequenos_negocios', status: 'ACCEPTED', start_time: '2026-07-10T20:00:00Z', created_at: '2026-07-09T10:00:00Z' },
-    { lead_magnet: 'claude_pequenos_negocios', status: 'CANCELLED', start_time: '2026-08-01T20:00:00Z', created_at: '2026-07-12T10:00:00Z' },
-    { lead_magnet: 'prospeccao_instagram', status: 'ACCEPTED', start_time: '2026-08-20T20:00:00Z', created_at: '2026-07-15T10:00:00Z' },
-    { lead_magnet: null, status: 'ACCEPTED', start_time: null, created_at: '2026-07-01T10:00:00Z' },
-  ];
-
-  it('counts active, cancelled and upcoming meetings per material, sorted by active desc', () => {
-    expect(summarizeBookingsByMaterial(bookings, now)).toEqual([
-      { lead_magnet: 'claude_pequenos_negocios', total: 3, active: 2, cancelled: 1, upcoming: 1, lastBookingAt: '2026-07-16T17:31:00Z' },
-      { lead_magnet: 'prospeccao_instagram', total: 1, active: 1, cancelled: 0, upcoming: 1, lastBookingAt: '2026-07-15T10:00:00Z' },
-      { lead_magnet: '(sem material)', total: 1, active: 1, cancelled: 0, upcoming: 0, lastBookingAt: '2026-07-01T10:00:00Z' },
-    ]);
-  });
-
-  it('returns an empty array for no bookings', () => {
-    expect(summarizeBookingsByMaterial([], now)).toEqual([]);
   });
 });
 
@@ -173,3 +150,28 @@ describe('trend and rankings', () => {
   });
 });
 
+// O eixo parava no último post: sem post desde 25/11, o gráfico de engagement do
+// dashboard terminava em 25/11 mesmo com o filtro indo até hoje.
+describe('cadência até a data final do filtro', () => {
+  const doisPosts = [
+    { owner_name: 'Victor Baggio', published_at: '2026-11-23T10:00:00Z', engagement_total: 5 },
+    { owner_name: 'Victor Baggio', published_at: '2026-11-25T10:00:00Z', engagement_total: 14 },
+  ];
+
+  it('preenche com zero os dias depois do último post até `until`', () => {
+    const dias = buildDailyCadence(doisPosts, { until: '2026-12-02' });
+    expect(dias.at(-1)).toMatchObject({ date: '2026-12-02', Total: 0, engagement: 0 });
+    expect(dias.find((d) => d.date === '2026-11-25')).toMatchObject({ Total: 1, engagement: 14 });
+    expect(dias).toHaveLength(10);
+  });
+
+  it('preenche as semanas depois do último post até `until`', () => {
+    const semanas = buildWeeklyCadence(doisPosts, { until: '2026-12-02' });
+    expect(semanas.map((s) => s.week)).toEqual(['2026-W48', '2026-W49']);
+    expect(semanas.at(-1)).toMatchObject({ Total: 0 });
+  });
+
+  it('sem `until` continua parando no último post', () => {
+    expect(buildDailyCadence(doisPosts).at(-1).date).toBe('2026-11-25');
+  });
+});

@@ -44,7 +44,6 @@ const empty = {
   leadQualifications: [],
   icpProfiles: [],
   goals: [],
-  bookings: [],
   pipeline: [],
   touchpoints: [],
   pipelineCadence: null,
@@ -273,7 +272,6 @@ function queryPlan(supabase, mode) {
       .order('started_at', { ascending: false }).limit(EXECUCOES_RECENTES));
     add('accountMetrics', accountMetricsQuery(supabase));
     add('goals', supabase.from('content_goals').select('*'));
-    add('bookings', supabase.from('lead_magnet_bookings').select('booking_uid, lead_magnet, lead_name, lead_email, status, trigger_event, start_time, created_at, utm_source, utm_campaign'));
   } else if (mode === 'prospecting') {
     add('prospecting', supabase.from('v_post_prospecting_stats').select('*'));
     // Só para saber quais contas estão inativas e tirar os posts delas da lista.
@@ -407,7 +405,6 @@ async function fetchContentMetrics({ supabase, fallback, mode }) {
       touchpoints: results.touchpoints?.data || [],
       pipelineCadence: results.pipelineSettings?.data?.[0]?.cadence || null,
       goals: semContasInativas(results.goals?.data, null, inativas),
-      bookings: (results.bookings?.data || []).slice().sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || ''))),
       freshness: latestDate(linkedin),
       warning: null,
       loadError: false,

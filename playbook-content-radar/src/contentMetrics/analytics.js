@@ -199,7 +199,15 @@ export function weekLabel(weekKey) {
   return `${dayStr}/${monthStr}`;
 }
 
-export function buildWeeklyCadence(items) {
+// `until` (YYYY-MM-DD) estende o eixo com zeros até essa data — sem ele o eixo
+// acabava no último post e o gráfico parecia parado dias antes de hoje.
+function untilDate(until) {
+  if (!until) return null;
+  const date = new Date(`${until}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function buildWeeklyCadence(items, { until } = {}) {
   const groups = new Map();
   for (const item of (Array.isArray(items) ? items : [])) {
     const date = validDate(item.published_at);
@@ -216,12 +224,15 @@ export function buildWeeklyCadence(items) {
     groups.set(week, current);
   }
   const sorted = [...groups.values()].sort((a, b) => a.week.localeCompare(b.week));
-  if (sorted.length < 2) return sorted;
+  const ate = untilDate(until);
+  if (!sorted.length || (sorted.length < 2 && !ate)) return sorted;
 
-  // Fill missing weeks between first and last with zero entries
+  // Fill missing weeks between first and last (or `until`) with zero entries
   const filled = [];
   const firstMonday = weekKeyToMonday(sorted[0].week);
-  const lastMonday = weekKeyToMonday(sorted[sorted.length - 1].week);
+  const lastPostMonday = weekKeyToMonday(sorted[sorted.length - 1].week);
+  const untilMonday = ate ? weekKeyToMonday(isoWeekKey(ate)) : null;
+  const lastMonday = untilMonday && untilMonday > lastPostMonday ? untilMonday : lastPostMonday;
   const cursor = new Date(firstMonday);
   while (cursor <= lastMonday) {
     const wk = isoWeekKey(cursor);
@@ -235,7 +246,7 @@ export function buildWeeklyCadence(items) {
 // Mesma ideia de buildWeeklyCadence, mas 1 ponto por dia em vez de por semana ISO
 // — usado quando o toggle Diário/Semanal do dashboard está em "Diário", pra o
 // gráfico de cadência bater com o gráfico de seguidores por rede (mesmas datas).
-export function buildDailyCadence(items) {
+export function buildDailyCadence(items, { until } = {}) {
   const groups = new Map();
   for (const item of (Array.isArray(items) ? items : [])) {
     const published = validDate(item.published_at);
@@ -253,13 +264,15 @@ export function buildDailyCadence(items) {
     groups.set(day, current);
   }
   const sorted = [...groups.values()].sort((a, b) => a.date.localeCompare(b.date));
-  if (sorted.length < 2) return sorted;
+  const ate = untilDate(until);
+  if (!sorted.length || (sorted.length < 2 && !ate)) return sorted;
 
-  // Preenche os dias sem post entre o primeiro e o último com zero, pra não
-  // pular no eixo X (mesma lógica de buildWeeklyCadence pras semanas).
+  // Preenche os dias sem post entre o primeiro e o último (ou `until`) com zero,
+  // pra não pular no eixo X (mesma lógica de buildWeeklyCadence pras semanas).
   const filled = [];
   const first = new Date(`${sorted[0].date}T00:00:00Z`);
-  const last = new Date(`${sorted[sorted.length - 1].date}T00:00:00Z`);
+  const lastPost = new Date(`${sorted[sorted.length - 1].date}T00:00:00Z`);
+  const last = ate && ate > lastPost ? ate : lastPost;
   for (let cursor = first; cursor <= last; cursor = addUtcDays(cursor, 1)) {
     const day = dateKey(cursor);
     const existing = groups.get(day);
@@ -476,33 +489,6 @@ export function buildMonthlyComparison(items, options = {}) {
     commentsDelta: delta(current.comments, previous.comments),
     topPlatform: topEntry ? { platform: topEntry[0], posts: topEntry[1] } : null,
   };
-}
-
-// Agrupa as reservas do Cal.com (lead_magnet_bookings) por material. Uma reserva
-// cancelada não conta como reunião ativa; "upcoming" é a que ainda vai acontecer.
-// `now` é injetável pra o cálculo de futuro ser determinístico nos testes.
-export function summarizeBookingsByMaterial(bookings = [], now = new Date()) {
-  const reference = validDate(now) || new Date();
-  const byMaterial = new Map();
-  for (const booking of Array.isArray(bookings) ? bookings : []) {
-    const key = booking.lead_magnet || '(sem material)';
-    if (!byMaterial.has(key)) {
-      byMaterial.set(key, { lead_magnet: key, total: 0, active: 0, cancelled: 0, upcoming: 0, lastBookingAt: null });
-    }
-    const row = byMaterial.get(key);
-    row.total += 1;
-    const cancelled = String(booking.status || '').toUpperCase() === 'CANCELLED';
-    if (cancelled) {
-      row.cancelled += 1;
-    } else {
-      row.active += 1;
-      const start = validDate(booking.start_time);
-      if (start && start.getTime() > reference.getTime()) row.upcoming += 1;
-    }
-    const created = booking.created_at || null;
-    if (created && (!row.lastBookingAt || String(created) > String(row.lastBookingAt))) row.lastBookingAt = created;
-  }
-  return Array.from(byMaterial.values()).sort((a, b) => b.active - a.active || b.total - a.total);
 }
 
 
