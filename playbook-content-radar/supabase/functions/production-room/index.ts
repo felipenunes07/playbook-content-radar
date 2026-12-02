@@ -1,0 +1,104 @@
+// Tela de revisão do Victor na Sala de Produção. Chamada pelo navegador com a
+// chave anon (como notion-development-board), por isso tem CORS e
+// verify_jwt = false no config.toml. Usa a service key só aqui dentro.
+// Sem PIN e sem login (decisão do Felipe, 02/12): o revisor é o perfil logado
+// no app, conferido contra REVIEWERS. Regras e validação em
+// ../_shared/productionRoom.ts; a decisão é gravada pela RPC
+// public.review_content_item (migração da Fase 3).
+import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
+import { adminClient, corsHeaders } from '../_shared/server.ts';
+import {
+  BUCKET,
+  DETAIL_COLUMNS,
+  handleRoom,
+  LIST_COLUMNS,
+  type ItemRow,
+  type RoomDeps,
+} from '../_shared/productionRoom.ts';
+
+function respond(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+}
+
+function deps(): RoomDeps {
+  const client = adminClient();
+  const items = () => client.from('content_production_items');
+  return {
+    async listItems(filters, limit) {
+      let query = items().select(LIST_COLUMNS).not('origin_bot', 'is', null);
+      if (filters.status) query = query.eq('status', filters.status);
+      if (filters.content_kind) query = query.eq('content_kind', filters.content_kind);
+      if (filters.origin_bot) query = query.eq('origin_bot', filters.origin_bot);
+      if (filters.platform) query = query.eq('platform', filters.platform);
+      const { data, error } = await query.order('created_at', { ascending: false }).limit(limit);
+      if (error) throw error;
+      return (data ?? []) as ItemRow[];
+    },
+    async facetRows() {
+      const { data, error } = await items().select('status, content_kind, origin_bot, platform').not('origin_bot', 'is', null);
+      if (error) throw error;
+      return data ?? [];
+    },
+    async reviewItemIds(itemIds) {
+      const { data, error } = await client.from('content_reviews').select('item_id').in('item_id', itemIds);
+      if (error) throw error;
+      return data ?? [];
+    },
+    async getItem(id) {
+      const { data, error } = await items().select(DETAIL_COLUMNS).eq('id', id).maybeSingle();
+      if (error) throw error;
+      return data as ItemRow | null;
+    },
+    async getChildren(parentId) {
+      const { data, error } = await items().select(LIST_COLUMNS).eq('parent_id', parentId).not('origin_bot', 'is', null)
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as ItemRow[];
+    },
+    async getVersions(itemId) {
+      const { data, error } = await client.from('content_item_versions')
+        .select('version, snapshot, created_by, created_at').eq('item_id', itemId);
+      if (error) throw error;
+      return data ?? [];
+    },
+    async getReviews(itemId) {
+      const { data, error } = await client.from('content_reviews')
+        .select('id, version, decision, comment, reviewer, created_at').eq('item_id', itemId);
+      if (error) throw error;
+      return data ?? [];
+    },
+    async signUrls(paths, ttlSeconds) {
+      const { data, error } = await client.storage.from(BUCKET).createSignedUrls(paths, ttlSeconds);
+      if (error) {
+        console.error('production-room: falha ao assinar URLs:', error.message);
+        return {};
+      }
+      const out: Record<string, string> = {};
+      for (const entry of data ?? []) if (entry.path && entry.signedUrl && !entry.error) out[entry.path] = entry.signedUrl;
+      return out;
+    },
+    async reviewItem(input) {
+      const { data, error } = await client.rpc('review_content_item', {
+        p_item_id: input.id,
+        p_version: input.version,
+        p_decision: input.decision,
+        p_comment: input.comment,
+        p_reviewer: input.reviewer,
+      });
+      if (error) throw error;
+      return data as ItemRow;
+    },
+  };
+}
+
+Deno.serve(async (request) => {
+  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  try {
+    const result = await handleRoom({ method: request.method, body: await request.text() }, deps());
+    if (result.status >= 500) console.error('production-room:', result.body);
+    return respond(result.status, result.body);
+  } catch (error) {
+    console.error('production-room erro inesperado:', error);
+    return respond(500, { ok: false, error: 'Erro interno' });
+  }
+});

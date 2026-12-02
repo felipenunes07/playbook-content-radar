@@ -41,3 +41,6 @@ verify_jwt = false
 
 [functions.production-inbox]
 verify_jwt = false
+
+[functions.production-room]
+verify_jwt = false

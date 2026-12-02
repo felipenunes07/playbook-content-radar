@@ -19,11 +19,14 @@ import playbookLogo from './assets/playbook-logo.png';
 import { pathToMetricsSection, sectionToMetricsPath } from './contentMetrics/routes.js';
 import { filterContent } from './contentMetrics/analytics.js';
 import { FERNANDO_ATIVO, CURATORS, TEAM_MEMBERS } from './teamConfig.js';
+import { createProductionRoomApi } from './production/productionRoomApi.js';
 
 const SUPABASE_URL = 'https://xcihctupmfawtawbzwvm.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhjaWhjdHVwbWZhd3Rhd2J6d3ZtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAyNTY1MTIsImV4cCI6MjA5NTgzMjUxMn0.GFVSHYY0S9nwfunxUyGGio5EQgsZE04nvFZAFz-L4Ow';
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+// Revisão dos conteúdos dos bots na Sala de Produção (Edge Function production-room).
+const productionRoomApi = createProductionRoomApi(supabase);
 const ContentMetricsWorkspace = React.lazy(() => import('./contentMetrics/ContentMetricsWorkspace.jsx'));
 const PipelineBoard = React.lazy(() => import('./pipeline/PipelineBoard.jsx'));
 const NotionDevelopmentBoard = React.lazy(() => import('./notionDevelopment/NotionDevelopmentBoard.jsx'));
@@ -1513,6 +1516,7 @@ function App() {
                 updateState={updateState}
                 onOpenStudio={(idea) => setStudioIdea(idea)}
                 onSchedule={(idea) => setSchedulingIdea(idea)}
+                roomApi={productionRoomApi}
               />
             </React.Suspense>
           )}
@@ -5916,4 +5920,12 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
   );
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+const root = createRoot(document.getElementById('root'));
+// Modo demonstração da revisão dos bots (?demo=bots), SÓ no `npm run dev`: dados
+// falsos, sem chamar o Supabase. No build de produção import.meta.env.DEV vira
+// false, o Vite remove este bloco e o arquivo do demo não entra no dist.
+if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('demo') === 'bots') {
+  import('./production/botReviewDemo.jsx').then(({ default: BotReviewDemo }) => root.render(<BotReviewDemo />));
+} else {
+  root.render(<App />);
+}
