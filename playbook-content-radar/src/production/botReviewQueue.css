@@ -133,3 +133,41 @@
   .brq-btn{flex-direction:column;gap:3px;min-height:58px;padding:4px;font-size:13px}
 }
 @media(prefers-reduced-motion:reduce){.brq-spin{animation:none}}
+
+/* ─── layout da revisão (02/12) ───────────────────────────────────────────
+   Prefixo .idea-production-workspace.brq para vencer o ipw-* da Sala, que
+   entra depois no bundle. */
+
+/* abas: uma linha, largura do conteúdo, número colado no rótulo */
+.idea-production-workspace.brq .brq-stage-nav{display:flex;flex-wrap:nowrap;gap:2px;overflow-x:auto}
+.idea-production-workspace.brq .brq-stage-nav button{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:10px 14px}
+.idea-production-workspace.brq .brq-stage-nav button strong.is-zero{background:transparent;color:var(--linkedin-mid-gray);font-weight:600}
+
+/* filtros: três selects lado a lado, rótulo pequeno em cima */
+.idea-production-workspace.brq .brq-filters{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0 14px 10px}
+.idea-production-workspace.brq .brq-filters .ipw-search{flex-direction:column;align-items:stretch;gap:0;padding:4px 8px 0}
+.idea-production-workspace.brq .brq-filters .ipw-search>span{flex:none;font-size:9px;line-height:1.2}
+.idea-production-workspace.brq .brq-filters select{height:26px;padding:0;font-size:12px;text-overflow:ellipsis}
+.idea-production-workspace.brq .brq-filters>.ipw-secondary-action{grid-column:1/-1;min-height:30px}
+.idea-production-workspace.brq .ipw-work-list{max-height:calc(100vh - 260px)}
+
+/* cabeçalho do detalhe: título no tamanho de leitura, não de capa */
+.idea-production-workspace.brq .brq-inspector .ipw-inspector-header{padding:20px 30px 16px}
+.idea-production-workspace.brq .brq-inspector .ipw-inspector-title h2{max-width:none;margin:6px 0 6px;font-size:22px;line-height:1.25;letter-spacing:-.02em}
+
+/* sem mídia: uma coluna, texto com largura de leitura */
+.idea-production-workspace.brq .ipw-editorial-grid.is-text-only{display:block}
+.idea-production-workspace.brq .is-text-only .ipw-playbook-pane{max-width:760px;padding-top:8px}
+.idea-production-workspace.brq .brq-inspector .ipw-angle-block .brq-pre{font-size:15px;line-height:1.75}
+
+/* decisão: rodapé preso no fim da tela, sem precisar rolar até o fim do roteiro */
+.idea-production-workspace.brq .brq-actions{position:sticky;bottom:0;z-index:2;box-shadow:0 -8px 24px rgba(20,32,51,.06)}
+
+@media(max-width:760px){
+  .idea-production-workspace.brq .brq-filters{grid-template-columns:1fr 1fr 1fr}
+  .idea-production-workspace.brq .ipw-work-list{max-height:280px}
+  .idea-production-workspace.brq .brq-inspector .ipw-inspector-header{padding:18px}
+  .idea-production-workspace.brq .brq-inspector .ipw-inspector-title h2{font-size:19px}
+  /* no celular o rodapé tem ~200px e a barra do app já fica embaixo: volta a rolar junto */
+  .idea-production-workspace.brq .brq-actions{position:static;box-shadow:none}
+}

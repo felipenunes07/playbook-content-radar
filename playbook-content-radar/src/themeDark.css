@@ -1,0 +1,247 @@
+/* Tema escuro, no visual do Content Lab do Victor (fundo quase preto, painéis
+   grafite, bordas finas, pontos de cor por status).
+
+   O claro continua o padrão. O escuro liga com .theme-dark no .app-shell e, por
+   enquanto, só pinta o menu lateral (com a barra de baixo do celular) e a Revisão
+   dos bots. As outras telas seguem claras até ganharem o tema, uma por vez.
+
+   Prefixo .app-shell.theme-dark para vencer as regras das telas sem !important. */
+
+.app-shell.theme-dark {
+  --cl-bg: #0c0c10;
+  --cl-panel: #131318;
+  --cl-panel-2: #1a1a21;
+  --cl-panel-3: #22222b;
+  --cl-line: rgba(255, 255, 255, 0.08);
+  --cl-line-strong: rgba(255, 255, 255, 0.14);
+  --cl-text: #ececf1;
+  --cl-text-2: #b6b6c2;
+  --cl-muted: #7e7e8b;
+  --cl-accent: #8d9bff;
+  --cl-accent-bg: rgba(141, 155, 255, 0.13);
+  --cl-green: #4ade80;
+  --cl-amber: #f5b45a;
+  --cl-red: #f87171;
+}
+
+/* ─── menu lateral ─────────────────────────────────────────────────────────── */
+
+.sidebar-theme-btn {
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: #64748b;
+  background: transparent;
+  border: 1px solid var(--linkedin-light-gray);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background .12s ease, color .12s ease;
+}
+.sidebar-theme-btn:hover { color: var(--linkedin-blue); background: #f1f5f9; }
+.sidebar-theme-btn + .sidebar-collapse-btn { margin-left: 4px; }
+
+.app-shell.theme-dark .sidebar {
+  background: var(--cl-panel);
+  border-right-color: var(--cl-line);
+}
+.app-shell.theme-dark .brand-logo-circle { background: var(--cl-panel-3); color: var(--cl-text); border: 1px solid var(--cl-line-strong); }
+.app-shell.theme-dark .brand-text h1 { color: var(--cl-text); letter-spacing: .02em; }
+.app-shell.theme-dark .brand-text p { color: var(--cl-muted); }
+.app-shell.theme-dark .sidebar-theme-btn,
+.app-shell.theme-dark .sidebar-collapse-btn,
+.app-shell.theme-dark .sidebar-expand-btn {
+  color: var(--cl-text-2);
+  background: var(--cl-panel-2);
+  border-color: var(--cl-line);
+  box-shadow: none;
+}
+.app-shell.theme-dark .sidebar-theme-btn:hover,
+.app-shell.theme-dark .sidebar-collapse-btn:hover,
+.app-shell.theme-dark .sidebar-expand-btn:hover { color: var(--cl-text); background: var(--cl-panel-3); }
+.app-shell.theme-dark .user-panel { background: var(--cl-panel-2); border-color: var(--cl-line); }
+.app-shell.theme-dark .user-panel-info strong { color: var(--cl-text); }
+.app-shell.theme-dark .user-panel-info span { color: var(--cl-muted); }
+.app-shell.theme-dark .nav-link { color: var(--cl-text-2); }
+.app-shell.theme-dark .nav-link:hover { background: var(--cl-panel-2); color: var(--cl-text); }
+.app-shell.theme-dark .nav-link.active {
+  background: var(--cl-panel-3);
+  color: var(--cl-text);
+  border-left-color: var(--cl-accent);
+}
+.app-shell.theme-dark .nav-link.active svg { color: var(--cl-accent); }
+.app-shell.theme-dark .sidebar-votes-section,
+.app-shell.theme-dark .sidebar-footer { border-top-color: var(--cl-line); }
+.app-shell.theme-dark .sidebar-votes-section h3 { color: var(--cl-muted); }
+.app-shell.theme-dark .sidebar-vote-item { background: var(--cl-panel-2); border: 1px solid var(--cl-line); }
+.app-shell.theme-dark .sidebar-vote-item.like { color: var(--cl-green); }
+.app-shell.theme-dark .sidebar-vote-item.maybe { color: var(--cl-amber); }
+.app-shell.theme-dark .sidebar-vote-item.dislike { color: var(--cl-red); }
+.app-shell.theme-dark .sidebar-vote-item.interactive:hover { background: var(--cl-panel-3); filter: none; }
+.app-shell.theme-dark .nav-link.logout-btn { color: var(--cl-muted); }
+.app-shell.theme-dark .nav-link.logout-btn:hover { color: var(--cl-red); background: rgba(248, 113, 113, .1); }
+
+@media (max-width: 900px) {
+  .app-shell.theme-dark .sidebar { background: var(--cl-panel); border-bottom-color: var(--cl-line); box-shadow: none; }
+  .app-shell.theme-dark .mobile-bottom-nav { background: var(--cl-panel); border-top-color: var(--cl-line); box-shadow: none; }
+  .app-shell.theme-dark .mobile-nav-item { color: var(--cl-muted); }
+  .app-shell.theme-dark .mobile-nav-item:hover,
+  .app-shell.theme-dark .mobile-nav-item.active { color: var(--cl-text); }
+}
+
+/* ─── fundo da tela: quase preto com uma trama bem leve, como no Content Lab ── */
+
+.app-shell.theme-dark.on-bot-review {
+  background-color: var(--cl-bg);
+  background-image:
+    radial-gradient(ellipse 70% 50% at 50% 0%, rgba(141, 155, 255, .06), transparent 70%),
+    radial-gradient(rgba(255, 255, 255, .035) 1px, transparent 1px);
+  background-size: auto, 22px 22px;
+  background-attachment: fixed;
+}
+
+/* ─── Revisão dos bots ─────────────────────────────────────────────────────── */
+
+/* As variáveis do app e da Sala trocam aqui; o que usa var() já acompanha. */
+.app-shell.theme-dark .idea-production-workspace.brq {
+  --ipw-blue: var(--cl-accent);
+  --ipw-ink: var(--cl-text);
+  --ipw-muted: var(--cl-muted);
+  --ipw-line: var(--cl-line);
+  --linkedin-blue: var(--cl-accent);
+  --linkedin-blue-light: var(--cl-accent-bg);
+  --linkedin-dark-gray: var(--cl-text);
+  --linkedin-mid-gray: var(--cl-muted);
+  --linkedin-light-gray: var(--cl-line);
+  --linkedin-bg: var(--cl-panel-2);
+  --li-bg-light: var(--cl-panel);
+  --li-bg-dark: #060608;
+  --vote-green: var(--cl-green);
+  --vote-green-bg: rgba(74, 222, 128, .1);
+  --vote-amber: var(--cl-amber);
+  --vote-amber-bg: rgba(245, 180, 90, .1);
+  --vote-red: var(--cl-red);
+  --vote-red-bg: rgba(248, 113, 113, .1);
+  --shadow-linkedin: 0 0 0 1px var(--cl-line);
+  background: transparent;
+  color: var(--cl-text);
+}
+
+/* cabeçalho no estilo do título do Content Lab */
+.app-shell.theme-dark .brq .ipw-eyebrow { color: var(--cl-muted); font-weight: 600; letter-spacing: .08em; text-transform: none; }
+.app-shell.theme-dark .brq .ipw-command-header h1 { color: var(--cl-text); font-size: 22px; font-weight: 600; letter-spacing: .32em; text-transform: uppercase; }
+.app-shell.theme-dark .brq .ipw-command-header p { color: var(--cl-text-2); }
+.app-shell.theme-dark .brq .ipw-command-header p strong { color: var(--cl-text); }
+.app-shell.theme-dark .brq .ipw-user-mode { border-left-color: var(--cl-accent); }
+.app-shell.theme-dark .brq .ipw-user-mode span { color: var(--cl-muted); }
+
+/* abas: pílulas num trilho, como Todos / Instagram / YouTube do Content Lab */
+.app-shell.theme-dark .brq .brq-stage-nav {
+  width: max-content;
+  max-width: 100%;
+  padding: 4px;
+  border: 1px solid var(--cl-line);
+  border-radius: 12px;
+  background: var(--cl-panel);
+}
+.app-shell.theme-dark .brq .brq-stage-nav button { min-height: 36px; padding: 7px 12px; border-radius: 8px; color: var(--cl-text-2); }
+.app-shell.theme-dark .brq .brq-stage-nav button:after { display: none; }
+.app-shell.theme-dark .brq .brq-stage-nav button:hover { color: var(--cl-text); background: var(--cl-panel-2); }
+.app-shell.theme-dark .brq .brq-stage-nav button.active { color: var(--cl-text); background: var(--cl-panel-3); box-shadow: inset 0 0 0 1px var(--cl-line-strong); }
+.app-shell.theme-dark .brq .brq-stage-nav button strong { background: transparent; color: var(--cl-text-2); }
+.app-shell.theme-dark .brq .brq-stage-nav button.active strong { background: var(--cl-accent-bg); color: var(--cl-accent); }
+.app-shell.theme-dark .brq .brq-stage-nav button strong.is-zero { color: var(--cl-muted); }
+
+/* área de trabalho: dois painéis grafite com bordas finas e cantos arredondados */
+.app-shell.theme-dark .brq .ipw-workspace {
+  gap: 14px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.app-shell.theme-dark .brq .ipw-work-rail,
+.app-shell.theme-dark .brq .ipw-focus-area {
+  border: 1px solid var(--cl-line);
+  border-radius: 12px;
+  background: var(--cl-panel);
+  overflow: hidden;
+}
+.app-shell.theme-dark .brq .ipw-rail-header div>strong { color: var(--cl-text); }
+.app-shell.theme-dark .brq .ipw-rail-header>span { background: var(--cl-accent-bg); color: var(--cl-accent); }
+.app-shell.theme-dark .brq .ipw-search { border-color: var(--cl-line); border-radius: 8px; background: var(--cl-panel-2); color: var(--cl-muted); }
+.app-shell.theme-dark .brq .ipw-search:focus-within { border-color: var(--cl-line-strong); box-shadow: 0 0 0 3px var(--cl-accent-bg); }
+.app-shell.theme-dark .brq .brq-filters select { color: var(--cl-text); color-scheme: dark; }
+.app-shell.theme-dark .brq .brq-filters option { background: var(--cl-panel-2); color: var(--cl-text); }
+.app-shell.theme-dark .brq .ipw-secondary-action { border-color: var(--cl-line-strong); border-radius: 8px; background: var(--cl-panel-2); color: var(--cl-text); }
+.app-shell.theme-dark .brq .ipw-secondary-action:hover:not(:disabled) { background: var(--cl-panel-3); }
+
+/* fila: cada entrega vira um cartão, como os cards da biblioteca */
+.app-shell.theme-dark .brq .ipw-work-list { border-top-color: var(--cl-line); padding: 8px; scrollbar-color: var(--cl-panel-3) transparent; }
+.app-shell.theme-dark .brq .ipw-work-item {
+  margin-bottom: 6px;
+  border: 1px solid var(--cl-line);
+  border-radius: 10px;
+  background: var(--cl-panel-2);
+}
+.app-shell.theme-dark .brq .ipw-work-item:hover { background: var(--cl-panel-3); }
+.app-shell.theme-dark .brq .ipw-work-item.is-selected { background: var(--cl-panel-3); border-color: var(--cl-line-strong); box-shadow: inset 3px 0 0 var(--cl-accent); }
+.app-shell.theme-dark .brq .ipw-work-thumb { border-radius: 8px; background: var(--cl-panel); color: var(--cl-muted); }
+.app-shell.theme-dark .brq .ipw-work-thumb svg { color: var(--cl-muted); }
+.app-shell.theme-dark .brq .ipw-work-meta>span:first-child { color: var(--cl-muted); }
+.app-shell.theme-dark .brq .ipw-work-copy>strong { color: var(--cl-text); }
+.app-shell.theme-dark .brq .ipw-work-copy>small { color: var(--cl-muted); }
+.app-shell.theme-dark .brq .ipw-chevron { color: var(--cl-muted); }
+.app-shell.theme-dark .brq .ipw-work-item.is-selected .ipw-chevron { color: var(--cl-accent); }
+
+/* status: ponto de cor, como Tutorial / Ferramenta / Framework */
+.app-shell.theme-dark .brq .brq-status.is-waiting { color: var(--cl-accent); }
+.app-shell.theme-dark .brq .brq-status.is-scheduled,
+.app-shell.theme-dark .brq .brq-status.is-published,
+.app-shell.theme-dark .brq .brq-status.is-other { color: var(--cl-text-2); }
+
+/* detalhe */
+.app-shell.theme-dark .brq .ipw-inspector-header { border-bottom-color: var(--cl-line); }
+.app-shell.theme-dark .brq .ipw-inspector-title h2 { color: var(--cl-text); }
+.app-shell.theme-dark .brq .ipw-source-line { color: var(--cl-muted); }
+.app-shell.theme-dark .brq .ipw-source-line strong { color: var(--cl-text-2); }
+.app-shell.theme-dark .brq .ipw-original-pane { border-right-color: var(--cl-line); border-bottom-color: var(--cl-line); background: #0f0f13; }
+.app-shell.theme-dark .brq .ipw-pane-label>span { border-color: var(--cl-line-strong); border-radius: 6px; color: var(--cl-text-2); }
+.app-shell.theme-dark .brq .ipw-pane-label strong { color: var(--cl-text); }
+.app-shell.theme-dark .brq .ipw-pane-label small { color: var(--cl-muted); }
+.app-shell.theme-dark .brq .ipw-original-copy { color: var(--cl-text-2); }
+.app-shell.theme-dark .brq .ipw-angle-block { border-bottom-color: var(--cl-line); }
+.app-shell.theme-dark .brq .ipw-angle-block>span { color: var(--cl-muted); }
+.app-shell.theme-dark .brq .ipw-angle-block p { color: var(--cl-text-2); }
+.app-shell.theme-dark .brq .ipw-inline-link { color: var(--cl-accent); }
+.app-shell.theme-dark .brq .brq-history li { background: var(--cl-panel-2); }
+.app-shell.theme-dark .brq .brq-history li:not([class*="is-"]) { border-left-color: var(--cl-line-strong); }
+.app-shell.theme-dark .brq .brq-trigger { color: var(--cl-text); }
+.app-shell.theme-dark .brq .brq-diff-cols>div { border-color: var(--cl-line); border-radius: 8px; }
+.app-shell.theme-dark .brq .brq-carousel { border-color: var(--cl-line); border-radius: 10px; overflow: hidden; }
+.app-shell.theme-dark .brq .brq-video,
+.app-shell.theme-dark .brq .brq-single-image,
+.app-shell.theme-dark .brq .brq-embed iframe { border-radius: 10px; }
+
+/* rodapé de decisão */
+.app-shell.theme-dark .brq .ipw-inspector-actions { border-top-color: var(--cl-line); background: rgba(19, 19, 24, .94); backdrop-filter: blur(8px); box-shadow: 0 -10px 30px rgba(0, 0, 0, .35); }
+.app-shell.theme-dark .brq .brq-decision textarea { border-color: var(--cl-line-strong); border-radius: 8px; background: var(--cl-panel-2); color: var(--cl-text); }
+.app-shell.theme-dark .brq .brq-decision textarea::placeholder { color: var(--cl-muted); }
+.app-shell.theme-dark .brq .brq-decision textarea:focus { border-color: var(--cl-accent); box-shadow: 0 0 0 3px var(--cl-accent-bg); }
+.app-shell.theme-dark .brq .brq-btn { border-radius: 8px; color: #0c0c10; }
+.app-shell.theme-dark .brq .brq-btn:disabled { opacity: .3; }
+
+/* vazios e carregando */
+.app-shell.theme-dark .brq .ipw-list-empty,
+.app-shell.theme-dark .brq .ipw-focus-empty { color: var(--cl-muted); }
+.app-shell.theme-dark .brq .ipw-list-empty strong,
+.app-shell.theme-dark .brq .ipw-focus-empty strong { color: var(--cl-text); }
+.app-shell.theme-dark .brq .ipw-list-empty svg,
+.app-shell.theme-dark .brq .ipw-focus-empty svg { color: var(--cl-accent); }
+
+@media (max-width: 760px) {
+  .app-shell.theme-dark .brq .ipw-command-header h1 { font-size: 17px; letter-spacing: .18em; }
+  .app-shell.theme-dark .brq .brq-stage-nav { width: 100%; }
+  .app-shell.theme-dark .brq .ipw-work-rail { margin-bottom: 14px; }
+  .app-shell.theme-dark .brq .ipw-inspector-actions { background: var(--cl-panel); backdrop-filter: none; box-shadow: none; }
+}

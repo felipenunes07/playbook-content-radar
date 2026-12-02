@@ -7,9 +7,10 @@ import {
   CheckCircle2, XCircle, AlertTriangle, ArrowLeft, Archive,
   ThumbsUp, ThumbsDown, Lightbulb, MoreHorizontal, Calendar,
   TrendingUp, Sparkles, Zap, Eye, Award, Flame, Clock, Users, Target, ListTodo,
-  KanbanSquare, PanelLeftClose, PanelLeftOpen, Bot
+  KanbanSquare, PanelLeftClose, PanelLeftOpen, Bot, Moon, Sun
 } from 'lucide-react';
 import './styles.css';
+import './themeDark.css';
 import { createClient } from '@supabase/supabase-js';
 import victorPhoto from './assets/victor.png';
 import felipePhoto from './assets/felipe.jfif';
@@ -804,6 +805,16 @@ function App({ roomApiOverride = null, initialUser = null }) {
     try { localStorage.setItem('pb_sidebar_collapsed', next ? '1' : '0'); } catch { /* modo privado */ }
     return next;
   });
+  // Tema: claro é o padrão. O escuro (visual do Content Lab do Victor) por
+  // enquanto só pinta o menu e a Revisão dos bots; as outras telas seguem claras.
+  const [theme, setTheme] = useState(() => {
+    try { return localStorage.getItem('pb_theme') === 'dark' ? 'dark' : 'light'; } catch { return 'light'; }
+  });
+  const toggleTheme = () => setTheme((t) => {
+    const next = t === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem('pb_theme', next); } catch { /* modo privado */ }
+    return next;
+  });
 
   // Lembra perfil e tela para o refresh voltar exatamente onde estava.
   React.useEffect(() => {
@@ -1131,7 +1142,9 @@ function App({ roomApiOverride = null, initialUser = null }) {
   };
 
   return (
-    <div className={user ? `app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}` : "app-shell-centered"}>
+    <div className={user
+      ? `app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${theme === 'dark' ? ' theme-dark' : ''}${view === 'bot-review' ? ' on-bot-review' : ''}`
+      : "app-shell-centered"}>
       {user && sidebarCollapsed && (
         <button
           type="button"
@@ -1165,6 +1178,16 @@ function App({ roomApiOverride = null, initialUser = null }) {
                 </span>
               </p>
             </div>
+            <button
+              type="button"
+              className="sidebar-theme-btn"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Usar tema claro' : 'Usar tema escuro'}
+              aria-label={theme === 'dark' ? 'Usar tema claro' : 'Usar tema escuro'}
+              aria-pressed={theme === 'dark'}
+            >
+              {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+            </button>
             <button
               type="button"
               className="sidebar-collapse-btn"
