@@ -105,8 +105,8 @@ async function novoItem(db, extra = {}) {
     [
       extra.title ?? 'Reel do bot',
       extra.status ?? 'Aguardando Victor',
-      extra.code ?? 'R03',
-      extra.content_kind ?? 'reels_editado',
+      'code' in extra ? extra.code : 'R03',
+      'content_kind' in extra ? extra.content_kind : 'reels_editado',
       extra.origin_bot ?? 'Reels Editor',
     ],
   );
@@ -203,6 +203,12 @@ describe('migração Sala de Produção — Fase 1', { timeout: 30_000 }, () => 
     await novoItem(db, { code: 'R03', content_kind: 'roteiro' });
     await novoItem(db, { code: 'R03', content_kind: 'reels_editado' });
     await expect(novoItem(db, { code: 'R03', content_kind: 'roteiro' })).rejects.toThrow(/code_kind_key/);
+  });
+
+  it('recusa code sem content_kind; content_kind sem code passa', async () => {
+    await expect(novoItem(db, { code: 'R05', content_kind: null })).rejects.toThrow(/code_needs_kind_check/);
+    await novoItem(db, { code: null, content_kind: 'carrossel' });
+    await novoItem(db, { code: null, content_kind: 'carrossel' });
   });
 
   it('aprovação sem comentário passa; ajuste ou reprovação sem comentário é recusado', async () => {

@@ -36,6 +36,14 @@ alter table public.content_production_items
     'roteiro', 'reels_editado', 'reels_avatar', 'carrossel', 'post_tweet', 'video_longo'
   ));
 
+-- code sem content_kind escaparia do índice único (null conta como diferente),
+-- então quem tem code precisa dizer o tipo.
+alter table public.content_production_items
+  drop constraint if exists content_production_items_code_needs_kind_check;
+alter table public.content_production_items
+  add constraint content_production_items_code_needs_kind_check
+  check (code is null or content_kind is not null);
+
 alter table public.content_production_items
   drop constraint if exists content_production_items_version_check;
 alter table public.content_production_items
@@ -203,6 +211,7 @@ grant select on public.v_content_review_feed to service_role;
 -- alter table public.content_production_items
 --   drop constraint if exists content_production_items_status_check,
 --   drop constraint if exists content_production_items_content_kind_check,
+--   drop constraint if exists content_production_items_code_needs_kind_check,
 --   drop constraint if exists content_production_items_version_check,
 --   drop column if exists code,
 --   drop column if exists content_kind,
