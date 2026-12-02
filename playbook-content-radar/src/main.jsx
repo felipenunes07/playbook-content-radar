@@ -7,7 +7,7 @@ import {
   CheckCircle2, XCircle, AlertTriangle, ArrowLeft, Archive,
   ThumbsUp, ThumbsDown, Lightbulb, MoreHorizontal, Calendar,
   TrendingUp, Sparkles, Zap, Eye, Award, Flame, Clock, Users, Target, ListTodo,
-  KanbanSquare, PanelLeftClose, PanelLeftOpen
+  KanbanSquare, PanelLeftClose, PanelLeftOpen, Bot
 } from 'lucide-react';
 import './styles.css';
 import { createClient } from '@supabase/supabase-js';
@@ -31,6 +31,7 @@ const ContentMetricsWorkspace = React.lazy(() => import('./contentMetrics/Conten
 const PipelineBoard = React.lazy(() => import('./pipeline/PipelineBoard.jsx'));
 const NotionDevelopmentBoard = React.lazy(() => import('./notionDevelopment/NotionDevelopmentBoard.jsx'));
 const IdeaProductionWorkspace = React.lazy(() => import('./production/IdeaProductionWorkspace.jsx'));
+const BotReviewQueue = React.lazy(() => import('./production/BotReviewQueue.jsx'));
 const CollaborativeStudioModal = React.lazy(() => import('./production/CollaborativeStudioModal.jsx'));
 const TeamWorkspace = React.lazy(() => import('./teamWorkspace/TeamWorkspace.jsx'));
 
@@ -784,17 +785,24 @@ function getSuggestedDecision(status, score) {
   return 'Descartar';
 }
 
-function App() {
+// roomApiOverride/initialUser: só o modo demonstração (?demo=bots, npm run dev) passa;
+// em produção o App é sempre montado sem eles.
+// Com eles o app abre na Revisão dos bots, com dados falsos e sem ler nem gravar no Supabase.
+function App({ roomApiOverride = null, initialUser = null }) {
+  const isDemo = Boolean(roomApiOverride);
+  const roomApi = roomApiOverride || productionRoomApi;
   const [state, setState] = useState(loadState);
   // Se o app foi aberto via compartilhamento de um post do LinkedIn, já entramos
   // como Felipe direto na tela de "Nova ideia" com o link pronto para importar.
   const [sharedUrl, setSharedUrl] = useState(getSharedLinkedInUrl);
   const startsInMetrics = typeof window !== 'undefined' && window.location.pathname.startsWith('/content-dashboard');
   const [user, setUser] = useState(() => {
+    if (initialUser) return initialUser;
     if (sharedUrl) return 'Felipe';
     return loadSessionUser() || (startsInMetrics ? 'Felipe' : null);
   });
   const [view, setView] = useState(() => { // vote | dashboard | metrics | new | ideas | data | leads | pipeline | ...
+    if (initialUser) return 'bot-review';
     if (sharedUrl) return 'new';
     if (startsInMetrics) return 'metrics';
     const sessionUser = loadSessionUser();
@@ -817,13 +825,14 @@ function App() {
 
   // Lembra perfil e tela para o refresh voltar exatamente onde estava.
   React.useEffect(() => {
+    if (isDemo) return;
     try {
       if (user) localStorage.setItem(SESSION_USER_KEY, user);
       else { localStorage.removeItem(SESSION_USER_KEY); localStorage.removeItem(SESSION_VIEW_KEY); }
     } catch { /* modo privado */ }
   }, [user]);
   React.useEffect(() => {
-    if (!user) return;
+    if (!user || isDemo) return;
     try { localStorage.setItem(SESSION_VIEW_KEY, view); } catch { /* modo privado */ }
   }, [user, view]);
 
@@ -994,6 +1003,7 @@ function App() {
 
   // Load authoritative data on mount
   React.useEffect(() => {
+    if (isDemo) { setIsLoading(false); return; }
     loadData();
   }, []);
 
@@ -1093,6 +1103,7 @@ function App() {
   function updateState(updater) {
     setState(prev => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
+      if (isDemo) return next;
       saveState(next);
       syncToSupabase(prev, next);
       return next;
@@ -1279,6 +1290,12 @@ function App() {
                   <Sparkles size={16} /> Produção
                 </button>
                 <button
+                  className={view === 'bot-review' ? 'nav-link active' : 'nav-link'}
+                  onClick={() => leaveMetrics('bot-review')}
+                >
+                  <Bot size={16} /> Revisão dos bots
+                </button>
+                <button
                   className={view === 'calendar' ? 'nav-link active' : 'nav-link'}
                   onClick={() => setView('calendar')}
                 >
@@ -1342,6 +1359,12 @@ function App() {
                   onClick={() => leaveMetrics('production')}
                 >
                   <Sparkles size={16} /> Produção
+                </button>
+                <button
+                  className={view === 'bot-review' ? 'nav-link active' : 'nav-link'}
+                  onClick={() => leaveMetrics('bot-review')}
+                >
+                  <Bot size={16} /> Revisão dos bots
                 </button>
                 <button
                   className={view === 'new' ? 'nav-link active' : 'nav-link'}
@@ -1516,8 +1539,12 @@ function App() {
                 updateState={updateState}
                 onOpenStudio={(idea) => setStudioIdea(idea)}
                 onSchedule={(idea) => setSchedulingIdea(idea)}
-                roomApi={productionRoomApi}
               />
+            </React.Suspense>
+          )}
+          {view === 'bot-review' && (
+            <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando revisão dos bots...</div>}>
+              <BotReviewQueue api={roomApi} currentUser={user} />
             </React.Suspense>
           )}
           {view === 'new' && isAdmin(user) && (
@@ -1665,6 +1692,14 @@ function App() {
                 <Sparkles size={18} />
                 <span>Produção</span>
               </button>
+              <button
+                type="button"
+                className={view === 'bot-review' ? 'mobile-nav-item active' : 'mobile-nav-item'}
+                onClick={() => leaveMetrics('bot-review')}
+              >
+                <Bot size={18} />
+                <span>Revisão bots</span>
+              </button>
 
               <button
                 type="button"
@@ -1755,6 +1790,14 @@ function App() {
               >
                 <Sparkles size={18} />
                 <span>Produção</span>
+              </button>
+              <button
+                type="button"
+                className={view === 'bot-review' ? 'mobile-nav-item active' : 'mobile-nav-item'}
+                onClick={() => leaveMetrics('bot-review')}
+              >
+                <Bot size={18} />
+                <span>Revisão bots</span>
               </button>
 
               <button
@@ -5921,11 +5964,12 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
 }
 
 const root = createRoot(document.getElementById('root'));
-// Modo demonstração da revisão dos bots (?demo=bots), SÓ no `npm run dev`: dados
-// falsos, sem chamar o Supabase. No build de produção import.meta.env.DEV vira
-// false, o Vite remove este bloco e o arquivo do demo não entra no dist.
+// Modo demonstração da revisão dos bots (?demo=bots), SÓ no `npm run dev`: o app
+// completo (menu lateral, perfil) aberto na Revisão dos bots, com dados falsos e
+// sem chamar o Supabase. No build de produção import.meta.env.DEV vira false, o
+// Vite remove este bloco e o arquivo do demo não entra no dist.
 if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('demo') === 'bots') {
-  import('./production/botReviewDemo.jsx').then(({ default: BotReviewDemo }) => root.render(<BotReviewDemo />));
+  import('./production/botReviewDemo.jsx').then(({ renderBotReviewDemo }) => renderBotReviewDemo(root, App));
 } else {
   root.render(<App />);
 }

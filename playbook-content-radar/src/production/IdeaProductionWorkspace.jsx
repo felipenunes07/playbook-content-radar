@@ -7,7 +7,6 @@ import {
 import './ideaProduction.css';
 import victorPhoto from '../assets/victor.png';
 import { FERNANDO_ATIVO } from '../teamConfig.js';
-import BotReviewQueue from './BotReviewQueue.jsx';
 
 const dateLabel = (value) => {
   if (!value) return 'Sem data';
@@ -193,9 +192,7 @@ function EditorialInspector({ idea, currentUser, onBring, onReturnToQueue, onOpe
   );
 }
 
-// roomApi: cliente da Edge Function production-room (./productionRoomApi.js).
-// Sem ele a seção "Conteúdos dos bots" não aparece e a tela fica como antes.
-export default function IdeaProductionWorkspace({ ideas, currentUser, updateState, onOpenStudio, onSchedule, roomApi }) {
+export default function IdeaProductionWorkspace({ ideas, currentUser, updateState, onOpenStudio, onSchedule }) {
   const [activeStage, setActiveStage] = useState('queue');
   const [selectedId, setSelectedId] = useState(null);
   const [query, setQuery] = useState('');
@@ -253,7 +250,6 @@ export default function IdeaProductionWorkspace({ ideas, currentUser, updateStat
 
   return (
     <section className={`idea-production-workspace is-${activeStage}`}>
-      {roomApi && <BotReviewQueue api={roomApi} currentUser={currentUser} />}
       <header className="ipw-command-header">
         <div>
           <span className="ipw-eyebrow">Sala de produção</span>

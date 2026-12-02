@@ -3,9 +3,8 @@
 // Dados falsos em memória, sem Supabase. As respostas passam pela MESMA lógica
 // da Edge Function (handleRoom em supabase/functions/_shared/productionRoom.ts);
 // só o banco é simulado, com as regras da RPC review_content_item.
-// Parâmetros: ?demo=bots&user=Felipe (padrão Victor).
-import React, { useMemo } from 'react';
-import IdeaProductionWorkspace from './IdeaProductionWorkspace.jsx';
+// Abre o app completo, já na view 'bot-review'. Parâmetros: ?demo=bots&user=Felipe (padrão Victor).
+import React from 'react';
 import { RoomApiError } from './productionRoomApi.js';
 import { handleRoom } from '../../supabase/functions/_shared/productionRoom.ts';
 import { TEAM_MEMBERS } from '../teamConfig.js';
@@ -168,16 +167,9 @@ export function createDemoRoomApi() {
   };
 }
 
-export default function BotReviewDemo() {
-  const api = useMemo(createDemoRoomApi, []);
+/** Abre o app completo (menu lateral, perfil) na Revisão dos bots, com a API falsa. */
+export function renderBotReviewDemo(root, App) {
   const param = new URLSearchParams(window.location.search).get('user');
   const user = TEAM_MEMBERS.includes(param) ? param : 'Victor';
-  return (
-    <div style={{ minHeight: '100vh', background: '#f5f7fa' }}>
-      <div style={{ padding: '6px 12px', background: '#fff3cd', color: '#6b4a00', fontSize: 12, fontWeight: 700, textAlign: 'center' }}>
-        MODO DEMONSTRAÇÃO (só no npm run dev) · dados falsos · perfil: {user}
-      </div>
-      <IdeaProductionWorkspace ideas={[]} currentUser={user} updateState={() => {}} onOpenStudio={() => {}} onSchedule={() => {}} roomApi={api} />
-    </div>
-  );
+  root.render(<App roomApiOverride={createDemoRoomApi()} initialUser={user} />);
 }

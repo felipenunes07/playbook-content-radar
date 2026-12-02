@@ -1,6 +1,6 @@
 # production-room: a revisão do Victor na Sala de Produção
 
-A seção **Conteúdos dos bots** fica no topo da tela Sala de Produção. O Victor vê ali o que os bots entregaram (roteiro, Reels, carrossel, post tweet, vídeo longo) e decide: **Aprovar**, **Pedir ajuste** ou **Reprovar**.
+A tela **Revisão dos bots** tem item próprio no menu lateral, logo abaixo de **Produção**. Ela segue o visual da Sala de produção: cabeçalho com eyebrow, abas por status, fila à esquerda e detalhe à direita. O Victor vê ali o que os bots entregaram (roteiro, Reels, carrossel, post tweet, vídeo longo) e decide: **Aprovar**, **Pedir ajuste** ou **Reprovar**.
 
 > Estado: a migração **não foi aplicada** e as funções **não foram publicadas**. Veja "Antes de usar" no fim.
 
@@ -39,7 +39,7 @@ Campo desconhecido ou ação desconhecida: `400`. Revisor fora da lista: `403`.
 
 ## Modo demonstração (só no `npm run dev`)
 
-Abra `http://localhost:5173/?demo=bots` (ou `&user=Felipe`). Mostra a tela com dados falsos, sem chamar o Supabase. No carrossel C12, a primeira decisão simula o conflito de versão. O demo não existe no build de produção: o bloco está atrás de `import.meta.env.DEV` e o Vite o remove.
+Abra `http://localhost:5173/?demo=bots` (ou `&user=Felipe`). O app abre completo (menu lateral, perfil) já na Revisão dos bots, com dados falsos e sem ler nem gravar no Supabase. No carrossel C12, a primeira decisão simula o conflito de versão. O demo não existe no build de produção: o bloco está atrás de `import.meta.env.DEV` e o Vite o remove.
 
 ## Antes de usar (Felipe)
 
@@ -49,4 +49,4 @@ Abra `http://localhost:5173/?demo=bots` (ou `&user=Felipe`). Mostra a tela com d
    - `supabase/migrations/20261202140000_sala_producao_fase3.sql` (função `review_content_item`).
 2. Publicar a função `production-room`. O `config.toml` já está com `verify_jwt = false`.
 3. Publicar de novo a `notion-development-board`, que passa a ignorar os itens dos bots. **Só depois da migração da Fase 1**: o filtro usa a coluna `origin_bot`, que antes dela não existe, e o kanban do Desenvolvimento quebraria.
-4. Publicar o front (Vercel). Até a função estar no ar, a seção mostra "Não consegui carregar os conteúdos dos bots", e o resto da Sala de Produção funciona normalmente.
+4. Publicar o front (Vercel). Até a função estar no ar, a tela Revisão dos bots mostra "Não consegui carregar os conteúdos dos bots". As outras telas não mudam.

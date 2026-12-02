@@ -58,7 +58,7 @@ const DETAILS = {
     attachments: Array.from({ length: 7 }, (_, i) => ({ kind: 'image', provider: 'storage', path: `p${i}.png`, order: 6 - i, signed_url: `https://signed/${6 - i}.png` })),
   }),
   [VIDEO]: detail({ ...LIST.items[2], attachments: [{ kind: 'link', provider: 'youtube', url: 'https://youtu.be/aqz-KE-bpKQ', order: 0 }] }),
-  [DRIVE]: detail({ ...card({ id: DRIVE, code: 'V02', content_kind: 'video_longo' }), attachments: [{ kind: 'link', provider: 'drive', url: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view', order: 0 }] }),
+  [DRIVE]: detail({ ...card({ id: DRIVE, code: 'V02', content_kind: 'video_longo', title: 'V02 drive' }), attachments: [{ kind: 'link', provider: 'drive', url: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view', order: 0 }] }),
 };
 
 function fakeApi(over = {}) {
@@ -70,10 +70,14 @@ function fakeApi(over = {}) {
   };
 }
 
+// O detalhe fica ao lado da lista (como na Sala de produção), não em modal.
 async function openCard(title) {
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(title) }));
-  return screen.findByRole('dialog');
+  const detail = await screen.findByRole('article', { name: 'Detalhe do conteúdo' });
+  await within(detail).findByRole('heading', { name: title });
+  return detail;
 }
+const statusTab = (name) => within(screen.getByRole('navigation', { name: 'Status' })).getByRole('button', { name });
 
 describe('BotReviewQueue', () => {
   it('abre na fila "Aguardando Victor" com a contagem e os cartões', async () => {
@@ -83,14 +87,14 @@ describe('BotReviewQueue', () => {
     expect(api.list).toHaveBeenCalledWith({ status: 'Aguardando Victor' });
     expect(screen.getByTestId('queue-count')).toHaveTextContent('3');
     expect(screen.getByText('C12 carrossel')).toBeInTheDocument();
-    expect(screen.getByText('7 imagens')).toBeInTheDocument();
+    expect(screen.getByText(/7 imagens/)).toBeInTheDocument();
   });
 
   it('filtros por status, tipo, bot e plataforma vão para a função', async () => {
     const api = fakeApi();
     render(<BotReviewQueue api={api} currentUser="Victor" />);
     await screen.findByText('R03 reels');
-    fireEvent.click(screen.getByRole('tab', { name: /Aprovado/ }));
+    fireEvent.click(statusTab(/Aprovado/));
     await waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ status: 'Aprovado' }));
     fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'carrossel' } });
     fireEvent.change(screen.getByLabelText('Bot'), { target: { value: 'Carrossel Twitter' } });
@@ -98,7 +102,7 @@ describe('BotReviewQueue', () => {
     await waitFor(() => expect(api.list).toHaveBeenLastCalledWith({
       status: 'Aprovado', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', platform: 'Instagram',
     }));
-    fireEvent.click(screen.getByRole('tab', { name: /Todos/ }));
+    fireEvent.click(statusTab(/Todos/));
     await waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', platform: 'Instagram' }));
   });
 
@@ -113,7 +117,7 @@ describe('BotReviewQueue', () => {
     expect(within(dialog).getByRole('link', { name: /Anúncio oficial/ })).toHaveAttribute('href', 'https://cursor.com/blog');
     expect(within(dialog).getByRole('link', { name: /Post no Instagram/ })).toHaveAttribute('href', 'https://www.instagram.com/reel/ABC/');
     expect(within(dialog).getByText(/182 mil views/)).toBeInTheDocument();
-    expect(within(dialog).getByText('Roteiro deste conteúdo')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Roteiro deste conteúdo/)).toBeInTheDocument();
     // O que mudou: versão anterior ao lado da atual, com o comentário que pediu a mudança.
     const diff = within(dialog).getByRole('region', { name: 'O que mudou' });
     expect(within(diff).getByText(/Corta os 3 primeiros segundos/)).toBeInTheDocument();
@@ -142,7 +146,6 @@ describe('BotReviewQueue', () => {
       id: REELS, version: 2, decision: 'adjust', comment: 'Troca o CTA', reviewer: 'Victor',
     }));
     expect(await screen.findByRole('status')).toHaveTextContent('R03 · Reels editado: voltou para ajuste.');
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('aprovar manda o perfil logado como revisor (Felipe) e sem comentário', async () => {
@@ -183,7 +186,6 @@ describe('BotReviewQueue', () => {
     render(<BotReviewQueue api={api} currentUser="Victor" />);
     let dialog = await openCard('V01 vídeo longo');
     expect(await within(dialog).findByTitle(/Prévia/)).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Fechar' }));
     dialog = await openCard('V02 drive');
     expect(await within(dialog).findByTitle(/Prévia/)).toHaveAttribute('src', 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/preview');
   });
@@ -205,7 +207,6 @@ describe('BotReviewQueue', () => {
     expect(api.get).toHaveBeenCalledTimes(2);
     expect(within(dialog).getByLabelText(/Comentário/)).toHaveValue('Troca o CTA');
     expect(within(dialog).getByText(/Decidindo como/, { selector: 'small' })).toHaveTextContent('Decidindo como Victor · versão 3');
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('erro da função aparece com "Tentar de novo"', async () => {
@@ -217,20 +218,23 @@ describe('BotReviewQueue', () => {
   });
 });
 
-describe('IdeaProductionWorkspace com a seção dos bots', () => {
-  const props = { ideas: [], currentUser: 'Victor', updateState: () => {}, onOpenStudio: () => {}, onSchedule: () => {} };
-
-  it('sem roomApi a tela de ideias fica como antes', () => {
-    render(<IdeaProductionWorkspace {...props} />);
-    expect(screen.queryByText('Conteúdos dos bots')).not.toBeInTheDocument();
+describe('Sala de produção', () => {
+  it('não carrega mais a revisão dos bots no topo (ela tem tela própria no menu)', () => {
+    render(<IdeaProductionWorkspace ideas={[]} currentUser="Victor" updateState={() => {}} onOpenStudio={() => {}} onSchedule={() => {}} />);
+    expect(screen.queryByText('Revisão dos bots')).not.toBeInTheDocument();
     expect(screen.getByText('Do radar ao post publicado')).toBeInTheDocument();
   });
+});
 
-  it('com roomApi a seção aparece no topo e o fluxo de ideias continua embaixo', async () => {
-    render(<IdeaProductionWorkspace {...props} roomApi={fakeApi()} />);
-    const bots = await screen.findByRole('region', { name: 'Revisão dos bots' });
-    const ideasTitle = screen.getByText('Do radar ao post publicado');
-    expect(bots.compareDocumentPosition(ideasTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole('navigation', { name: 'Etapas da produção' })).toBeInTheDocument();
+describe('Revisão dos bots no padrão do app', () => {
+  it('abre o primeiro da fila no detalhe, com cabeçalho e abas da Sala de produção', async () => {
+    const api = fakeApi();
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Revisão dos bots' })).toBeInTheDocument();
+    expect(screen.getByText('Sala de produção')).toHaveClass('ipw-eyebrow');
+    expect(statusTab(/Aguardando Victor/)).toHaveClass('active');
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith(REELS));
+    const detail = await screen.findByRole('article', { name: 'Detalhe do conteúdo' });
+    expect(detail).toHaveClass('ipw-inspector');
   });
 });
