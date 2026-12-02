@@ -1,0 +1,220 @@
+// Fase 4: ações de saída da production-inbox (feed, list_approved,
+// mark_scheduled, mark_published). O ciclo completo contra um Postgres de
+// verdade está em supabase/tests/salaProducaoFase4.ciclo.test.ts.
+import { describe, expect, it } from 'vitest';
+import {
+  type ApprovedItem,
+  type FeedRow,
+  handleInbox,
+  InboxError,
+  type InboxDeps,
+  isoDateTime,
+  type MarkedItem,
+  parseBotKeys,
+  parseInboxRequest,
+  SIGNED_URL_TTL_SECONDS,
+} from './productionInbox.ts';
+
+const KEY_SOCIAL = 'social-media-chave-de-teste-0001';
+const KEY_REELS = 'reels-editor-chave-de-teste-0001';
+const KEYS = parseBotKeys(JSON.stringify({ [KEY_SOCIAL]: 'Social Media', [KEY_REELS]: 'Reels Editor' }));
+const ITEM_ID = '3ea01014-39a4-4def-997f-77b76b069fcd';
+
+const row = (n: number, over: Partial<FeedRow> = {}): FeedRow => ({
+  review_id: `r${n}`, created_at: `2026-12-0${n}T10:00:00.123456+00:00`, decision: 'adjust', comment: 'Gancho mais curto',
+  reviewer: 'Victor', version: 1, item_id: ITEM_ID, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor',
+  title: 'R03', status: 'Ajustar', ...over,
+});
+
+function fakeDeps(opts: {
+  feed?: FeedRow[];
+  approved?: ApprovedItem[];
+  markError?: { code: string; message: string };
+} = {}) {
+  const feedCalls: Array<{ since: string; originBot: string | null; limit: number }> = [];
+  const markCalls: Array<{ bot: string; action: string; code: string; value: string }> = [];
+  const signCalls: Array<{ paths: string[]; ttl: number }> = [];
+  const marked = (over: Partial<MarkedItem>): MarkedItem => ({
+    id: ITEM_ID, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', version: 2,
+    status: 'Agendado', scheduled_at: null, published_url: null, ...over,
+  });
+  const deps: InboxDeps = {
+    keys: KEYS,
+    findItem: async () => null,
+    upsertItem: async () => { throw new Error('não usado'); },
+    createSignedUploadUrl: async () => { throw new Error('não usado'); },
+    statObject: async () => null,
+    uuid: () => 'x',
+    feed: async (since, originBot, limit) => {
+      feedCalls.push({ since, originBot, limit });
+      return (opts.feed ?? []).filter((r) => originBot === null || r.origin_bot === originBot).slice(0, limit);
+    },
+    listApproved: async (limit) => (opts.approved ?? []).slice(0, limit),
+    createSignedUrls: async (paths, ttl) => {
+      signCalls.push({ paths, ttl });
+      return Object.fromEntries(paths.map((p) => [p, `https://exemplo.supabase.co/storage/v1/object/sign/bot-deliveries/${p}?token=t`]));
+    },
+    markScheduled: async (bot, key, at) => {
+      markCalls.push({ bot, action: 'scheduled', code: key.code, value: at });
+      if (opts.markError) throw opts.markError;
+      return marked({ status: 'Agendado', scheduled_at: '2026-12-10T15:00:00+00:00' });
+    },
+    markPublished: async (bot, key, url) => {
+      markCalls.push({ bot, action: 'published', code: key.code, value: url });
+      if (opts.markError) throw opts.markError;
+      return marked({ status: 'Published', published_url: url });
+    },
+  };
+  return { deps, feedCalls, markCalls, signCalls };
+}
+
+const call = (deps: InboxDeps, body: unknown, botKey: string | null = KEY_SOCIAL) =>
+  handleInbox({ method: 'POST', botKey, body: JSON.stringify(body) }, deps);
+
+const rejects = (payload: unknown, message: RegExp) => {
+  expect(() => parseInboxRequest(payload)).toThrow(InboxError);
+  expect(() => parseInboxRequest(payload)).toThrow(message);
+};
+
+describe('productionInbox: feed', () => {
+  const feed = [row(1), row(2, { origin_bot: 'Showrunner', code: 'R04' }), row(3, { decision: 'approve', comment: null, status: 'Aprovado' })];
+
+  it('sem chave → 401', async () => {
+    const { deps, feedCalls } = fakeDeps({ feed });
+    expect((await call(deps, { action: 'feed', since: '2026-12-01' }, null)).status).toBe(401);
+    expect(feedCalls).toHaveLength(0);
+  });
+
+  it('padrão: só os itens do próprio bot, limite 50, next_since = created_at do último', async () => {
+    const { deps, feedCalls } = fakeDeps({ feed });
+    const res = await call(deps, { action: 'feed', since: '2026-12-01T00:00:00Z' }, KEY_REELS);
+    expect(res.status).toBe(200);
+    expect(feedCalls[0]).toEqual({ since: '2026-12-01T00:00:00Z', originBot: 'Reels Editor', limit: 50 });
+    expect((res.body.items as FeedRow[]).map((r) => r.review_id)).toEqual(['r1', 'r3']);
+    expect(res.body.next_since).toBe('2026-12-03T10:00:00.123456+00:00');
+    expect(res.body.has_more).toBe(false);
+  });
+
+  it('all:true devolve todos; bot filtra por outro bot', async () => {
+    const all = fakeDeps({ feed });
+    const res = await call(all.deps, { action: 'feed', since: '2026-12-01', all: true });
+    expect(all.feedCalls[0].originBot).toBeNull();
+    expect(res.body.items).toHaveLength(3);
+    const um = fakeDeps({ feed });
+    await call(um.deps, { action: 'feed', since: '2026-12-01', bot: 'Showrunner' });
+    expect(um.feedCalls[0].originBot).toBe('Showrunner');
+  });
+
+  it('sem novidade: next_since repete o since (sem perder microssegundos)', async () => {
+    const { deps } = fakeDeps();
+    const since = '2026-12-03T10:00:00.123456+00:00';
+    const res = await call(deps, { action: 'feed', since });
+    expect(res.body).toEqual({ ok: true, items: [], next_since: since, has_more: false });
+  });
+
+  it('página cheia → has_more', async () => {
+    const { deps } = fakeDeps({ feed });
+    const res = await call(deps, { action: 'feed', since: '2026-12-01', all: true, limit: 2 });
+    expect(res.body.has_more).toBe(true);
+    expect(res.body.next_since).toBe(feed[1].created_at);
+  });
+
+  it('valida since, limit, all e bot', () => {
+    rejects({ action: 'feed' }, /since deve ser uma data ISO/);
+    rejects({ action: 'feed', since: 'ontem' }, /since/);
+    rejects({ action: 'feed', since: '2026-13-45' }, /since/);
+    rejects({ action: 'feed', since: '2026-12-01', limit: 0 }, /limit deve ser/);
+    rejects({ action: 'feed', since: '2026-12-01', limit: 201 }, /limit deve ser/);
+    rejects({ action: 'feed', since: '2026-12-01', all: 'sim' }, /all deve ser/);
+    rejects({ action: 'feed', since: '2026-12-01', all: true, bot: 'X' }, /bot ou all/);
+    expect(parseInboxRequest({ action: 'feed', since: '2026-12-01', limit: 200 })).toMatchObject({ limit: 200 });
+  });
+});
+
+describe('productionInbox: list_approved', () => {
+  const mp4 = `items/${ITEM_ID}/v2/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.mp4`;
+  const capa = `items/${ITEM_ID}/v2/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.jpg`;
+  const approved: ApprovedItem[] = [{
+    id: ITEM_ID, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R03 Reel',
+    platform: 'Instagram', caption: 'Legenda', publish_date: '2026-12-10', version: 2,
+    attachments: [
+      { kind: 'image', provider: 'storage', path: capa, mime: 'image/jpeg', order: 1 },
+      { kind: 'video', provider: 'storage', path: mp4, mime: 'video/mp4', order: 0, width: 1080, height: 1920, duration_s: 44.8 },
+    ],
+  }, {
+    id: 'v01', code: 'V01', content_kind: 'video_longo', origin_bot: 'Showrunner', title: 'V01', platform: 'YouTube',
+    caption: null, publish_date: null, version: 1,
+    attachments: [{ kind: 'link', provider: 'youtube', url: 'https://youtu.be/dQw4w9WgXcQ', cover_url: 'https://i.ytimg.com/x.jpg', order: 0 }],
+  }];
+
+  it('devolve os aprovados com legenda, data sugerida e mídias na ordem com link assinado de 1 h', async () => {
+    const { deps, signCalls } = fakeDeps({ approved });
+    const res = await call(deps, { action: 'list_approved' });
+    expect(res.status).toBe(200);
+    expect(res.body.expires_in).toBe(3600);
+    expect(signCalls).toEqual([{ paths: [capa, mp4], ttl: SIGNED_URL_TTL_SECONDS }]);
+    const [reel, longo] = res.body.items as Array<Record<string, any>>;
+    expect(reel).toMatchObject({ code: 'R03', content_kind: 'reels_editado', title: 'R03 Reel', caption: 'Legenda', publish_date: '2026-12-10', version: 2 });
+    expect(reel.media.map((m: any) => m.path)).toEqual([mp4, capa]);
+    expect(reel.media[0]).toMatchObject({ kind: 'video', mime: 'video/mp4', width: 1080, duration_s: 44.8 });
+    expect(reel.media[0].url).toMatch(/^https:\/\/.*\/object\/sign\/bot-deliveries\/items\//);
+    expect(longo.media).toEqual([{ kind: 'link', provider: 'youtube', order: 0, mime: null, width: null, height: null, url: 'https://youtu.be/dQw4w9WgXcQ', cover_url: 'https://i.ytimg.com/x.jpg' }]);
+  });
+
+  it('sem mídia do bucket não pede link assinado; qualquer bot pode listar', async () => {
+    const { deps, signCalls } = fakeDeps({ approved: [approved[1]] });
+    const res = await call(deps, { action: 'list_approved' }, KEY_REELS);
+    expect(res.status).toBe(200);
+    expect(signCalls).toHaveLength(0);
+  });
+
+  it('limit entre 1 e 100', () => {
+    rejects({ action: 'list_approved', limit: 101 }, /limit deve ser/);
+    expect(parseInboxRequest({ action: 'list_approved' })).toEqual({ action: 'list_approved', limit: 50 });
+  });
+});
+
+describe('productionInbox: mark_scheduled e mark_published', () => {
+  const key = { code: 'R03', content_kind: 'reels_editado' };
+
+  it('qualquer bot com chave marca; o bot vem da chave', async () => {
+    const { deps, markCalls } = fakeDeps();
+    const res = await call(deps, { action: 'mark_scheduled', ...key, scheduled_at: '2026-12-10T12:00:00-03:00', bot: 'Outro' });
+    expect(res.status).toBe(200);
+    expect(res.body.item).toMatchObject({ status: 'Agendado', scheduled_at: '2026-12-10T15:00:00+00:00' });
+    expect(markCalls).toEqual([{ bot: 'Social Media', action: 'scheduled', code: 'R03', value: '2026-12-10T12:00:00-03:00' }]);
+    const pub = await call(deps, { action: 'mark_published', ...key, published_url: 'https://www.instagram.com/reel/ABC/' });
+    expect(pub.body.item).toMatchObject({ status: 'Published', published_url: 'https://www.instagram.com/reel/ABC/' });
+  });
+
+  it('status errado no banco (55000) → 409 com a mensagem; item inexistente → 404', async () => {
+    const msg = 'item R03 (reels_editado) está Aguardando Victor; só Aprovado ou Agendado pode ser agendado';
+    const res = await call(fakeDeps({ markError: { code: '55000', message: msg } }).deps,
+      { action: 'mark_scheduled', ...key, scheduled_at: '2026-12-10T12:00:00Z' });
+    expect(res).toEqual({ status: 409, body: { ok: false, error: msg } });
+    const nf = await call(fakeDeps({ markError: { code: 'P0002', message: 'não existe' } }).deps,
+      { action: 'mark_published', ...key, published_url: 'https://instagram.com/p/x' });
+    expect(nf.status).toBe(404);
+  });
+
+  it('scheduled_at precisa de hora e fuso', () => {
+    for (const bad of [undefined, '2026-12-10', '2026-12-10T12:00', '2026-12-10T12:00:00', 'amanhã', '2026-12-10T12:00:00-03']) {
+      rejects({ action: 'mark_scheduled', ...key, scheduled_at: bad }, /scheduled_at deve ser data e hora ISO com fuso/);
+    }
+    for (const ok of ['2026-12-10T12:00:00Z', '2026-12-10T12:00-03:00', '2026-12-10T12:00:00.5+0000', '2026-12-10 12:00:00-0300']) {
+      expect(isoDateTime(ok, 'x', true)).toBe(ok);
+    }
+  });
+
+  it('published_url precisa ser https', () => {
+    rejects({ action: 'mark_published', ...key }, /published_url é obrigatório/);
+    rejects({ action: 'mark_published', ...key, published_url: 'http://instagram.com/p/x' }, /https:\/\//);
+    rejects({ action: 'mark_published', ...key, published_url: 'javascript:alert(1)' }, /published_url/);
+    rejects({ action: 'mark_published', ...key, published_url: 'https://user:senha@instagram.com/p/x' }, /usuário e senha/);
+  });
+
+  it('code e content_kind obrigatórios', () => {
+    rejects({ action: 'mark_published', content_kind: 'reels_editado', published_url: 'https://x.com' }, /code é obrigatório/);
+    rejects({ action: 'mark_scheduled', code: 'R03', content_kind: 'story', scheduled_at: '2026-12-10T12:00:00Z' }, /content_kind/);
+  });
+});
