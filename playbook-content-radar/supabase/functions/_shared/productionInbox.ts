@@ -1,0 +1,563 @@
+// Lógica pura da Edge Function production-inbox (entrada dos bots na Sala de
+// Produção). Sem Deno nem rede aqui: o index.ts injeta o banco e o storage em
+// `InboxDeps`, e os testes do Vitest injetam versões falsas.
+
+export const BUCKET = 'bot-deliveries';
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+export const MAX_BODY_CHARS = 512 * 1024;
+export const MAX_FILES_PER_ATTACH = 10;
+export const UPLOAD_URL_TTL_SECONDS = 2 * 60 * 60; // padrão do Supabase para link de upload
+
+export const CONTENT_KINDS = ['roteiro', 'reels_editado', 'reels_avatar', 'carrossel', 'post_tweet', 'video_longo'] as const;
+export type ContentKind = typeof CONTENT_KINDS[number];
+
+export const MIME_EXT: Record<string, string> = {
+  'video/mp4': 'mp4',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+const FILE_EXTS: Record<string, string[]> = {
+  'video/mp4': ['mp4'],
+  'image/jpeg': ['jpg', 'jpeg'],
+  'image/png': ['png'],
+  'image/webp': ['webp'],
+};
+
+const LIMITS = {
+  code: 40,
+  title: 300,
+  platform: 40,
+  script: 50_000,
+  caption: 5_000,
+  url: 2_048,
+  label: 200,
+  fileName: 200,
+  links: 20,
+  order: 99,
+  dimension: 10_000,
+  durationS: 4 * 60 * 60,
+};
+
+export class InboxError extends Error {
+  constructor(message: string, readonly status = 400) {
+    super(message);
+    this.name = 'InboxError';
+  }
+}
+
+// ─── autenticação ───────────────────────────────────────────────────────────
+
+/** Lê BOT_INBOX_KEYS = {"<chave>":"<nome do bot>"}. Chave curta é recusada. */
+export function parseBotKeys(raw: string | undefined | null): Array<[string, string]> {
+  if (!raw) throw new InboxError('BOT_INBOX_KEYS não configurado no servidor', 500);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new InboxError('BOT_INBOX_KEYS não é um JSON válido', 500);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new InboxError('BOT_INBOX_KEYS precisa ser um objeto {"chave":"bot"}', 500);
+  }
+  const entries = Object.entries(parsed as Record<string, unknown>);
+  if (!entries.length) throw new InboxError('BOT_INBOX_KEYS está vazio', 500);
+  for (const [key, bot] of entries) {
+    if (key.length < 24) throw new InboxError('BOT_INBOX_KEYS tem chave com menos de 24 caracteres', 500);
+    if (typeof bot !== 'string' || !bot.trim() || bot.length > 60) {
+      throw new InboxError('BOT_INBOX_KEYS tem nome de bot inválido', 500);
+    }
+  }
+  return entries.map(([key, bot]) => [key, (bot as string).trim()]);
+}
+
+const encoder = new TextEncoder();
+
+/** Compara em tempo que não depende de onde os textos diferem. */
+export function constantTimeEqual(a: string, b: string): boolean {
+  const x = encoder.encode(a);
+  const y = encoder.encode(b);
+  const len = Math.max(x.length, y.length);
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < len; i += 1) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return diff === 0;
+}
+
+/** Devolve o nome do bot dono da chave, ou null. Passa por todas as chaves sempre. */
+export function botForKey(header: string | null | undefined, keys: Array<[string, string]>): string | null {
+  const given = header ?? '';
+  let found: string | null = null;
+  for (const [key, bot] of keys) {
+    if (constantTimeEqual(given, key) && given.length > 0) found = bot;
+  }
+  return found;
+}
+
+// ─── validação ──────────────────────────────────────────────────────────────
+
+type Obj = Record<string, unknown>;
+
+const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
+
+function text(obj: Obj, field: string, max: number, required: boolean): string | undefined {
+  const value = obj[field];
+  if (value === undefined || value === null) {
+    if (required) throw new InboxError(`${field} é obrigatório`);
+    return undefined;
+  }
+  if (typeof value !== 'string') throw new InboxError(`${field} deve ser texto`);
+  const trimmed = value.trim();
+  if (required && !trimmed) throw new InboxError(`${field} é obrigatório`);
+  if (value.length > max) throw new InboxError(`${field} passa de ${max} caracteres`);
+  return field === 'script' || field === 'caption' ? value : trimmed;
+}
+
+function int(obj: Obj, field: string, min: number, max: number, required: boolean): number | undefined {
+  const value = obj[field];
+  if (value === undefined || value === null) {
+    if (required) throw new InboxError(`${field} é obrigatório`);
+    return undefined;
+  }
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    throw new InboxError(`${field} deve ser um número inteiro entre ${min} e ${max}`);
+  }
+  return value;
+}
+
+export function httpUrl(value: unknown, field: string): string {
+  if (typeof value !== 'string' || !value.trim()) throw new InboxError(`${field} é obrigatório`);
+  const raw = value.trim();
+  if (raw.length > LIMITS.url) throw new InboxError(`${field} passa de ${LIMITS.url} caracteres`);
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new InboxError(`${field} não é uma URL válida`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new InboxError(`${field} precisa começar com http:// ou https://`);
+  }
+  if (url.username || url.password) throw new InboxError(`${field} não pode ter usuário e senha`);
+  return url.toString();
+}
+
+function code(obj: Obj): string {
+  const value = text(obj, 'code', LIMITS.code, true)!;
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(value)) {
+    throw new InboxError('code aceita só letras, números, - e _ (ex.: R03)');
+  }
+  return value;
+}
+
+function contentKind(obj: Obj): ContentKind {
+  const value = obj.content_kind;
+  if (typeof value !== 'string' || !(CONTENT_KINDS as readonly string[]).includes(value)) {
+    throw new InboxError(`content_kind deve ser um destes: ${CONTENT_KINDS.join(', ')}`);
+  }
+  return value as ContentKind;
+}
+
+function isoDate(value: unknown, field: string): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new InboxError(`${field} deve estar no formato AAAA-MM-DD`);
+  }
+  const date = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+    throw new InboxError(`${field} não é uma data válida`);
+  }
+  return value;
+}
+
+function list(obj: Obj, field: string): unknown[] | undefined {
+  const value = obj[field];
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new InboxError(`${field} deve ser uma lista`);
+  if (value.length > LIMITS.links) throw new InboxError(`${field} aceita no máximo ${LIMITS.links} itens`);
+  return value;
+}
+
+export type SourceLink = { url: string; label: string | null };
+export type Inspiration = { url: string; platform: string | null; posted_at: string | null; views: number | null };
+
+function sourceLinks(obj: Obj): SourceLink[] | undefined {
+  return list(obj, 'source_links')?.map((entry, i) => {
+    if (!isObj(entry)) throw new InboxError(`source_links[${i}] deve ser {url, label}`);
+    return { url: httpUrl(entry.url, `source_links[${i}].url`), label: text(entry, 'label', LIMITS.label, false) ?? null };
+  });
+}
+
+function inspiration(obj: Obj): Inspiration[] | undefined {
+  return list(obj, 'inspiration')?.map((entry, i) => {
+    if (!isObj(entry)) throw new InboxError(`inspiration[${i}] deve ser {url, platform, posted_at, views}`);
+    let postedAt: string | null = null;
+    if (entry.posted_at !== undefined && entry.posted_at !== null) {
+      if (typeof entry.posted_at !== 'string' || Number.isNaN(Date.parse(entry.posted_at)) || entry.posted_at.length > 40) {
+        throw new InboxError(`inspiration[${i}].posted_at deve ser uma data ISO (ex.: 2026-11-30)`);
+      }
+      postedAt = entry.posted_at;
+    }
+    return {
+      url: httpUrl(entry.url, `inspiration[${i}].url`),
+      platform: text(entry, 'platform', LIMITS.platform, false) ?? null,
+      posted_at: postedAt,
+      views: int(entry, 'views', 0, Number.MAX_SAFE_INTEGER, false) ?? null,
+    };
+  });
+}
+
+export type ItemKey = { code: string; content_kind: ContentKind };
+
+export type UpsertItem = ItemKey & {
+  title: string;
+  platform?: string;
+  script?: string | null;
+  caption?: string | null;
+  source_links?: SourceLink[];
+  inspiration?: Inspiration[];
+  publish_date?: string | null;
+};
+
+export type FileToAttach = {
+  path: string;
+  order: number;
+  kind: 'image' | 'video';
+  width?: number;
+  height?: number;
+  duration_s?: number;
+};
+
+export type InboxRequest =
+  | { action: 'upsert_item'; item: UpsertItem }
+  | (ItemKey & { action: 'request_upload'; file_name: string; mime: string; size: number })
+  | (ItemKey & { action: 'attach_file'; files: FileToAttach[]; replace: boolean })
+  | (ItemKey & { action: 'add_link'; url: string; provider: 'youtube' | 'drive'; cover_url: string | null; order: number; replace: boolean });
+
+const ACTIONS = ['upsert_item', 'request_upload', 'attach_file', 'add_link'];
+
+function parseItem(raw: unknown): UpsertItem {
+  if (!isObj(raw)) throw new InboxError('item deve ser um objeto');
+  const item: UpsertItem = {
+    code: code(raw),
+    content_kind: contentKind(raw),
+    title: text(raw, 'title', LIMITS.title, true)!,
+  };
+  const platform = text(raw, 'platform', LIMITS.platform, false);
+  if (platform) item.platform = platform;
+  // null apaga o campo; ausente não mexe.
+  for (const field of ['script', 'caption'] as const) {
+    if (field in raw) item[field] = raw[field] === null ? null : text(raw, field, LIMITS[field], false) ?? null;
+  }
+  if ('publish_date' in raw) item.publish_date = raw.publish_date === null ? null : isoDate(raw.publish_date, 'publish_date');
+  const links = sourceLinks(raw);
+  if (links) item.source_links = links;
+  const insp = inspiration(raw);
+  if (insp) item.inspiration = insp;
+  return item;
+}
+
+function parseFile(raw: unknown, label: string): FileToAttach {
+  if (!isObj(raw)) throw new InboxError(`${label} deve ser um objeto`);
+  if (typeof raw.path !== 'string' || !raw.path.trim()) throw new InboxError(`${label}.path é obrigatório`);
+  if (raw.kind !== 'image' && raw.kind !== 'video') throw new InboxError(`${label}.kind deve ser 'image' ou 'video'`);
+  const file: FileToAttach = {
+    path: raw.path.trim(),
+    order: int(raw, 'order', 0, LIMITS.order, true)!,
+    kind: raw.kind,
+  };
+  const width = int(raw, 'width', 1, LIMITS.dimension, false);
+  const height = int(raw, 'height', 1, LIMITS.dimension, false);
+  if (width !== undefined) file.width = width;
+  if (height !== undefined) file.height = height;
+  if (raw.duration_s !== undefined && raw.duration_s !== null) {
+    if (typeof raw.duration_s !== 'number' || !(raw.duration_s > 0) || raw.duration_s > LIMITS.durationS) {
+      throw new InboxError(`${label}.duration_s deve ser um número de segundos entre 0 e ${LIMITS.durationS}`);
+    }
+    file.duration_s = raw.duration_s;
+  }
+  return file;
+}
+
+function replaceFlag(body: Obj): boolean {
+  if (body.replace === undefined || body.replace === null) return false;
+  if (typeof body.replace !== 'boolean') throw new InboxError('replace deve ser true ou false');
+  return body.replace;
+}
+
+export function parseInboxRequest(body: unknown): InboxRequest {
+  if (!isObj(body)) throw new InboxError('O corpo precisa ser um objeto JSON');
+  const action = body.action;
+  if (typeof action !== 'string' || !ACTIONS.includes(action)) {
+    throw new InboxError(`Ação desconhecida. Use uma destas: ${ACTIONS.join(', ')}`);
+  }
+
+  if (action === 'upsert_item') return { action, item: parseItem(body.item) };
+
+  const key: ItemKey = { code: code(body), content_kind: contentKind(body) };
+
+  if (action === 'request_upload') {
+    const fileName = text(body, 'file_name', LIMITS.fileName, true)!;
+    const mime = body.mime;
+    if (typeof mime !== 'string' || !MIME_EXT[mime]) {
+      throw new InboxError(`mime não aceito. Use um destes: ${Object.keys(MIME_EXT).join(', ')}`);
+    }
+    const ext = fileName.toLowerCase().split('.').pop() ?? '';
+    if (!FILE_EXTS[mime].includes(ext)) {
+      throw new InboxError(`file_name precisa terminar em .${FILE_EXTS[mime].join(' ou .')} para ${mime}`);
+    }
+    const size = body.size;
+    if (typeof size !== 'number' || !Number.isInteger(size) || size <= 0) {
+      throw new InboxError('size deve ser o tamanho do arquivo em bytes');
+    }
+    if (size > MAX_UPLOAD_BYTES) {
+      throw new InboxError('Arquivo maior que 50 MB. Vídeo longo vai por link (add_link) com YouTube ou Drive');
+    }
+    return { action, ...key, file_name: fileName, mime, size };
+  }
+
+  if (action === 'attach_file') {
+    let files: FileToAttach[];
+    if (body.files !== undefined) {
+      if (!Array.isArray(body.files) || !body.files.length) throw new InboxError('files deve ser uma lista com pelo menos 1 arquivo');
+      if (body.files.length > MAX_FILES_PER_ATTACH) {
+        throw new InboxError(`files aceita no máximo ${MAX_FILES_PER_ATTACH} arquivos por chamada`);
+      }
+      files = body.files.map((f, i) => parseFile(f, `files[${i}]`));
+    } else {
+      files = [parseFile(body, 'arquivo')];
+    }
+    if (new Set(files.map((f) => f.path)).size !== files.length) throw new InboxError('O mesmo path aparece duas vezes');
+    return { action, ...key, files, replace: replaceFlag(body) };
+  }
+
+  // add_link
+  const url = httpUrl(body.url, 'url');
+  const provider = videoLinkProvider(url);
+  const cover = body.cover_url === undefined || body.cover_url === null ? null : httpUrl(body.cover_url, 'cover_url');
+  return {
+    action: 'add_link', ...key, url, provider, cover_url: cover,
+    order: int(body, 'order', 0, LIMITS.order, true)!,
+    replace: replaceFlag(body),
+  };
+}
+
+/** Só YouTube (watch, youtu.be, shorts) e arquivo do Google Drive. */
+export function videoLinkProvider(raw: string): 'youtube' | 'drive' {
+  const url = new URL(raw);
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new InboxError('url precisa ser http(s)');
+  const host = url.hostname.toLowerCase();
+  const id = /^[A-Za-z0-9_-]{6,}$/;
+  if (host === 'youtu.be') {
+    if (id.test(url.pathname.slice(1))) return 'youtube';
+  } else if (['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(host)) {
+    if (url.pathname === '/watch' && id.test(url.searchParams.get('v') ?? '')) return 'youtube';
+    const shorts = url.pathname.match(/^\/shorts\/([^/]+)\/?$/);
+    if (shorts && id.test(shorts[1])) return 'youtube';
+  } else if (host === 'drive.google.com') {
+    if (/^\/file\/d\/[A-Za-z0-9_-]{10,}(\/(view|preview))?\/?$/.test(url.pathname)) return 'drive';
+  }
+  throw new InboxError(
+    'Link não aceito. Use YouTube (youtube.com/watch?v=..., youtu.be/..., youtube.com/shorts/...) ou Google Drive (drive.google.com/file/d/...)',
+  );
+}
+
+// ─── caminhos no bucket ─────────────────────────────────────────────────────
+
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+
+export function uploadPath(itemId: string, version: number, uuid: string, mime: string): string {
+  return `items/${itemId}/v${version}/${uuid}.${MIME_EXT[mime]}`;
+}
+
+/** O path tem que ser exatamente um que request_upload gera para este item. */
+export function pathBelongsToItem(path: string, itemId: string): boolean {
+  const match = new RegExp(`^items/(${UUID})/v[1-9][0-9]{0,5}/${UUID}\\.(mp4|jpg|png|webp)$`).exec(path);
+  return !!match && match[1] === itemId.toLowerCase();
+}
+
+export function mimeForPath(path: string): string {
+  const ext = path.split('.').pop();
+  return Object.entries(MIME_EXT).find(([, e]) => e === ext)![0];
+}
+
+// ─── execução ───────────────────────────────────────────────────────────────
+
+export type InboxItem = {
+  id: string;
+  code: string;
+  content_kind: string;
+  origin_bot: string | null;
+  version: number;
+  status: string;
+  updated_at?: string;
+  title?: string;
+  parent_id?: string | null;
+  attachments?: unknown[];
+};
+
+export type StoredObject = { size: number; mime: string | null };
+
+export type InboxDeps = {
+  keys: Array<[string, string]>;
+  findItem(code: string, kind: string): Promise<InboxItem | null>;
+  /** Chama public.inbox_upsert_item. Erro do banco sobe com `code` do Postgres. */
+  upsertItem(bot: string, item: Record<string, unknown>): Promise<InboxItem>;
+  createSignedUploadUrl(path: string): Promise<{ signedUrl: string; token: string }>;
+  statObject(path: string): Promise<StoredObject | null>;
+  uuid(): string;
+};
+
+export type InboxResponse = { status: number; body: Record<string, unknown> };
+
+const fail = (status: number, error: string): InboxResponse => ({ status, body: { ok: false, error } });
+
+/** Traduz erro do Postgres (errcode da RPC) em status HTTP. */
+export function dbErrorToResponse(error: unknown): InboxResponse {
+  const e = (error ?? {}) as { code?: string; message?: string };
+  const message = e.message || 'Erro no banco';
+  switch (e.code) {
+    case '42501': return fail(403, message);
+    case 'P0002': return fail(404, message);
+    case '55000': return fail(409, message);
+    case '22023': case '22007': case '22008': case '23514': case '22P02': return fail(400, message);
+    default: return fail(500, 'Erro interno ao gravar o item');
+  }
+}
+
+function itemSummary(item: InboxItem, result?: string) {
+  return {
+    id: item.id,
+    code: item.code,
+    content_kind: item.content_kind,
+    version: item.version,
+    status: item.status,
+    parent_id: item.parent_id ?? null,
+    ...(result ? { result } : {}),
+  };
+}
+
+async function ownedItem(deps: InboxDeps, bot: string, key: ItemKey): Promise<InboxItem> {
+  const item = await deps.findItem(key.code, key.content_kind);
+  if (!item) throw new InboxError(`Item ${key.code} (${key.content_kind}) não existe; crie com upsert_item primeiro`, 404);
+  if (item.origin_bot !== bot) {
+    throw new InboxError(`Item ${key.code} (${key.content_kind}) pertence a ${item.origin_bot ?? 'um humano'}, não a ${bot}`, 403);
+  }
+  return item;
+}
+
+async function upsert(deps: InboxDeps, bot: string, payload: Record<string, unknown>, before: InboxItem | null): Promise<InboxResponse> {
+  let saved: InboxItem;
+  try {
+    saved = await deps.upsertItem(bot, payload);
+  } catch (error) {
+    return dbErrorToResponse(error);
+  }
+  // created: item novo. new_version: o Victor já tinha revisado a versão
+  // anterior, então nasceu outra. updated: a versão atual (ainda sem review)
+  // foi atualizada no lugar. unchanged: nada mudou.
+  const result = !before
+    ? 'created'
+    : saved.version > before.version
+      ? 'new_version'
+      : saved.updated_at && before.updated_at && saved.updated_at !== before.updated_at
+        ? 'updated'
+        : 'unchanged';
+  return { status: before ? 200 : 201, body: { ok: true, item: itemSummary(saved, result) } };
+}
+
+export async function handleInbox(
+  input: { method: string; botKey: string | null; body: string },
+  deps: InboxDeps,
+): Promise<InboxResponse> {
+  if (input.method !== 'POST') return fail(405, 'Use POST');
+
+  const bot = botForKey(input.botKey, deps.keys);
+  if (!bot) return fail(401, 'Chave do bot ausente ou inválida (cabeçalho x-bot-key)');
+
+  if (input.body.length > MAX_BODY_CHARS) return fail(413, 'Corpo maior que 512 KB');
+
+  let req: InboxRequest;
+  try {
+    let body: unknown;
+    try {
+      body = JSON.parse(input.body);
+    } catch {
+      throw new InboxError('O corpo não é um JSON válido');
+    }
+    req = parseInboxRequest(body);
+  } catch (error) {
+    if (error instanceof InboxError) return fail(error.status, error.message);
+    throw error;
+  }
+
+  try {
+    switch (req.action) {
+      case 'upsert_item': {
+        const before = await deps.findItem(req.item.code, req.item.content_kind);
+        return await upsert(deps, bot, req.item, before);
+      }
+
+      case 'request_upload': {
+        const item = await ownedItem(deps, bot, req);
+        const path = uploadPath(item.id, item.version, deps.uuid(), req.mime);
+        const signed = await deps.createSignedUploadUrl(path);
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            path,
+            upload_url: signed.signedUrl,
+            token: signed.token,
+            method: 'PUT',
+            headers: { 'content-type': req.mime },
+            expires_in: UPLOAD_URL_TTL_SECONDS,
+            item: itemSummary(item),
+          },
+        };
+      }
+
+      case 'attach_file': {
+        const item = await ownedItem(deps, bot, req);
+        const attachments = [];
+        for (const file of req.files) {
+          if (!pathBelongsToItem(file.path, item.id)) {
+            return fail(403, `path ${file.path} não é deste item; use o path devolvido por request_upload`);
+          }
+          const mime = mimeForPath(file.path);
+          if ((file.kind === 'video') !== (mime === 'video/mp4')) {
+            return fail(400, `kind '${file.kind}' não combina com o arquivo ${file.path}`);
+          }
+          const stored = await deps.statObject(file.path);
+          if (!stored) return fail(404, `Arquivo ${file.path} não está no bucket; faça o PUT na upload_url antes`);
+          if (stored.size > MAX_UPLOAD_BYTES) return fail(400, `Arquivo ${file.path} passa de 50 MB`);
+          if (stored.mime && stored.mime !== mime) {
+            return fail(400, `Arquivo ${file.path} foi enviado como ${stored.mime}, mas o path é de ${mime}`);
+          }
+          attachments.push({
+            kind: file.kind,
+            provider: 'storage',
+            path: file.path,
+            mime,
+            size: stored.size,
+            order: file.order,
+            width: file.width ?? null,
+            height: file.height ?? null,
+            ...(file.duration_s !== undefined ? { duration_s: file.duration_s } : {}),
+          });
+        }
+        const key = { code: req.code, content_kind: req.content_kind };
+        return await upsert(deps, bot, req.replace ? { ...key, attachments } : { ...key, append_attachments: attachments }, item);
+      }
+
+      case 'add_link': {
+        const item = await ownedItem(deps, bot, req);
+        const link = { kind: 'link', provider: req.provider, url: req.url, cover_url: req.cover_url, order: req.order };
+        const key = { code: req.code, content_kind: req.content_kind };
+        return await upsert(deps, bot, req.replace ? { ...key, attachments: [link] } : { ...key, append_attachments: [link] }, item);
+      }
+    }
+  } catch (error) {
+    if (error instanceof InboxError) return fail(error.status, error.message);
+    throw error;
+  }
+}

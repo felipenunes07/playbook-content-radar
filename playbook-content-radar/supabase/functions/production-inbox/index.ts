@@ -1,0 +1,67 @@
+// Entrada dos bots na Sala de Produção. Autenticação: cabeçalho x-bot-key,
+// conferido contra o segredo BOT_INBOX_KEYS ({"<chave>":"<nome do bot>"}).
+// O nome do bot vem da chave, nunca do corpo. Não é chamada pelo navegador,
+// então não há CORS. Regras e validação em ../_shared/productionInbox.ts.
+// Documentação para os bots: docs/production-inbox.md
+import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
+import { adminClient } from '../_shared/server.ts';
+import { BUCKET, handleInbox, InboxError, parseBotKeys, type InboxDeps, type InboxItem } from '../_shared/productionInbox.ts';
+
+const ITEM_COLUMNS = 'id, code, content_kind, origin_bot, version, status, updated_at, title, parent_id, attachments';
+
+function respond(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+function deps(keys: Array<[string, string]>): InboxDeps {
+  const client = adminClient();
+  const storage = client.storage.from(BUCKET);
+  return {
+    keys,
+    async findItem(code, kind) {
+      const { data, error } = await client
+        .from('content_production_items')
+        .select(ITEM_COLUMNS)
+        .eq('code', code)
+        .eq('content_kind', kind)
+        .maybeSingle();
+      if (error) throw error;
+      return data as InboxItem | null;
+    },
+    async upsertItem(bot, item) {
+      const { data, error } = await client.rpc('inbox_upsert_item', { p_bot: bot, p_item: item });
+      if (error) throw error;
+      return data as InboxItem;
+    },
+    async createSignedUploadUrl(path) {
+      const { data, error } = await storage.createSignedUploadUrl(path);
+      if (error || !data) throw new Error(`Não foi possível criar o link de upload: ${error?.message ?? 'sem resposta'}`);
+      return { signedUrl: data.signedUrl, token: data.token };
+    },
+    async statObject(path) {
+      const { data, error } = await storage.info(path);
+      if (error || !data) return null;
+      return { size: Number(data.size ?? 0), mime: data.contentType ?? null };
+    },
+    uuid: () => crypto.randomUUID(),
+  };
+}
+
+Deno.serve(async (request) => {
+  try {
+    const keys = parseBotKeys(Deno.env.get('BOT_INBOX_KEYS'));
+    const result = await handleInbox(
+      { method: request.method, botKey: request.headers.get('x-bot-key'), body: await request.text() },
+      deps(keys),
+    );
+    if (result.status >= 500) console.error('production-inbox:', result.body);
+    return respond(result.status, result.body);
+  } catch (error) {
+    if (error instanceof InboxError) {
+      console.error('production-inbox:', error.message);
+      return respond(error.status, { ok: false, error: error.message });
+    }
+    console.error('production-inbox erro inesperado:', error);
+    return respond(500, { ok: false, error: 'Erro interno' });
+  }
+});

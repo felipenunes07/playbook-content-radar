@@ -38,3 +38,6 @@ verify_jwt = false
 
 [functions.cal-bookings]
 verify_jwt = false
+
+[functions.production-inbox]
+verify_jwt = false
