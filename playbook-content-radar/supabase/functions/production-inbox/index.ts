@@ -7,7 +7,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { adminClient } from '../_shared/server.ts';
 import { BUCKET, handleInbox, InboxError, parseBotKeys, type InboxDeps, type InboxItem } from '../_shared/productionInbox.ts';
 
-const ITEM_COLUMNS = 'id, code, content_kind, origin_bot, version, status, title, parent_id, attachments';
+const ITEM_COLUMNS = 'id, code, content_kind, origin_bot, version, status, updated_at, title, parent_id, attachments';
 
 function respond(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });

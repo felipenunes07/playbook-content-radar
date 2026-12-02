@@ -389,6 +389,7 @@ export type InboxItem = {
   origin_bot: string | null;
   version: number;
   status: string;
+  updated_at?: string;
   title?: string;
   parent_id?: string | null;
   attachments?: unknown[];
@@ -451,7 +452,16 @@ async function upsert(deps: InboxDeps, bot: string, payload: Record<string, unkn
   } catch (error) {
     return dbErrorToResponse(error);
   }
-  const result = !before ? 'created' : saved.version > before.version ? 'new_version' : 'unchanged';
+  // created: item novo. new_version: o Victor já tinha revisado a versão
+  // anterior, então nasceu outra. updated: a versão atual (ainda sem review)
+  // foi atualizada no lugar. unchanged: nada mudou.
+  const result = !before
+    ? 'created'
+    : saved.version > before.version
+      ? 'new_version'
+      : saved.updated_at && before.updated_at && saved.updated_at !== before.updated_at
+        ? 'updated'
+        : 'unchanged';
   return { status: before ? 200 : 201, body: { ok: true, item: itemSummary(saved, result) } };
 }
 

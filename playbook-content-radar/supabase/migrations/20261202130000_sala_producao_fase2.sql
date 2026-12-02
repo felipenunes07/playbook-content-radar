@@ -42,8 +42,14 @@ on conflict (id) do update
 -- Regras:
 --   - não existe: cria em 'Aguardando Victor', versão 1, origin_bot = p_bot;
 --   - existe e é de outro bot (ou feito à mão): recusa (errcode 42501);
---   - existe, é do bot e algo mudou: guarda a versão atual em
---     content_item_versions, faz version + 1 e volta para 'Aguardando Victor';
+--   - existe, é do bot e algo mudou:
+--       * a versão atual já tem review em content_reviews (o Victor já
+--         decidiu sobre ela): guarda a versão atual em content_item_versions,
+--         faz version + 1 e volta para 'Aguardando Victor';
+--       * a versão atual ainda não tem review: atualiza a própria versão, sem
+--         snapshot e sem mudar o número (o Victor ainda não viu, então não há
+--         o que comparar). Assim um carrossel montado em várias chamadas, ou
+--         um Reel criado e depois anexado, continua na versão 1;
 --   - nada mudou: não grava nada (reenvio idêntico é seguro);
 --   - item Agendado ou Published: recusa (errcode 55000), para um bot não
 --     derrubar o que já foi para o ar;
@@ -210,6 +216,26 @@ begin
   if v_cur.status in ('Agendado', 'Published') then
     raise exception 'item % (%) já está %; não aceita nova versão', v_code, v_kind, v_cur.status
       using errcode = '55000';
+  end if;
+
+  -- Versão ainda não revisada: atualiza no lugar, sem snapshot.
+  if not exists (
+    select 1 from public.content_reviews
+     where item_id = v_cur.id and version = v_cur.version
+  ) then
+    update public.content_production_items
+       set title = v_new.title,
+           platform = v_new.platform,
+           script = v_new.script,
+           caption = v_new.caption,
+           publish_date = v_new.publish_date,
+           source_links = v_new.source_links,
+           inspiration = v_new.inspiration,
+           attachments = v_new.attachments,
+           status = 'Aguardando Victor'
+     where id = v_cur.id
+    returning * into v_new;
+    return v_new;
   end if;
 
   insert into public.content_item_versions (item_id, version, snapshot, created_by)

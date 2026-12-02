@@ -30,9 +30,10 @@ O mesmo `code` liga o roteiro ao reels: um `reels_editado` R03 aponta para o `ro
 
 ## Regras de versão
 
-- Primeiro envio: cria o item na **versão 1**.
-- Reenvio idêntico: não muda nada e responde `result: "unchanged"`. Pode reenviar sem medo.
-- Reenvio com mudança (texto, legenda, links, data, mídia): a versão atual é guardada no histórico, o item vai para **versão + 1** e volta para **Aguardando Victor** (`result: "new_version"`).
+- Primeiro envio: cria o item na **versão 1** (`result: "created"`).
+- Reenvio idêntico: não muda nada (`result: "unchanged"`). Pode reenviar sem medo.
+- Reenvio com mudança (texto, legenda, links, data, mídia), e o Victor **ainda não revisou** a versão atual: a própria versão é atualizada, sem número novo e sem histórico (`result: "updated"`). Assim, criar o item e depois anexar o vídeo, ou anexar as imagens em várias chamadas, fica tudo na versão 1.
+- Reenvio com mudança, e o Victor **já revisou** a versão atual (aprovou, pediu ajuste ou reprovou): a versão atual é guardada no histórico, o item vai para **versão + 1** e volta para **Aguardando Victor** (`result: "new_version"`).
 - O item de um bot só pode ser mudado por esse bot. Item de outro bot, ou feito à mão, responde `403`.
 - Item já **Agendado** ou **Published** não aceita nova versão e responde `409`.
 - Campo ausente no envio não muda nada no item. Campo enviado como `null` apaga o valor (exceto `title`).
@@ -45,6 +46,8 @@ Sucesso:
 { "ok": true, "item": { "id": "…uuid…", "code": "R03", "content_kind": "reels_editado",
   "version": 2, "status": "Aguardando Victor", "parent_id": "…uuid…", "result": "new_version" } }
 ```
+
+`result` é um destes: `created`, `updated`, `new_version` ou `unchanged`.
 
 Erro:
 
@@ -153,7 +156,7 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
 }'
 ```
 
-Vários arquivos de uma vez, até 10 (use para carrossel; vira **uma** versão só):
+Vários arquivos de uma vez, até 10 (use para carrossel; depois de um ajuste, as imagens novas entram juntas numa versão só):
 
 ```json
 { "action": "attach_file", "code": "C12", "content_kind": "carrossel", "replace": true,
@@ -167,7 +170,7 @@ Vários arquivos de uma vez, até 10 (use para carrossel; vira **uma** versão s
 - `order`: posição na prévia, de 0 a 99.
 - `width`, `height` e `duration_s` são opcionais.
 - `replace: true` troca a lista inteira de mídias. Use quando refizer a entrega depois de um "Ajustar". Sem `replace`, o arquivo é acrescentado; reenviar o mesmo `path` não duplica.
-- Cada `attach_file` que muda a lista gera uma nova versão (mesma regra do `upsert_item`).
+- Cada `attach_file` que muda a lista segue a regra de versão do `upsert_item`: atualiza a versão atual enquanto o Victor não revisou, e abre uma versão nova depois da revisão.
 - Ainda não há URL pública do arquivo. A prévia do Victor usa link assinado (Fase 3).
 
 ## Ação `add_link`: vídeo por link (vídeo longo ou arquivo grande)
@@ -197,15 +200,17 @@ No YouTube, deixe o vídeo **não listado**. No Drive, compartilhe como "qualque
 1. `upsert_item` com `code: "R03"`, `content_kind: "reels_editado"`, título, legenda → `201`, versão 1.
 2. `request_upload` com `r03.mp4`, `video/mp4` e o tamanho → recebe `upload_url` e `path`.
 3. `PUT` do mp4 na `upload_url`.
-4. `attach_file` com o `path`, `kind: "video"` e `order: 0` → versão 2, Aguardando Victor.
+4. `attach_file` com o `path`, `kind: "video"` e `order: 0` → continua na versão 1 (`result: "updated"`), Aguardando Victor.
 
-Se o Victor pedir ajuste: refaça o vídeo e repita os passos 2 e 3. No passo 4, envie `replace: true`. Se o texto mudou, chame o `upsert_item` de novo.
+Se o Victor pedir ajuste: refaça o vídeo e repita os passos 2 e 3. No passo 4, envie `replace: true` → versão 2, Aguardando Victor. Se o texto também mudou, chame o `upsert_item` de novo; ele entra na mesma versão 2, porque o Victor ainda não revisou a 2.
 
 ## Fluxo completo: carrossel de 7 imagens (1080x1350)
 
 1. `upsert_item` com `code: "C12"`, `content_kind: "carrossel"`, título e legenda.
 2. Para cada imagem (7 vezes), chame `request_upload` com `image/png` (ou jpeg/webp) e o tamanho, depois faça o `PUT` na `upload_url`. Guarde os 7 `path`s na ordem.
-3. Um único `attach_file` com `files` (os 7 paths, `order` de 0 a 6, `kind: "image"`, `width: 1080`, `height: 1350`) e `replace: true` → uma versão nova só.
+3. Um único `attach_file` com `files` (os 7 paths, `order` de 0 a 6, `kind: "image"`, `width: 1080`, `height: 1350`) e `replace: true` → continua na versão 1, com as 7 imagens.
+
+Depois de um "Ajustar", repita os passos 2 e 3 com as imagens novas → versão 2.
 
 Post tweet: o mesmo fluxo, com `content_kind: "post_tweet"` e 1 imagem.
 

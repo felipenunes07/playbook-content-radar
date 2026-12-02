@@ -34,6 +34,10 @@ function fakeDeps(opts: {
   item?: InboxItem | null;
   objects?: Record<string, { size: number; mime: string | null }>;
   upsertError?: { code: string; message: string };
+  /** A versão atual já tem review do Victor: mudança abre versão nova. */
+  reviewed?: boolean;
+  /** O banco não viu mudança (reenvio idêntico). */
+  noChange?: boolean;
 } = {}) {
   const calls: Array<{ bot: string; item: Record<string, unknown> }> = [];
   const signed: string[] = [];
@@ -44,9 +48,11 @@ function fakeDeps(opts: {
     upsertItem: async (bot, item) => {
       calls.push({ bot, item });
       if (opts.upsertError) throw opts.upsertError;
-      current = current
-        ? { ...current, version: current.version + 1 }
-        : { id: ITEM_ID, code: String(item.code), content_kind: String(item.content_kind), origin_bot: bot, version: 1, status: 'Aguardando Victor' };
+      if (!current) {
+        current = { id: ITEM_ID, code: String(item.code), content_kind: String(item.content_kind), origin_bot: bot, version: 1, status: 'Aguardando Victor', updated_at: 't0' };
+      } else if (!opts.noChange) {
+        current = { ...current, version: current.version + (opts.reviewed ? 1 : 0), updated_at: `${current.updated_at ?? 't'}+`, status: 'Aguardando Victor' };
+      }
       return current;
     },
     createSignedUploadUrl: async (path) => {
@@ -60,7 +66,7 @@ function fakeDeps(opts: {
 }
 
 const ownItem = (over: Partial<InboxItem> = {}): InboxItem => ({
-  id: ITEM_ID, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', version: 1, status: 'Aguardando Victor', ...over,
+  id: ITEM_ID, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', version: 1, status: 'Aguardando Victor', updated_at: 't0', ...over,
 });
 
 const call = (deps: InboxDeps, body: unknown, botKey: string | null = KEY_REELS, method = 'POST') =>
@@ -166,11 +172,25 @@ describe('productionInbox: upsert_item', () => {
     expect(calls[0].item).toEqual({ ...item, source_links: [{ url: 'https://cursor.com/blog', label: 'Blog' }] });
   });
 
-  it('item existente com versão nova → 200 new_version', async () => {
+  it('versão atual já revisada + mudança → 200 new_version', async () => {
+    const { deps } = fakeDeps({ item: ownItem({ content_kind: 'roteiro', status: 'Ajustar' }), reviewed: true });
+    const res = await call(deps, { action: 'upsert_item', item });
+    expect(res.status).toBe(200);
+    expect(res.body.item).toMatchObject({ version: 2, status: 'Aguardando Victor', result: 'new_version' });
+  });
+
+  it('versão atual sem review + mudança → 200 updated, mesma versão', async () => {
     const { deps } = fakeDeps({ item: ownItem({ content_kind: 'roteiro' }) });
     const res = await call(deps, { action: 'upsert_item', item });
     expect(res.status).toBe(200);
-    expect(res.body.item).toMatchObject({ version: 2, result: 'new_version' });
+    expect(res.body.item).toMatchObject({ version: 1, result: 'updated' });
+  });
+
+  it('reenvio idêntico → 200 unchanged', async () => {
+    const { deps } = fakeDeps({ item: ownItem({ content_kind: 'roteiro' }), noChange: true });
+    const res = await call(deps, { action: 'upsert_item', item });
+    expect(res.status).toBe(200);
+    expect(res.body.item).toMatchObject({ version: 1, result: 'unchanged' });
   });
 
   it('campo ausente não vai para a RPC; null vai (apaga)', () => {
@@ -263,7 +283,8 @@ describe('productionInbox: attach_file', () => {
     const { deps, calls } = fakeDeps({ item: ownItem(), objects: { [path]: { size: 12_345_678, mime: 'video/mp4' } } });
     const res = await call(deps, attach);
     expect(res.status).toBe(200);
-    expect(res.body.item).toMatchObject({ version: 2, result: 'new_version' });
+    // Ainda sem review do Victor: o anexo entra na versão 1.
+    expect(res.body.item).toMatchObject({ version: 1, result: 'updated' });
     expect(calls[0]).toEqual({
       bot: 'Reels Editor',
       item: {

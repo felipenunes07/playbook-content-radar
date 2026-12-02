@@ -48,8 +48,20 @@ do $$ declare antes public.content_production_items; depois public.content_produ
   assert (select count(*) from public.content_item_versions) = 0, 'reenvio idêntico gravou versão';
 end $$;
 
--- 3) mudança gera versão 2 com snapshot da 1 e volta para Aguardando Victor
+-- 3a) mudança ANTES de o Victor revisar: atualiza a versão 1 no lugar, sem snapshot
+do $$ declare r public.content_production_items; begin
+  r := public.inbox_upsert_item('Showrunner', '{"code":"R03","content_kind":"roteiro","script":"Gancho v1b"}');
+  assert r.version = 1 and r.status = 'Aguardando Victor' and r.script = 'Gancho v1b'
+     and r.title = 'R03 - Cursor 3', 'mudança sem review devia ficar na versão 1';
+  assert (select count(*) from public.content_item_versions) = 0, 'mudança sem review gravou snapshot';
+end $$;
+
+-- 3b) o Victor pede ajuste na versão 1; a mudança seguinte gera versão 2 com
+--     snapshot da 1 e volta para Aguardando Victor
 reset role;
+insert into public.content_reviews (item_id, version, decision, comment, reviewer)
+select id, 1, 'adjust', 'Gancho mais curto', 'Victor'
+  from public.content_production_items where code = 'R03' and content_kind = 'roteiro';
 update public.content_production_items set status = 'Ajustar' where code = 'R03' and content_kind = 'roteiro';
 set role service_role;
 do $$ declare r public.content_production_items; s jsonb; begin
@@ -57,10 +69,17 @@ do $$ declare r public.content_production_items; s jsonb; begin
   assert r.version = 2 and r.status = 'Aguardando Victor' and r.script = 'Gancho v2'
      and r.title = 'R03 - Cursor 3', 'versão 2 errada';
   select snapshot into s from public.content_item_versions where item_id = r.id and version = 1;
-  assert s->>'script' = 'Gancho v1' and s->>'status' = 'Ajustar'
+  assert s->>'script' = 'Gancho v1b' and s->>'status' = 'Ajustar'
      and s->'source_links'->0->>'url' = 'https://cursor.com', 'snapshot errado';
   assert (select created_by from public.content_item_versions where item_id = r.id) = 'Showrunner', 'created_by errado';
   assert (select count(*) from public.content_item_versions where item_id = r.id) = 1, 'devia ter 1 snapshot';
+end $$;
+
+-- 3c) a review da versão 1 não vale para a 2: nova mudança fica na versão 2
+do $$ declare r public.content_production_items; begin
+  r := public.inbox_upsert_item('Showrunner', '{"code":"R03","content_kind":"roteiro","script":"Gancho v2b"}');
+  assert r.version = 2 and r.script = 'Gancho v2b', 'review antiga não devia abrir versão nova';
+  assert (select count(*) from public.content_item_versions where item_id = r.id) = 1, 'review antiga gerou snapshot';
 end $$;
 
 -- 4) outro bot é recusado e nada muda
@@ -71,7 +90,7 @@ do $$ begin
   exception when insufficient_privilege then
     assert sqlerrm like '%pertence a Showrunner%', sqlerrm;
   end;
-  assert (select script from public.content_production_items where code = 'R03' and content_kind = 'roteiro') = 'Gancho v2',
+  assert (select script from public.content_production_items where code = 'R03' and content_kind = 'roteiro') = 'Gancho v2b',
     'outro bot mudou o item';
 end $$;
 
@@ -90,20 +109,29 @@ do $$ declare c public.content_production_items; r public.content_production_ite
   assert (select parent_id from public.content_production_items where id = c.id) = r.id, 'roteiro novo não ligou o filho';
 end $$;
 
--- 7) anexos: append acrescenta, a mesma path não repete, attachments troca a lista
+-- 7) anexos: o Reel criado e depois anexado continua na versão 1 (sem review);
+--    a mesma path não repete; depois da review, attachments troca a lista na v2
 do $$ declare r public.content_production_items; begin
   r := public.inbox_upsert_item('Reels Editor', '{"code":"R03","content_kind":"reels_editado",
     "append_attachments":[{"kind":"video","provider":"storage","path":"items/x/v1/a.mp4","order":0}]}');
-  assert r.version = 2 and jsonb_array_length(r.attachments) = 1, 'append errado';
+  assert r.version = 1 and jsonb_array_length(r.attachments) = 1, 'append errado';
   r := public.inbox_upsert_item('Reels Editor', '{"code":"R03","content_kind":"reels_editado",
     "append_attachments":[{"kind":"video","provider":"storage","path":"items/x/v1/a.mp4","order":0}]}');
-  assert r.version = 2 and jsonb_array_length(r.attachments) = 1, 'append repetido mudou o item';
+  assert r.version = 1 and jsonb_array_length(r.attachments) = 1, 'append repetido mudou o item';
+  assert not exists (select 1 from public.content_item_versions where item_id = r.id), 'anexo sem review gravou snapshot';
+end $$;
+reset role;
+insert into public.content_reviews (item_id, version, decision, comment, reviewer)
+select id, 1, 'reject', 'Áudio estourado', 'Victor'
+  from public.content_production_items where code = 'R03' and content_kind = 'reels_editado';
+set role service_role;
+do $$ declare r public.content_production_items; begin
   r := public.inbox_upsert_item('Reels Editor', '{"code":"R03","content_kind":"reels_editado",
-    "attachments":[{"kind":"video","provider":"storage","path":"items/x/v2/b.mp4","order":0}]}');
-  assert r.version = 3 and r.attachments->0->>'path' = 'items/x/v2/b.mp4'
+    "attachments":[{"kind":"video","provider":"storage","path":"items/x/v1/b.mp4","order":0}]}');
+  assert r.version = 2 and r.attachments->0->>'path' = 'items/x/v1/b.mp4'
      and jsonb_array_length(r.attachments) = 1, 'troca da lista errada';
   assert (select snapshot->'attachments'->0->>'path' from public.content_item_versions
-           where item_id = r.id and version = 2) = 'items/x/v1/a.mp4', 'snapshot da v2 sem o anexo antigo';
+           where item_id = r.id and version = 1) = 'items/x/v1/a.mp4', 'snapshot da v1 sem o anexo antigo';
 end $$;
 
 -- 8) publicado/agendado não aceita versão nova; erros de entrada com errcode certo
