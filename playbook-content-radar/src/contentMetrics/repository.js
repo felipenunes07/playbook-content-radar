@@ -231,6 +231,19 @@ function isSchemaBehind(error) {
   return isMissingRelation(error) || isMissingColumn(error);
 }
 
+// Crescimento de contas: sem a coluna `raw` (o payload bruto da coleta somava 9,7 MB
+// e travava o banco) e só o último ano — os gráficos e as metas não olham além disso.
+const ACCOUNT_METRIC_COLUMNS = 'id, account_id, metric_date, followers, connections, subscribers, total_views, total_posts, total_videos, source, created_at';
+const DIAS_DE_CRESCIMENTO = 366;
+// collection_runs ganha uma linha por coleta e já passou de 69 mil; a tela de
+// importações só precisa das mais recentes.
+const EXECUCOES_RECENTES = 200;
+
+function accountMetricsQuery(supabase) {
+  const desde = new Date(Date.now() - DIAS_DE_CRESCIMENTO * 86400000).toISOString().slice(0, 10);
+  return supabase.from('account_daily_metrics').select(ACCOUNT_METRIC_COLUMNS).gte('metric_date', desde);
+}
+
 function queryPlan(supabase, mode) {
   const queries = new Map();
   const add = (key, query) => queries.set(key, query);
@@ -256,8 +269,9 @@ function queryPlan(supabase, mode) {
     add('instagram', supabase.from('v_latest_instagram_post_metrics').select('*'));
     add('accounts', supabase.from('content_accounts').select('*'));
     add('imports', supabase.from('import_batches').select('*'));
-    add('runs', supabase.from('collection_runs').select('id, source, started_at, accounts_processed, items_processed, status, error_message'));
-    add('accountMetrics', supabase.from('account_daily_metrics').select('*'));
+    add('runs', supabase.from('collection_runs').select('id, source, started_at, accounts_processed, items_processed, status, error_message')
+      .order('started_at', { ascending: false }).limit(EXECUCOES_RECENTES));
+    add('accountMetrics', accountMetricsQuery(supabase));
     add('goals', supabase.from('content_goals').select('*'));
     add('bookings', supabase.from('lead_magnet_bookings').select('booking_uid, lead_magnet, lead_name, lead_email, status, trigger_event, start_time, created_at, utm_source, utm_campaign'));
   } else if (mode === 'prospecting') {
@@ -321,7 +335,7 @@ function queryPlan(supabase, mode) {
       .select('id, hook, published_at, post_url, owner_name'));
   } else if (mode === 'goals') {
     add('accounts', supabase.from('content_accounts').select('*'));
-    add('accountMetrics', supabase.from('account_daily_metrics').select('*'));
+    add('accountMetrics', accountMetricsQuery(supabase));
     add('goals', supabase.from('content_goals').select('*'));
   }
 

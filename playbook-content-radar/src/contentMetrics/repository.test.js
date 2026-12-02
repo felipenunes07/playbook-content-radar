@@ -17,7 +17,8 @@ function fakeSupabase(results, calls = [], { withCount = true, concurrency = nul
           const resolved = results[name] || { data: [], error: null };
           const builder = {
             order() { return builder; },
-            limit() { return builder; },
+            limit(n) { call.limit = n; return builder; },
+            gte(column, value) { call.gte = [column, value]; return builder; },
             eq() { return builder; },
             not() { return builder; },
             // As consultas de lead são paginadas para escapar do teto de 1.000 linhas
@@ -112,6 +113,22 @@ describe('loadContentMetrics', () => {
     expect(result.youtube.map((v) => v.id)).toEqual(['video-ativo', 'video-inativo']);
     expect(result.accounts.map((a) => a.id)).toEqual(['li-ana', 'yt-ana', 'yt-ivo']);
     expect(result.growth.map((g) => g.account_id)).toEqual(['li-ana']);
+  });
+
+  // account_daily_metrics.raw somava 9,7 MB e collection_runs tinha 69 mil linhas:
+  // baixar as duas inteiras travava o banco e derrubava o dashboard em timeout.
+  it('não baixa o raw do crescimento, corta em 1 ano e traz só as execuções recentes', async () => {
+    const calls = [];
+    await loadContentMetrics({ supabase: fakeSupabase({}, calls), fallback: { records: [], collected_at: '2026-05-12' }, force: true });
+
+    const crescimento = calls.find((c) => c.name === 'account_daily_metrics');
+    expect(crescimento.columns).not.toMatch(/\*|raw/);
+    expect(crescimento.gte[0]).toBe('metric_date');
+    const umAnoAtras = new Date(Date.now() - 366 * 86400000).toISOString().slice(0, 10);
+    expect(crescimento.gte[1] >= umAnoAtras).toBe(true);
+
+    const execucoes = calls.find((c) => c.name === 'collection_runs');
+    expect(execucoes.limit).toBeLessThanOrEqual(200);
   });
 
   it('does not treat generated historical account growth as real audience data', async () => {
