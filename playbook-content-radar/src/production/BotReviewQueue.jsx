@@ -366,6 +366,9 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
 
   const item = data?.item;
   const diff = useMemo(() => (data ? versionDiff(data.item, data.versions, data.reviews) : null), [data]);
+  // Sem mídia (roteiro, ou entrega que ainda não subiu o arquivo), a coluna de
+  // prévia ficaria vazia e espremeria o texto: o conteúdo ocupa a largura toda.
+  const hasMedia = Boolean(item?.attachments?.length);
 
   return (
     <article className="ipw-inspector brq-inspector" aria-label="Detalhe do conteúdo">
@@ -390,13 +393,16 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       {loading && !item && <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando prévia…</strong></div>}
 
       {item && (
-        <div className="ipw-editorial-grid">
-          <section className="ipw-original-pane">
-            <div className="ipw-pane-label"><span>01</span><div><strong>Prévia</strong><small>Como o bot entregou</small></div></div>
-            <MediaPreview attachments={item.attachments} kind={item.content_kind} title={item.title} />
-          </section>
+        <div className={`ipw-editorial-grid ${hasMedia ? '' : 'is-text-only'}`}>
+          {hasMedia && (
+            <section className="ipw-original-pane">
+              <div className="ipw-pane-label"><span>01</span><div><strong>Prévia</strong><small>Como o bot entregou</small></div></div>
+              <MediaPreview attachments={item.attachments} kind={item.content_kind} title={item.title} />
+            </section>
+          )}
           <section className="ipw-playbook-pane">
-            <div className="ipw-pane-label"><span>02</span><div><strong>Conteúdo</strong><small>Texto, fontes e histórico</small></div></div>
+            {hasMedia && <div className="ipw-pane-label"><span>02</span><div><strong>Conteúdo</strong><small>Texto, fontes e histórico</small></div></div>}
+            {!hasMedia && item.content_kind !== 'roteiro' && <Notice tone="warn">O bot ainda não enviou a mídia.</Notice>}
             <WhatChanged diff={diff} />
             {item.script && <Block title="Roteiro" icon={FileText}><p className="brq-pre">{item.script}</p></Block>}
             {item.caption && <Block title="Legenda"><p className="brq-pre">{item.caption}</p></Block>}
@@ -505,7 +511,7 @@ export default function BotReviewQueue({ api, currentUser }) {
         {tabs.map(({ key, label, icon: Icon, count }) => (
           <button type="button" key={key || 'todos'} aria-pressed={status === key} className={status === key ? 'active' : ''}
             onClick={() => { setStatus(key); setSelectedId(null); }}>
-            <Icon size={15} /><span>{label}</span><strong>{count}</strong>
+            <Icon size={15} /><span>{label}</span><strong className={count ? '' : 'is-zero'}>{count}</strong>
           </button>
         ))}
       </nav>
