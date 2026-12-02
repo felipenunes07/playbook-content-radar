@@ -58,7 +58,7 @@ export function WeeklyContentTypeChart({ data }) {
   );
 }
 
-export function WeeklyCadenceChart({ data, onWeekClick, selectedWeek, periodLabel = 'semanas', keys = ['Victor', 'Fernando'], colors = { Victor: '#0a66c2', Fernando: '#93c5fd' } }) {
+export function WeeklyCadenceChart({ data, onWeekClick, selectedWeek, periodLabel = 'semanas', keys = ['Victor'], colors = { Victor: '#0a66c2' } }) {
   if (!data.length) return <EmptyChart />;
   const handleBarClick = (barData) => {
     if (onWeekClick && barData) {
@@ -208,26 +208,6 @@ export function FrequencyResultScatter({ data }) {
   return <div className="cm-chart" aria-label="Frequência versus resultado"><ResponsiveContainer width="100%" height="100%"><ScatterChart margin={{ top: 12, right: 16, left: -10, bottom: 0 }}><CartesianGrid stroke="#e8edf2" strokeDasharray="3 6" /><XAxis dataKey="Total" name="Posts" type="number" allowDecimals={false} tick={{ fill: '#64748b', fontSize: 11 }} tickLine={false} axisLine={false} /><YAxis dataKey="averageEngagement" name="Engagement médio" tickFormatter={(value) => compact.format(value)} tick={{ fill: '#94a3b8', fontSize: 11 }} tickLine={false} axisLine={false} /><Tooltip formatter={(value, name) => [Number(value).toLocaleString('pt-BR'), name]} contentStyle={{ borderRadius: 10, borderColor: '#dbe3eb', fontSize: 12 }} /><Scatter name="Semanas" data={data} fill="#0a66c2" /></ScatterChart></ResponsiveContainer></div>;
 }
 
-export function CreatorComparisonChart({ data }) {
-  if (!data.length) return <EmptyChart>Sem criadores no período.</EmptyChart>;
-  return (
-    <div className="cm-chart cm-chart-small" aria-label="Comparação entre criadores">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-          <CartesianGrid stroke="#e8edf2" strokeDasharray="3 6" vertical={false} />
-          <XAxis dataKey="owner" tickFormatter={(name) => name.split(' ')[0]} tick={{ fill: '#64748b', fontSize: 11 }} tickLine={false} axisLine={false} />
-          <YAxis tickFormatter={(value) => compact.format(value)} tick={{ fill: '#94a3b8', fontSize: 11 }} tickLine={false} axisLine={false} />
-          <Tooltip cursor={{ fill: '#f1f5f9', opacity: 0.55 }} formatter={(value) => Number(value).toLocaleString('pt-BR')} contentStyle={{ borderRadius: 10, borderColor: '#dbe3eb', fontSize: 12 }} />
-          <Legend wrapperStyle={{ fontSize: 11 }} />
-          <Bar dataKey="likes" name="Likes" fill="#0a66c2" radius={[4, 4, 0, 0]} />
-          <Bar dataKey="comments" name="Comentários" fill="#7aa7d7" radius={[4, 4, 0, 0]} />
-          <Bar dataKey="shares" name="Shares" fill="#c2d8ee" radius={[4, 4, 0, 0]} />
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
 export function PerformanceBars({ rows, valueKey = 'engagement', label = 'Engagement' }) {
   const max = Math.max(...rows.map((row) => Number(row[valueKey]) || 0), 1);
   if (!rows.length) return <EmptyChart>Sem dados classificados.</EmptyChart>;
@@ -283,7 +263,6 @@ export function AccountGrowthChart({ data }) {
   // Define a curated list of colors matching our theme
   const colors = {
     "Victor Baggio": "#0a66c2",
-    "Fernando Tedesco": "#93c5fd",
     "Seguidores": "#0a66c2",
     "subscribers": "#0a66c2"
   };
@@ -298,8 +277,8 @@ export function AccountGrowthChart({ data }) {
   const seriesKeys = hasViews ? [...lineKeys, 'total_views'] : lineKeys;
 
   // No modo variação cada série vira "quanto cresceu desde a primeira coleta do
-  // período", partindo de zero. Assim Victor e Fernando ficam comparáveis mesmo
-  // estando em patamares de seguidores bem diferentes.
+  // período", partindo de zero. Assim contas em patamares de seguidores bem
+  // diferentes ficam comparáveis.
   const baseline = {};
   seriesKeys.forEach((key) => {
     const first = rows.find(r => r[key] != null);
@@ -392,8 +371,8 @@ export function NetworkFollowersChart({ data, onWeekClick, selectedWeek, selecte
   if (!data.length) return null;
 
   // `data` já vem em deltas (quanto cresceu de uma coleta pra outra, somando
-  // Victor + Fernando por rede) — nunca o total acumulado, que misturava as
-  // duas pessoas num número só e confundia ("Victor não tem 37 mil no LinkedIn").
+  // as contas de cada rede) — nunca o total acumulado, que confundia com o
+  // número de seguidores de uma pessoa.
   const seriesKeys = Object.keys(NETWORK_COLORS).filter((key) => data.some((row) => row[key] != null));
   const yDomain = paddedDomain(data.flatMap((row) => seriesKeys.map((key) => row[key])), { includeZero: true });
 
@@ -412,7 +391,7 @@ export function NetworkFollowersChart({ data, onWeekClick, selectedWeek, selecte
   return (
     <>
       <div className="cm-chart-toolbar">
-        <span className="cm-chart-hint">Quanto cada rede cresceu (Victor + Fernando) de uma coleta pra outra.</span>
+        <span className="cm-chart-hint">Quanto cada rede cresceu de uma coleta pra outra.</span>
       </div>
       <div className="cm-chart cm-chart-small" aria-label="Seguidores por rede">
         <ResponsiveContainer width="100%" height="100%">

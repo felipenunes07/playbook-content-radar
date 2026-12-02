@@ -59,11 +59,9 @@ const instagramId = (item) => {
 
 export const defaultAccounts = {
   linkedin: [
-    { ownerName: 'Fernando Tedesco', accountUrl: 'https://www.linkedin.com/in/fernando-tedesco/' },
     { ownerName: 'Victor Baggio', accountUrl: 'https://www.linkedin.com/in/victorzbaggio/' },
   ],
   youtube: [
-    { ownerName: 'Fernando Tedesco', accountUrl: 'https://www.youtube.com/@fernando_tedesco' },
     { ownerName: 'Victor Baggio', accountUrl: 'https://www.youtube.com/@VictorBaggio-AI' },
   ],
   instagram: [

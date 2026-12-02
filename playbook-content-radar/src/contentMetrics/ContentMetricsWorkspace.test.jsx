@@ -11,7 +11,7 @@ const data = {
   warning: 'relation does not exist',
   linkedin: [
     { external_post_id: '1', owner_name: 'Victor Baggio', post_url: 'https://linkedin.com/post/1', published_at: '2026-01-10T10:00:00Z', hook: 'Post campeão de IA', content: 'Comente MAPS', format: 'image', theme: 'IA', cta_keyword: 'MAPS', likes: 100, comments: 10, shares: 2, engagement_total: 112, engagement_score: 138 },
-    { external_post_id: '2', owner_name: 'Fernando Tedesco', post_url: 'https://linkedin.com/post/2', published_at: '2026-02-10T10:00:00Z', hook: 'Post de vendas', content: 'Sem CTA', format: 'text', theme: 'Vendas', cta_keyword: null, likes: 50, comments: 20, shares: 5, engagement_total: 75, engagement_score: 130 },
+    { external_post_id: '2', owner_name: 'Ana Souza', post_url: 'https://linkedin.com/post/2', published_at: '2026-02-10T10:00:00Z', hook: 'Post de vendas', content: 'Sem CTA', format: 'text', theme: 'Vendas', cta_keyword: null, likes: 50, comments: 20, shares: 5, engagement_total: 75, engagement_score: 130 },
   ],
   youtube: [],
   accounts: [],
@@ -163,10 +163,6 @@ describe('ContentMetricsWorkspace', () => {
     expect(screen.getByText('Post campeão de IA')).toBeInTheDocument();
     expect(screen.getByText(/Plataforma destaque do mês/i)).toBeInTheDocument();
     expect(screen.getByText(/Média conteúdos\/semana/i)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Victor/i }));
-    await waitFor(() => expect(screen.queryByText('Post de vendas')).not.toBeInTheDocument());
-    expect(screen.getByText('Post campeão de IA')).toBeInTheDocument();
   });
 
   it('defaults content and YouTube filters to the latest 12 months in the loaded data', async () => {
@@ -231,21 +227,13 @@ describe('ContentMetricsWorkspace', () => {
   });
 
 
-  it('uses an avatar toggle for both creators and filters every executive chart', async () => {
+  it('shows every executive chart without a creator toggle', async () => {
     render(<ContentMetricsWorkspace initialData={data} initialSection="overview" />);
 
-    expect(await screen.findByRole('button', { name: /Ambos/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Victor/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Fernando/i })).toBeInTheDocument();
-    expect(screen.getByAltText('Victor Baggio')).toBeInTheDocument();
-    expect(screen.getByAltText('Fernando Tedesco')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Conteúdos por semana/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /Conteúdos por semana/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Frequência diária/i })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Média móvel de 4 semanas/i })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Fernando/i }));
-    await waitFor(() => expect(screen.getByText('Post de vendas')).toBeInTheDocument());
-    expect(screen.queryByText('Post campeão de IA')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Filtro de criador')).not.toBeInTheDocument();
   });
   it('shows YouTube filters when video data exists', async () => {
     render(<ContentMetricsWorkspace initialData={{ ...data, source: 'supabase', youtube: [{ id: 'v1', video_id: 'v1', owner_name: 'Victor Baggio', title: 'IA aplicada', published_at: '2026-06-01', theme: 'IA', views: 10 }] }} initialSection="youtube" />);
@@ -675,28 +663,28 @@ describe('Leads ICP: tabela renderiza em janela', () => {
 // "Seguidores por rede". O gráfico plota VARIAÇÃO de uma coleta para a outra, e
 // somar as contas antes de derivar fazia uma coleta que falhou virar queda de
 // seguidores. Caso real de 26/08/2026: o canal do Victor não foi coletado, a soma
-// do YouTube no dia caiu para os 2 inscritos do Fernando e o gráfico desenhou
+// do YouTube no dia caiu para os 2 inscritos da Ana e o gráfico desenhou
 // −9.400 e, no dia seguinte, +9.470.
 describe('buildNetworkGrowthSeries — coleta que falha não é queda de seguidores', () => {
   const YT_VICTOR = '3d8f4b94';
-  const YT_FERNANDO = '87b78c81';
+  const YT_ANA = '87b78c81';
   const yt = (account_id, metric_date, subscribers) => ({
-    account_id, metric_date, subscribers, platform: 'youtube', owner_name: account_id === YT_VICTOR ? 'Victor Baggio' : 'Fernando Tedesco',
+    account_id, metric_date, subscribers, platform: 'youtube', owner_name: account_id === YT_VICTOR ? 'Victor Baggio' : 'Ana Souza',
   });
 
   // Os números são os do banco: Victor 9.400 -> (sem coleta) -> 9.470,
-  // Fernando parado em 2.
+  // Ana parada em 2.
   const comBuraco = [
-    yt(YT_VICTOR, '2026-08-25', 9400), yt(YT_FERNANDO, '2026-08-25', 2),
-    /* 26/08: só o Fernando foi coletado */ yt(YT_FERNANDO, '2026-08-26', 2),
-    yt(YT_VICTOR, '2026-08-27', 9470), yt(YT_FERNANDO, '2026-08-27', 2),
+    yt(YT_VICTOR, '2026-08-25', 9400), yt(YT_ANA, '2026-08-25', 2),
+    /* 26/08: só a Ana foi coletado */ yt(YT_ANA, '2026-08-26', 2),
+    yt(YT_VICTOR, '2026-08-27', 9470), yt(YT_ANA, '2026-08-27', 2),
   ];
 
   const porData = (linhas) => Object.fromEntries(linhas.map((l) => [l.metric_date, l.YouTube]));
 
   it('não inventa perda de 9 mil inscritos no dia sem coleta', () => {
     const serie = porData(buildNetworkGrowthSeries(comBuraco, 'daily'));
-    // O dia sem coleta do Victor não gera variação nenhuma para ele; o Fernando
+    // O dia sem coleta do Victor não gera variação nenhuma para ele; a Ana
     // ficou parado, então o YouTube não se move.
     expect(serie['2026-08-26']).toBe(0);
     expect(serie['2026-08-26']).not.toBe(-9400);
@@ -710,20 +698,20 @@ describe('buildNetworkGrowthSeries — coleta que falha não é queda de seguido
 
   it('soma as contas da mesma rede quando todas foram coletadas', () => {
     const serie = porData(buildNetworkGrowthSeries([
-      yt(YT_VICTOR, '2026-08-24', 9360), yt(YT_FERNANDO, '2026-08-24', 2),
-      yt(YT_VICTOR, '2026-08-25', 9400), yt(YT_FERNANDO, '2026-08-25', 5),
+      yt(YT_VICTOR, '2026-08-24', 9360), yt(YT_ANA, '2026-08-24', 2),
+      yt(YT_VICTOR, '2026-08-25', 9400), yt(YT_ANA, '2026-08-25', 5),
     ], 'daily'));
-    expect(serie['2026-08-25']).toBe(43); // +40 do Victor, +3 do Fernando
+    expect(serie['2026-08-25']).toBe(43); // +40 do Victor, +3 da Ana
   });
 
   it('no semanal compara a última coleta de cada semana, e o buraco não vira queda', () => {
     const linhas = buildNetworkGrowthSeries([
       // Semana de 17/08: fecha em 9.360. Semana de 24/08: 26/08 sem o Victor, fecha
       // em 9.470 no dia 27. O ponto da semana tem de sair do 27, não do buraco.
-      yt(YT_VICTOR, '2026-08-21', 9300), yt(YT_FERNANDO, '2026-08-21', 2),
-      yt(YT_VICTOR, '2026-08-23', 9360), yt(YT_FERNANDO, '2026-08-23', 2),
-      yt(YT_FERNANDO, '2026-08-26', 2),
-      yt(YT_VICTOR, '2026-08-27', 9470), yt(YT_FERNANDO, '2026-08-27', 2),
+      yt(YT_VICTOR, '2026-08-21', 9300), yt(YT_ANA, '2026-08-21', 2),
+      yt(YT_VICTOR, '2026-08-23', 9360), yt(YT_ANA, '2026-08-23', 2),
+      yt(YT_ANA, '2026-08-26', 2),
+      yt(YT_VICTOR, '2026-08-27', 9470), yt(YT_ANA, '2026-08-27', 2),
     ], 'weekly');
     const ultima = linhas[linhas.length - 1];
     expect(ultima.YouTube).toBe(110); // 9.470 − 9.360
@@ -735,8 +723,8 @@ describe('buildNetworkGrowthSeries — coleta que falha não é queda de seguido
   it('não conta a base de uma conta nova como crescimento no dia da estreia', () => {
     const serie = porData(buildNetworkGrowthSeries([
       yt(YT_VICTOR, '2026-08-24', 9360),
-      yt(YT_VICTOR, '2026-08-25', 9400), yt(YT_FERNANDO, '2026-08-25', 8000),
-      yt(YT_VICTOR, '2026-08-26', 9410), yt(YT_FERNANDO, '2026-08-26', 8010),
+      yt(YT_VICTOR, '2026-08-25', 9400), yt(YT_ANA, '2026-08-25', 8000),
+      yt(YT_VICTOR, '2026-08-26', 9410), yt(YT_ANA, '2026-08-26', 8010),
     ], 'daily'));
     expect(serie['2026-08-25']).toBe(40);  // e não 8.040
     expect(serie['2026-08-26']).toBe(20);  // +10 de cada, agora que os dois têm base

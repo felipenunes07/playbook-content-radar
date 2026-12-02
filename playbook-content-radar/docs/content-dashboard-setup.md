@@ -4,9 +4,7 @@
 
 O app inclui um snapshot normalizado dos arquivos:
 
-- `fernando-posts.json`: 105 posts;
 - `victor-posts.json`: 117 posts;
-- total: 222 posts únicos;
 - data-base da métrica histórica: `2026-05-12`.
 
 Esse snapshot alimenta `/content-dashboard` mesmo antes do deploy do novo schema. Ele representa uma fotografia das métricas, não crescimento diário retroativo.
@@ -22,7 +20,7 @@ npm run build
 
 Resultados esperados:
 
-- snapshot: Fernando 105, Victor 117, total 222, duplicatas 0;
+- snapshot: Victor 117, duplicatas 0;
 - todos os testes aprovados;
 - build do Vite concluído.
 
@@ -122,8 +120,6 @@ limit 20;
 Primeiro valide sem gravar:
 
 ```powershell
-npm run import:linkedin -- --file "C:\Users\Felipe\Dropbox\Obsidian\raw\linkedin\fernando-posts.json" --owner "Fernando Tedesco" --account-url "https://www.linkedin.com/in/fernando-tedesco/" --collected-at "2026-05-12" --dry-run
-
 npm run import:linkedin -- --file "C:\Users\Felipe\Dropbox\Obsidian\raw\linkedin\victor-posts.json" --owner "Victor Baggio" --account-url "https://www.linkedin.com/in/victorzbaggio/" --collected-at "2026-05-12" --dry-run
 ```
 

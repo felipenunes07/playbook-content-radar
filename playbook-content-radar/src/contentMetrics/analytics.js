@@ -6,6 +6,27 @@ const number = (value) => {
 const round = (value, digits = 2) => Number(value.toFixed(digits));
 const lower = (value) => String(value || '').toLocaleLowerCase('pt-BR');
 
+// Conta 'paused' em content_accounts sai do app inteiro: os coletores já pulam
+// ela, e isto tira das telas o histórico que ficou no banco. 'error' NÃO esconde —
+// é falha de coleta, e o histórico da conta continua valendo. Só some a
+// pessoa+rede cujas contas estão TODAS pausadas.
+export function contasInativas(accounts = []) {
+  const ativas = new Set();
+  const inativas = new Set();
+  for (const account of Array.isArray(accounts) ? accounts : []) {
+    const chave = `${account.platform}:${account.owner_name}`;
+    if (account.status === 'paused') inativas.add(chave);
+    else ativas.add(chave);
+  }
+  return new Set([...inativas].filter((chave) => !ativas.has(chave)));
+}
+
+export function semContasInativas(rows, platform, inativas) {
+  const lista = Array.isArray(rows) ? rows : [];
+  if (!inativas?.size) return lista;
+  return lista.filter((row) => !inativas.has(`${row.platform || platform}:${row.owner_name}`));
+}
+
 export function filterContent(items, filters = {}) {
   const from = filters.from ? new Date(`${filters.from}T00:00:00.000Z`).getTime() : null;
   const to = filters.to ? new Date(`${filters.to}T23:59:59.999Z`).getTime() : null;
@@ -123,22 +144,6 @@ export function buildMonthlyTrend(items) {
   return [...groups.values()].sort((a, b) => a.period.localeCompare(b.period));
 }
 
-export function buildCreatorComparison(items) {
-  const groups = new Map();
-  for (const item of (Array.isArray(items) ? items : [])) {
-    const owner = item.owner_name || 'Sem autor';
-    const current = groups.get(owner) || { owner, posts: 0, likes: 0, comments: 0, shares: 0, engagement: 0, score: 0 };
-    current.posts += 1;
-    current.likes += number(item.likes);
-    current.comments += number(item.comments);
-    current.shares += number(item.shares);
-    current.engagement += number(item.engagement_total);
-    current.score += number(item.engagement_score);
-    groups.set(owner, current);
-  }
-  return [...groups.values()].sort((a, b) => b.engagement - a.engagement || a.owner.localeCompare(b.owner));
-}
-
 export function rankContent(items, metric = 'engagement_score', limit = 10) {
   return [...(Array.isArray(items) ? items : [])]
     .sort((a, b) => number(b[metric]) - number(a[metric]) || String(b.published_at || '').localeCompare(String(a.published_at || '')))
@@ -176,7 +181,6 @@ export function isoWeekKey(date) {
 function shortCreatorName(ownerName) {
   const text = String(ownerName || 'Sem autor');
   if (/victor/i.test(text)) return 'Victor';
-  if (/fernando/i.test(text)) return 'Fernando';
   return text.split(' ')[0] || 'Sem autor';
 }
 
@@ -201,9 +205,9 @@ export function buildWeeklyCadence(items) {
     const date = validDate(item.published_at);
     if (!date) continue;
     const week = isoWeekKey(date);
-    const current = groups.get(week) || { week, label: weekLabel(week), Victor: 0, Fernando: 0, Total: 0, engagement: 0, comments: 0, views: 0, averageEngagement: 0 };
+    const current = groups.get(week) || { week, label: weekLabel(week), Victor: 0, Total: 0, engagement: 0, comments: 0, views: 0, averageEngagement: 0 };
     const creator = shortCreatorName(item.owner_name);
-    if (creator === 'Victor' || creator === 'Fernando') current[creator] += 1;
+    if (creator === 'Victor') current.Victor += 1;
     current.Total += 1;
     current.engagement += number(item.engagement_total);
     current.comments += number(item.comments);
@@ -222,7 +226,7 @@ export function buildWeeklyCadence(items) {
   while (cursor <= lastMonday) {
     const wk = isoWeekKey(cursor);
     const existing = groups.get(wk);
-    filled.push(existing || { week: wk, label: weekLabel(wk), Victor: 0, Fernando: 0, Total: 0, engagement: 0, comments: 0, views: 0, averageEngagement: 0 });
+    filled.push(existing || { week: wk, label: weekLabel(wk), Victor: 0, Total: 0, engagement: 0, comments: 0, views: 0, averageEngagement: 0 });
     cursor.setUTCDate(cursor.getUTCDate() + 7);
   }
   return filled;
@@ -238,9 +242,9 @@ export function buildDailyCadence(items) {
     if (!published) continue;
     const date = startOfUtcDay(published);
     const day = dateKey(date);
-    const current = groups.get(day) || { date: day, week: isoWeekKey(date), label: dayLabel(day), Victor: 0, Fernando: 0, Total: 0, engagement: 0, comments: 0, views: 0, averageEngagement: 0 };
+    const current = groups.get(day) || { date: day, week: isoWeekKey(date), label: dayLabel(day), Victor: 0, Total: 0, engagement: 0, comments: 0, views: 0, averageEngagement: 0 };
     const creator = shortCreatorName(item.owner_name);
-    if (creator === 'Victor' || creator === 'Fernando') current[creator] += 1;
+    if (creator === 'Victor') current.Victor += 1;
     current.Total += 1;
     current.engagement += number(item.engagement_total);
     current.comments += number(item.comments);
@@ -259,7 +263,7 @@ export function buildDailyCadence(items) {
   for (let cursor = first; cursor <= last; cursor = addUtcDays(cursor, 1)) {
     const day = dateKey(cursor);
     const existing = groups.get(day);
-    filled.push(existing || { date: day, week: isoWeekKey(cursor), label: dayLabel(day), Victor: 0, Fernando: 0, Total: 0, engagement: 0, comments: 0, views: 0, averageEngagement: 0 });
+    filled.push(existing || { date: day, week: isoWeekKey(cursor), label: dayLabel(day), Victor: 0, Total: 0, engagement: 0, comments: 0, views: 0, averageEngagement: 0 });
   }
   return filled;
 }
@@ -304,7 +308,6 @@ export function buildMovingAverageTrend(items, windowSize = 4) {
     return {
       ...week,
       Victor: round(window.reduce((sum, row) => sum + row.Victor, 0) / divisor),
-      Fernando: round(window.reduce((sum, row) => sum + row.Fernando, 0) / divisor),
       Total: round(window.reduce((sum, row) => sum + row.Total, 0) / divisor),
     };
   });

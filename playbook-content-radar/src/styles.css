@@ -1421,10 +1421,6 @@ button:active {
   background: #ffffff;
 }
 
-.voter-pending-box.fernando {
-  border-left: 3px solid var(--linkedin-blue);
-}
-
 .voter-pending-box.victor {
   border-left: 3px solid #003b73;
 }
@@ -1946,7 +1942,6 @@ button:active {
   box-shadow: inset 0 1px 2px rgba(0,0,0,0.01);
 }
 
-
 /* ==================== EXPORT SECTION ==================== */
 .export-panel {
   max-width: 800px;
@@ -2414,14 +2409,6 @@ kbd {
 }
 .voter-pending-box.victor.interactive:hover {
   background: #f0f6fc;
-  border-left-width: 4px;
-}
-
-.voter-pending-box.fernando.interactive {
-  border-left: 3px solid var(--linkedin-blue);
-}
-.voter-pending-box.fernando.interactive:hover {
-  background: var(--linkedin-blue-light);
   border-left-width: 4px;
 }
 
@@ -3077,7 +3064,6 @@ kbd {
 }
 
 .li-pending-voter-card.victor .avatar { background: #003b73; }
-.li-pending-voter-card.fernando .avatar { background: #0a66c2; }
 
 .li-pending-voter-card h4 {
   font-size: 13px;
@@ -3454,12 +3440,6 @@ kbd {
   border-left-color: #10b981;
 }
 
-.calendar-scheduled-card.assignee-fernando {
-  background: #eff6ff;
-  color: #1e40af;
-  border-left-color: #3b82f6;
-}
-
 .calendar-scheduled-card.assignee-felipe {
   background: #faf5ff;
   color: #581c87;
@@ -3588,12 +3568,6 @@ kbd {
   background: #eaf7f0;
   border-color: rgba(16, 185, 129, 0.35);
   color: #065f46;
-}
-
-.calendar-platform-chip.active.owner-fernando {
-  background: #eff6ff;
-  border-color: rgba(59, 130, 246, 0.35);
-  color: #1e40af;
 }
 
 /* Platform tag na lista lateral de publicados */
@@ -3730,7 +3704,6 @@ kbd {
 }
 
 .calendar-sidebar-item .assignee-tag.victor { background: #eaf7f0; color: #065f46; }
-.calendar-sidebar-item .assignee-tag.fernando { background: #eff6ff; color: #1e40af; }
 .calendar-sidebar-item .assignee-tag.felipe { background: #faf5ff; color: #581c87; }
 
 .calendar-sidebar-action-btn {
@@ -3976,7 +3949,6 @@ kbd {
 .pub-meta-pill.date { background: #f1f5f9; color: #475569; }
 .pub-meta-pill.assignee { background: #eff6ff; color: #1e40af; }
 .pub-meta-pill.assignee.victor { background: #eaf7f0; color: #065f46; }
-.pub-meta-pill.assignee.fernando { background: #eff6ff; color: #1e40af; }
 .pub-meta-pill.assignee.felipe { background: #faf5ff; color: #581c87; }
 
 .pub-room-body {
@@ -5509,11 +5481,6 @@ kbd {
 .li-feed-pill-btn.danger:hover {
   background: #fef2f2;
 }
-
-
-
-
-
 
 /* ==================== MOBILE RESPONSIVE OVERHAUL (Felipe/Admin + geral) ==================== */
 

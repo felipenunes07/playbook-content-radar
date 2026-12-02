@@ -40,8 +40,8 @@ describe('paddedDomain', () => {
 });
 
 const growth = [
-  { metric_date: '2026-07-02', 'Victor Baggio': 20846, 'Fernando Tedesco': 16871 },
-  { metric_date: '2026-07-08', 'Victor Baggio': 20965, 'Fernando Tedesco': 16884 },
+  { metric_date: '2026-07-02', 'Victor Baggio': 20846, 'Ana Souza': 16871 },
+  { metric_date: '2026-07-08', 'Victor Baggio': 20965, 'Ana Souza': 16884 },
 ];
 
 describe('AccountGrowthChart', () => {

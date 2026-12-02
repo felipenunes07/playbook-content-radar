@@ -63,7 +63,7 @@ create unique index if not exists ideas_unique_linkedin_url
 -- Para impedir que estranhos leiam/apaguem os dados, o caminho certo é exigir
 -- usuário autenticado. Passos:
 --   1. Supabase -> Authentication -> ative um método (e-mail/senha é suficiente
---      para uso interno) e crie logins para Felipe, Victor e Fernando.
+--      para uso interno) e crie logins para Felipe, Victor e Junior.
 --   2. No app, adicionar a tela de login (supabase.auth.signInWithPassword).
 --      (Posso implementar isso no app se você quiser.)
 --   3. Trocar as políticas da Parte 1 por estas, que liberam só para logados:

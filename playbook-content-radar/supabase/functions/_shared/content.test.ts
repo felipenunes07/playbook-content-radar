@@ -133,14 +133,14 @@ describe('normalizeApifyPost', () => {
       postId: 'urn:li:activity:1234567890123456',
       url: 'https://www.linkedin.com/feed/update/urn:li:activity:1234567890123456/',
       text: 'Comenta "MAPS" que eu mando o material',
-      authorName: 'Fernando Tedesco',
+      authorName: 'Ana Souza',
       postedDate: '2026-06-29T08:30:00Z',
       likeCount: '40',
       commentCount: '12',
       repostCount: '3',
     }, '2026-07-01');
 
-    expect(result.post).toMatchObject({ hook: 'Comenta "MAPS" que eu mando o material', cta_keyword: 'MAPS', author_name: 'Fernando Tedesco' });
+    expect(result.post).toMatchObject({ hook: 'Comenta "MAPS" que eu mando o material', cta_keyword: 'MAPS', author_name: 'Ana Souza' });
     expect(result.metric).toMatchObject({ likes: 40, comments: 12, shares: 3, source: 'apify_daily' });
   });
 
@@ -170,7 +170,7 @@ describe('normalizeApifyPost', () => {
       linkedinUrl: 'https://www.linkedin.com/posts/victorzbaggio_criei-um-mcp-activity-7475174637459472384-Er0l',
       content: 'Criei um MCP que conecta o Claude a TUDO no LinkedIn',
       author: { name: 'Victor Baggio', publicIdentifier: 'victorzbaggio' },
-      repostedBy: { name: 'Fernando Tedesco', publicIdentifier: 'fernando-tedesco' },
+      repostedBy: { name: 'Ana Souza', publicIdentifier: 'ana-souza' },
       repostedAt: { date: '2026-06-23T13:29:06Z' },
       postedAt: { date: '2026-06-23T13:29:06Z' },
       engagement: { likes: 583, comments: 3200, shares: 5 },

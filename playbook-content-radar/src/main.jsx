@@ -12,13 +12,12 @@ import {
 import './styles.css';
 import { createClient } from '@supabase/supabase-js';
 import victorPhoto from './assets/victor.png';
-import fernandoPhoto from './assets/fernando.png';
 import felipePhoto from './assets/felipe.jfif';
 import juniorPhoto from './assets/junior.png';
 import playbookLogo from './assets/playbook-logo.png';
 import { pathToMetricsSection, sectionToMetricsPath } from './contentMetrics/routes.js';
-import { filterContent } from './contentMetrics/analytics.js';
-import { FERNANDO_ATIVO, CURATORS, TEAM_MEMBERS } from './teamConfig.js';
+import { filterContent, contasInativas, semContasInativas } from './contentMetrics/analytics.js';
+import { CURATORS, TEAM_MEMBERS } from './teamConfig.js';
 import { createProductionRoomApi } from './production/productionRoomApi.js';
 
 const SUPABASE_URL = 'https://xcihctupmfawtawbzwvm.supabase.co';
@@ -128,12 +127,11 @@ const TEAM_WORKSPACE_ROOT_ID = 'team-workspace-root';
 
 // Avatares dos curadores agora vêm de arquivos locais (src/assets), e não mais de
 // URLs assinadas do LinkedIn (media.licdn.com), que expiram a cada ~30 dias e
-// passam a retornar 403 — foi isso que fez as fotos do Victor e do Fernando sumirem.
+// passam a retornar 403 — foi isso que fez as fotos dos curadores sumirem.
 // Para trocar a foto de alguém, basta substituir o PNG correspondente em src/assets.
 // Felipe: enquanto não houver src/assets/felipe.png, usamos um avatar estável com a inicial.
 const USER_AVATARS = {
   Victor: victorPhoto,
-  Fernando: fernandoPhoto,
   Felipe: felipePhoto,
   Junior: juniorPhoto
 };
@@ -146,8 +144,7 @@ const USER_AVATARS = {
 //   prospecção, leads, desenvolvimento, produção, calendário), mas fica fora do fluxo
 //   de votação para não alterar o critério de aprovação já em uso.
 //
-// CURATORS e TEAM_MEMBERS agora vêm de ./teamConfig.js, controlados pela flag
-// FERNANDO_ATIVO (perfil do Fernando desativado; troque a flag para restaurar).
+// CURATORS e TEAM_MEMBERS vêm de ./teamConfig.js.
 const isAdmin = (name) => name === 'Felipe';
 const isCurator = (name) => CURATORS.includes(name);
 
@@ -748,24 +745,9 @@ function voteClass(vote) {
 
 function calculateAutoStatus(idea, votes) {
   const victor = votes.find(v => v.ideaId === idea.id && v.voterName === 'Victor')?.vote;
-
-  // Com o Fernando desativado, a aprovação depende apenas do voto do Victor.
-  if (!FERNANDO_ATIVO) {
-    if (!victor) return 'pendente';
-    if (victor === 'like') return 'aprovado';
-    if (victor === 'maybe') return 'avaliar';
-    if (victor === 'dislike') return 'rejeitado';
-    return 'avaliar';
-  }
-
-  // Fluxo original com dois curadores (restaurado ao ligar FERNANDO_ATIVO).
-  const fernando = votes.find(v => v.ideaId === idea.id && v.voterName === 'Fernando')?.vote;
-  if (!victor && !fernando) return 'pendente';
-  if (!victor || !fernando) return 'aguardando outro voto';
-  if (victor === 'like' && fernando === 'like') return 'aprovado';
-  if (victor === 'dislike' && fernando === 'dislike') return 'rejeitado';
-  if (victor === 'like' && fernando === 'dislike') return 'divergente';
-  if (victor === 'dislike' && fernando === 'like') return 'divergente';
+  if (!victor) return 'pendente';
+  if (victor === 'like') return 'aprovado';
+  if (victor === 'dislike') return 'rejeitado';
   return 'avaliar';
 }
 
@@ -839,7 +821,7 @@ function App({ roomApiOverride = null, initialUser = null }) {
   React.useEffect(() => {
     const handlePopState = () => {
       if (window.location.pathname.startsWith('/content-dashboard')) {
-        // Métricas agora é acessível também para curadores (Victor/Fernando);
+        // Métricas agora é acessível também para curadores;
         // só assumimos "Felipe" quando ainda não há perfil selecionado.
         setUser(current => current || 'Felipe');
         setMetricsSection(pathToMetricsSection(window.location.pathname));
@@ -1113,7 +1095,6 @@ function App({ roomApiOverride = null, initialUser = null }) {
   const enrichedIdeas = useMemo(() => {
     return state.ideas.map(idea => {
       const victorVote = state.votes.find(v => v.ideaId === idea.id && v.voterName === 'Victor')?.vote;
-      const fernandoVote = state.votes.find(v => v.ideaId === idea.id && v.voterName === 'Fernando')?.vote;
       const score = getScore(idea, state.votes);
       const autoStatus = calculateAutoStatus(idea, state.votes);
       const computedStatus = idea.manualStatus || autoStatus;
@@ -1122,7 +1103,6 @@ function App({ roomApiOverride = null, initialUser = null }) {
       return {
         ...idea,
         victorVote,
-        fernandoVote,
         score,
         autoStatus,
         computedStatus,
@@ -1929,29 +1909,6 @@ function IdentityScreen({ selectUser, ideas, votes }) {
             )}
           </button>
 
-          {/* Perfil do Fernando desativado (ver ./teamConfig.js). Restaura ao ligar FERNANDO_ATIVO. */}
-          {FERNANDO_ATIVO && (
-            <button onClick={() => selectUser('Fernando')}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <img
-                  className="avatar-initial"
-                  src={USER_AVATARS.Fernando}
-                  alt="Fernando"
-                  style={{ width: '28px', height: '28px', borderRadius: '50%', objectFit: 'cover' }}
-                  onError={(e) => {
-                    e.target.onerror = null;
-                    e.target.src = `https://ui-avatars.com/api/?name=Fernando&background=b26200&color=fff&bold=true`;
-                  }}
-                />
-                Fernando
-              </span>
-              {pendingFor('Fernando') > 0 ? (
-                <span className="pending-pill">{pendingFor('Fernando')} pendentes</span>
-              ) : (
-                <span style={{ color: 'var(--vote-green)', fontSize: '12px', fontWeight: 600 }}>Tudo limpo</span>
-              )}
-            </button>
-          )}
 
           <button onClick={() => selectUser('Junior')}>
             <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -2663,8 +2620,7 @@ function DashboardView({ ideas, votes, updateState, addToast, onScheduleIdea, on
 
     // Pending items count across both curators
     const pendingVictorCount = ideas.filter(i => i.computedStatus !== 'arquivada' && i.computedStatus !== 'publicada' && !votes.some(v => v.ideaId === i.id && v.voterName === 'Victor')).length;
-    const pendingFernandoCount = ideas.filter(i => i.computedStatus !== 'arquivada' && i.computedStatus !== 'publicada' && !votes.some(v => v.ideaId === i.id && v.voterName === 'Fernando')).length;
-    const totalPendencias = pendingVictorCount + pendingFernandoCount;
+    const totalPendencias = pendingVictorCount;
 
     return {
       total,
@@ -2677,8 +2633,7 @@ function DashboardView({ ideas, votes, updateState, addToast, onScheduleIdea, on
       aprovacaoRate,
       decisaoRate,
       totalPendencias,
-      pendingVictorCount,
-      pendingFernandoCount
+      pendingVictorCount
     };
   }, [ideas, votes]);
 
@@ -2687,7 +2642,6 @@ function DashboardView({ ideas, votes, updateState, addToast, onScheduleIdea, on
   const evaluatingIdeas = useMemo(() => ideas.filter(i => i.computedStatus === 'avaliar' || i.computedStatus === 'aguardando outro voto' || i.computedStatus === 'pendente'), [ideas]);
 
   const pendingVictor = stats.pendingVictorCount;
-  const pendingFernando = stats.pendingFernandoCount;
 
   // Visual breakdown metrics
   const categoryRanking = useMemo(() => {
@@ -2924,15 +2878,15 @@ function DashboardView({ ideas, votes, updateState, addToast, onScheduleIdea, on
               {/* Section: Aprovadas por Ambos */}
               <div style={{ marginBottom: '24px' }}>
                 <div className="li-analytics-header" style={{ marginBottom: '12px' }}>
-                  <h3 style={{ fontSize: '15px', fontWeight: 600, color: 'rgba(0,0,0,0.9)' }}>Aprovadas por Ambos</h3>
+                  <h3 style={{ fontSize: '15px', fontWeight: 600, color: 'rgba(0,0,0,0.9)' }}>Aprovadas</h3>
                   <span className="badge-pill success">Prontas para Sheets / Agendamento</span>
                 </div>
                 {approvedBoth.length === 0 ? (
                   <FeedEmptyState
                     icon={CheckCircle2}
                     tone="success"
-                    title={FERNANDO_ATIVO ? 'Nenhuma pauta aprovada pelos dois ainda' : 'Nenhuma pauta aprovada ainda'}
-                    hint={FERNANDO_ATIVO ? 'Quando Victor e Fernando aprovarem a mesma referência, ela aparece aqui pronta para agendar.' : 'Quando o Victor aprovar uma referência, ela aparece aqui pronta para agendar.'}
+                    title="Nenhuma pauta aprovada ainda"
+                    hint="Quando o Victor aprovar uma referência, ela aparece aqui pronta para agendar."
                     actionLabel="Ver acervo"
                     onAction={() => onNavigateToIdeas && onNavigateToIdeas('todos')}
                   />
@@ -3027,7 +2981,6 @@ function DashboardView({ ideas, votes, updateState, addToast, onScheduleIdea, on
                   <div className="li-feed-list">
                     {divergentIdeas.map(item => {
                       const victorVote = votes.find(v => v.ideaId === item.id && v.voterName === 'Victor');
-                      const fernandoVote = votes.find(v => v.ideaId === item.id && v.voterName === 'Fernando');
 
                       return (
                         <div key={item.id} className="li-feed-post-card" style={{ border: '1px solid #fca5a5' }}>
@@ -3094,24 +3047,6 @@ function DashboardView({ ideas, votes, updateState, addToast, onScheduleIdea, on
                               </div>
                             </div>
 
-                            {/* Bolha de comentário do Fernando desativada (ver ./teamConfig.js). */}
-                            {FERNANDO_ATIVO && (
-                              <div className="li-feed-comment-item">
-                                <img
-                                  src={USER_AVATARS.Fernando}
-                                  alt="Fernando"
-                                  className="li-feed-comment-avatar"
-                                  onError={(e) => { e.target.src = "https://ui-avatars.com/api/?name=Fernando&background=b26200&color=fff"; }}
-                                />
-                                <div className="li-feed-comment-bubble">
-                                  <div className="li-feed-comment-user-name">Fernando <span style={{ color: 'rgba(0,0,0,0.6)', fontWeight: 'normal' }}>• Curador Editorial</span></div>
-                                  <div className="li-feed-comment-text">"{fernandoVote?.comment || 'Sem observações adicionais.'}"</div>
-                                  <div className={`li-feed-comment-voter-badge ${fernandoVote?.vote === 'like' ? 'liked' : 'disliked'}`}>
-                                    {fernandoVote?.vote === 'like' ? '👍 Gostou da ideia' : '👎 Rejeitou a ideia'}
-                                  </div>
-                                </div>
-                              </div>
-                            )}
                           </div>
 
                           {/* Executive Conciliation Actions */}
@@ -3162,7 +3097,6 @@ function DashboardView({ ideas, votes, updateState, addToast, onScheduleIdea, on
                   <div className="li-feed-list">
                     {evaluatingIdeas.map(item => {
                       const victorVote = votes.find(v => v.ideaId === item.id && v.voterName === 'Victor');
-                      const fernandoVote = votes.find(v => v.ideaId === item.id && v.voterName === 'Fernando');
 
                       return (
                         <div key={item.id} className="li-feed-post-card">
@@ -3233,28 +3167,6 @@ function DashboardView({ ideas, votes, updateState, addToast, onScheduleIdea, on
                               </div>
                             </div>
 
-                            {/* Comentário de status do Fernando desativado (ver ./teamConfig.js). */}
-                            {FERNANDO_ATIVO && (
-                              <div className="li-feed-comment-item">
-                                <img
-                                  src={USER_AVATARS.Fernando}
-                                  alt="Fernando"
-                                  className="li-feed-comment-avatar"
-                                  onError={(e) => { e.target.src = "https://ui-avatars.com/api/?name=Fernando&background=b26200&color=fff"; }}
-                                />
-                                <div className="li-feed-comment-bubble">
-                                  <div className="li-feed-comment-user-name">Fernando <span style={{ color: 'rgba(0,0,0,0.6)', fontWeight: 'normal' }}>• Curador Editorial</span></div>
-                                  <div className="li-feed-comment-text">
-                                    {fernandoVote ? `"${fernandoVote.comment || 'Votou sem comentários.'}"` : '⏳ Aguardando envio de voto...'}
-                                  </div>
-                                  {fernandoVote && (
-                                    <div className={`li-feed-comment-voter-badge ${fernandoVote.vote === 'like' ? 'liked' : fernandoVote.vote === 'maybe' ? 'maybe' : 'disliked'}`}>
-                                      {fernandoVote.vote === 'like' ? '👍 Gostou' : fernandoVote.vote === 'maybe' ? '💡 Talvez' : '👎 Rejeitou'}
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            )}
                           </div>
 
                           {/* Direct Admin Decisions actions bar */}
@@ -3469,33 +3381,6 @@ function DashboardView({ ideas, votes, updateState, addToast, onScheduleIdea, on
                 </strong>
               </button>
 
-              {/* Card de pendências do Fernando desativado (ver ./teamConfig.js). */}
-              {FERNANDO_ATIVO && (
-                <button
-                  type="button"
-                  className="li-pending-voter-card fernando"
-                  onClick={() => onNavigateToIdeas && onNavigateToIdeas('fernando_pending')}
-                  style={{ borderRadius: '8px', borderLeft: '3px solid #b26200' }}
-                >
-                  <div className="voter-info">
-                    <div className="avatar" style={{ padding: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <img
-                        src={USER_AVATARS.Fernando}
-                        alt="Fernando"
-                        style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }}
-                        onError={(e) => { e.target.src = `https://ui-avatars.com/api/?name=Fernando&background=b26200&color=fff&bold=true`; }}
-                      />
-                    </div>
-                    <div>
-                      <h4 style={{ fontWeight: 600 }}>Fernando</h4>
-                      <p style={{ fontSize: '10.5px' }}>Curador Editorial</p>
-                    </div>
-                  </div>
-                  <strong className="badge" style={{ background: pendingFernando > 0 ? '#ef4444' : '#e6f4ea', color: pendingFernando > 0 ? '#ffffff' : '#137333' }}>
-                    {pendingFernando}
-                  </strong>
-                </button>
-              )}
             </div>
           </div>
         </aside>
@@ -3893,7 +3778,7 @@ function NewIdeaView({ updateState, setView, addToast, existingIdeas = [], initi
             ✅ Pauta salva e já na fila de votação!
           </strong>
           <p style={{ fontSize: '13px', color: '#334155', margin: '0 0 14px', lineHeight: 1.5 }}>
-            “{justSaved}” já está esperando o voto do {FERNANDO_ATIVO ? 'Victor e do Fernando. Avise eles' : 'Victor. Avise ele'} pra não deixar a pauta parada:
+            “{justSaved}” já está esperando o voto do Victor. Avise ele pra não deixar a pauta parada:
           </p>
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <button
@@ -4070,7 +3955,7 @@ function NewIdeaView({ updateState, setView, addToast, existingIdeas = [], initi
           <textarea
             value={form.summary}
             onChange={e => update('summary', e.target.value)}
-            placeholder={FERNANDO_ATIVO ? 'Cole aqui o texto completo do post do LinkedIn preservando emojis, quebras de linha e caracteres especiais para que Victor e Fernando leiam o post inteiro de forma idêntica...' : 'Cole aqui o texto completo do post do LinkedIn preservando emojis, quebras de linha e caracteres especiais para que o Victor leia o post inteiro de forma idêntica...'}
+            placeholder="Cole aqui o texto completo do post do LinkedIn preservando emojis, quebras de linha e caracteres especiais para que o Victor leia o post inteiro de forma idêntica..."
             style={{ minHeight: '160px', borderColor: form.summary ? '#10b981' : undefined }}
           />
           {!form.summary && (
@@ -4276,16 +4161,6 @@ function IdeasListView({
           if (idea.victorVote !== 'dislike') return false;
         } else if (curatorFilter === 'victor_pending') {
           if (idea.victorVote) return false;
-        } else if (curatorFilter === 'fernando_voted') {
-          if (!idea.fernandoVote) return false;
-        } else if (curatorFilter === 'fernando_like') {
-          if (idea.fernandoVote !== 'like') return false;
-        } else if (curatorFilter === 'fernando_maybe') {
-          if (idea.fernandoVote !== 'maybe') return false;
-        } else if (curatorFilter === 'fernando_dislike') {
-          if (idea.fernandoVote !== 'dislike') return false;
-        } else if (curatorFilter === 'fernando_pending') {
-          if (idea.fernandoVote) return false;
         }
       }
 
@@ -4319,11 +4194,7 @@ function IdeasListView({
     return ideas.filter(i => i.computedStatus === status).length;
   };
 
-  const curatorType = curatorFilter.startsWith('victor_')
-    ? 'victor'
-    : curatorFilter.startsWith('fernando_')
-      ? 'fernando'
-      : 'todos';
+  const curatorType = curatorFilter.startsWith('victor_') ? 'victor' : 'todos';
 
   const handleCuratorTypeChange = (type) => {
     if (type === 'todos') {
@@ -4409,16 +4280,6 @@ function IdeasListView({
               >
                 Victor
               </button>
-              {/* Aba de filtro do Fernando desativada (ver ./teamConfig.js). */}
-              {FERNANDO_ATIVO && (
-                <button
-                  type="button"
-                  className={curatorType === 'fernando' ? 'li-tab active' : 'li-tab'}
-                  onClick={() => handleCuratorTypeChange('fernando')}
-                >
-                  Fernando
-                </button>
-              )}
             </div>
           </div>
         </div>
@@ -4562,13 +4423,6 @@ function IdeasListView({
                       <img src={USER_AVATARS.Victor} alt="Victor" style={{ width: '18px', height: '18px', borderRadius: '50%', objectFit: 'cover' }} />
                       Victor: <strong style={{ color: idea.victorVote === 'like' ? 'var(--vote-green)' : idea.victorVote === 'maybe' ? 'var(--vote-amber)' : idea.victorVote === 'dislike' ? 'var(--vote-red)' : 'var(--linkedin-mid-gray)' }}>{voteLabel(idea.victorVote)}</strong>
                     </span>
-                    {/* Voto do Fernando desativado (ver ./teamConfig.js). */}
-                    {FERNANDO_ATIVO && (
-                      <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <img src={USER_AVATARS.Fernando} alt="Fernando" style={{ width: '18px', height: '18px', borderRadius: '50%', objectFit: 'cover' }} />
-                        Fernando: <strong style={{ color: idea.fernandoVote === 'like' ? 'var(--vote-green)' : idea.fernandoVote === 'maybe' ? 'var(--vote-amber)' : idea.fernandoVote === 'dislike' ? 'var(--vote-red)' : 'var(--linkedin-mid-gray)' }}>{voteLabel(idea.fernandoVote)}</strong>
-                      </span>
-                    )}
                   </div>
 
                 </div>
@@ -4584,8 +4438,6 @@ function IdeasListView({
                 <th style={{ textAlign: 'center', width: '90px' }}>Imagem</th>
                 <th>Tema / Título</th>
                 <th>Victor</th>
-                {/* Coluna do Fernando desativada (ver ./teamConfig.js). */}
-                {FERNANDO_ATIVO && <th>Fernando</th>}
                 <th>Score</th>
                 <th>Status do Radar</th>
                 <th>Ações</th>
@@ -4674,12 +4526,6 @@ function IdeasListView({
                       <td>
                         {renderVoteBadge(idea.victorVote)}
                       </td>
-                      {/* Célula de voto do Fernando desativada (ver ./teamConfig.js). */}
-                      {FERNANDO_ATIVO && (
-                        <td>
-                          {renderVoteBadge(idea.fernandoVote)}
-                        </td>
-                      )}
                       <td>
                         {renderScoreColumn(idea.score, idea.suggestedDecision)}
                       </td>
@@ -4826,15 +4672,13 @@ function DataExportView({ state, ideas, addToast }) {
   }
 
   function exportResumoCsv() {
-    // Coluna voto_fernando incluída apenas quando o perfil está ativo (ver ./teamConfig.js).
-    const header = ['id_ideia', 'titulo', 'categoria', 'tipo_conteudo', 'voto_victor', ...(FERNANDO_ATIVO ? ['voto_fernando'] : []), 'score', 'status', 'decisao_sugerida'];
+    const header = ['id_ideia', 'titulo', 'categoria', 'tipo_conteudo', 'voto_victor', 'score', 'status', 'decisao_sugerida'];
     const rows = ideas.map(i => [
       i.id,
       i.title,
       i.category,
       i.contentType,
       voteLabel(i.victorVote),
-      ...(FERNANDO_ATIVO ? [voteLabel(i.fernandoVote)] : []),
       i.score,
       i.computedStatus,
       i.suggestedDecision
@@ -5024,8 +4868,6 @@ function SchedulerModal({ idea: initialIdea, preselectedDate, unscheduledIdeas =
               onChange={e => setAssignee(e.target.value)}
             >
               <option value="Victor">Victor</option>
-              {/* Fernando removido como responsável (ver ./teamConfig.js). */}
-              {FERNANDO_ATIVO && <option value="Fernando">Fernando</option>}
               <option value="Felipe">Felipe</option>
             </select>
           </label>
@@ -5491,8 +5333,7 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
   const [publishedPosts, setPublishedPosts] = useState([]);
   const [platformFilters, setPlatformFilters] = useState({ linkedin: true, youtube: true, instagram: true });
   // Autores sem chave no mapa permanecem sempre visíveis (ver visiblePublished).
-  // Com o Fernando desativado, o chip dele some, mas as publicações históricas continuam visíveis.
-  const [ownerFilters, setOwnerFilters] = useState(FERNANDO_ATIVO ? { victor: true, fernando: true } : { victor: true });
+  const [ownerFilters, setOwnerFilters] = useState({ victor: true });
 
   useEffect(() => {
     let active = true;
@@ -5500,9 +5341,11 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
       supabase.from('v_latest_linkedin_post_metrics').select('external_post_id, owner_name, author_name, published_at, hook, post_url, format, likes, comments, shares, engagement_total, is_repost, repost_id'),
       supabase.from('v_latest_youtube_video_metrics').select('video_id, owner_name, title, video_url, published_at, views, likes, comments, engagement_total'),
       supabase.from('v_latest_instagram_post_metrics').select('external_post_id, owner_name, published_at, hook, caption, post_url, format, likes, comments, engagement_total, is_repost'),
-    ]).then(([li, yt, ig]) => {
+      supabase.from('content_accounts').select('platform, owner_name, status'),
+    ]).then(([li, yt, ig, contas]) => {
       if (!active) return;
-      const linkedin = filterContent(Array.isArray(li.data) ? li.data : []).map(p => ({
+      const inativas = contasInativas(contas.data);
+      const linkedin = filterContent(semContasInativas(li.data, 'linkedin', inativas)).map(p => ({
         key: `li-${p.external_post_id || p.post_url}`,
         platform: 'linkedin',
         owner_name: p.owner_name,
@@ -5513,7 +5356,7 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
         comments: p.comments,
         engagement_total: p.engagement_total,
       }));
-      const youtube = (Array.isArray(yt.data) ? yt.data : []).map(v => ({
+      const youtube = semContasInativas(yt.data, 'youtube', inativas).map(v => ({
         key: `yt-${v.video_id}`,
         platform: 'youtube',
         owner_name: v.owner_name,
@@ -5526,7 +5369,7 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
         engagement_total: v.engagement_total,
       }));
       // Stories são efêmeros e não pertencem ao calendário editorial — só posts e reels
-      const instagram = (Array.isArray(ig.data) ? ig.data : []).filter(p => p.is_repost !== true && p.format !== 'story').map(p => ({
+      const instagram = semContasInativas(ig.data, 'instagram', inativas).filter(p => p.is_repost !== true && p.format !== 'story').map(p => ({
         key: `ig-${p.external_post_id || p.post_url}`,
         platform: 'instagram',
         owner_name: p.owner_name,
@@ -5703,8 +5546,6 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
               <span className="calendar-filter-divider" />
               {[
                 { id: 'victor', label: 'Victor', avatarKey: 'Victor' },
-                // Chip do Fernando removido (ver ./teamConfig.js); publicações antigas seguem visíveis.
-                ...(FERNANDO_ATIVO ? [{ id: 'fernando', label: 'Fernando', avatarKey: 'Fernando' }] : []),
               ].map(person => (
                 <button
                   key={person.id}

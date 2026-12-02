@@ -41,7 +41,6 @@ const YouTubeIcon = ({ size = 20, ...props }) => (
 import {
   aggregateContentMetrics,
   aggregateYoutubeMetrics,
-  buildCreatorComparison,
   buildExecutiveSummary,
   buildMonthlyComparison,
   buildMonthlyTrend,
@@ -68,7 +67,6 @@ import { ContentFilters, MetricStrip, OperationalPostsTable, StatusPill, TopCont
 import {
   AccountGrowthChart,
   ContentTrendChart,
-  CreatorComparisonChart,
   FrequencyResultScatter,
   CalendarHeatmapChart,
   NetworkFollowersChart,
@@ -78,7 +76,6 @@ import {
   WeeklyEngagementChart,
 } from './charts.jsx';
 import victorPhoto from '../assets/victor.png';
-import fernandoPhoto from '../assets/fernando.png';
 import './contentMetrics.css';
 
 const integer = new Intl.NumberFormat('pt-BR');
@@ -131,17 +128,9 @@ export function computeRateLimitBackoff(streak, baseSeconds = 75, capSeconds = 6
   return Math.min(grown, Math.max(safeBase, Math.trunc(Number(capSeconds) || 600)));
 }
 
-const creators = [
-  { id: '', label: 'Ambos', owner: '', photo: null, color: '#111827' },
-  { id: 'victor', label: 'Victor', owner: 'Victor Baggio', photo: victorPhoto, color: '#0a66c2' },
-  { id: 'fernando', label: 'Fernando', owner: 'Fernando Tedesco', photo: fernandoPhoto, color: '#f59e0b' },
-];
-
 const fallbackAccounts = [
   { id: 'linkedin-victor', platform: 'linkedin', owner_name: 'Victor Baggio', account_name: 'Victor Baggio LinkedIn', account_url: 'https://www.linkedin.com/in/victorzbaggio/', handle: 'victorzbaggio', status: 'active' },
-  { id: 'linkedin-fernando', platform: 'linkedin', owner_name: 'Fernando Tedesco', account_name: 'Fernando Tedesco LinkedIn', account_url: 'https://www.linkedin.com/in/fernando-tedesco/', handle: 'fernando-tedesco', status: 'active' },
   { id: 'youtube-victor', platform: 'youtube', owner_name: 'Victor Baggio', account_name: 'Victor Baggio AI', account_url: 'https://www.youtube.com/@VictorBaggio-AI', handle: '@VictorBaggio-AI', status: 'active' },
-  { id: 'youtube-fernando', platform: 'youtube', owner_name: 'Fernando Tedesco', account_name: 'Fernando Tedesco', account_url: 'https://www.youtube.com/@fernando_tedesco', handle: '@fernando_tedesco', status: 'active' },
   { id: 'instagram-victor', platform: 'instagram', owner_name: 'Victor Baggio', account_name: 'Victor Baggio Instagram', account_url: 'https://www.instagram.com/victor.baggio.ai/', handle: 'victor.baggio.ai', status: 'active' },
 ];
 
@@ -233,18 +222,6 @@ function SourceNotice({ data }) {
       </span>
     </div>
   );
-}
-
-function CreatorToggle({ selectedOwner, onChange }) {
-  return <div className="cm-creator-toggle" aria-label="Filtro de criador">
-    {creators.map((creator) => {
-      const active = (selectedOwner || '') === creator.owner;
-      return <button key={creator.id || 'all'} type="button" className={active ? 'active' : ''} onClick={() => onChange(creator.owner)} aria-pressed={active} aria-label={`Ver ${creator.label}`}>
-        {creator.photo ? <img src={creator.photo} alt={creator.owner} /> : <span className="cm-avatar-stack"><img src={victorPhoto} alt="" /><img src={fernandoPhoto} alt="" /></span>}
-        <span>{creator.label}</span>
-      </button>;
-    })}
-  </div>;
 }
 
 // Números atuais de seguidores/inscritos por pessoa. A coleta diária de perfil
@@ -610,7 +587,6 @@ function Overview({ filtered, allPosts, data, filters, setFilters }) {
     return isDaily ? filled.slice(-30) : filled;
   }, [platformFiltered, cadenceGroup, followersPeriod, daily, weekly]);
   const heatmap = buildCalendarHeatmap(platformFiltered);
-  const comparison = buildCreatorComparison(interactiveFiltered);
   const followersWindows = FOLLOWERS_WINDOWS[followersPeriod] || FOLLOWERS_WINDOWS.daily;
   const networkGrowth = useMemo(() => {
     const serie = buildNetworkGrowthSeries(data.growth, followersPeriod, filters, selectedPlatform);
@@ -628,9 +604,8 @@ function Overview({ filtered, allPosts, data, filters, setFilters }) {
 
   return <>
     <div className="cm-executive-toolbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
-      <div><span className="cm-eyebrow">Filtro principal</span><h2>Victor, Fernando ou Playbook total</h2></div>
+      <div><span className="cm-eyebrow">Filtro principal</span><h2>Plataforma</h2></div>
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-        <CreatorToggle selectedOwner={filters.owner || ''} onChange={(owner) => setFilters({ ...filters, owner })} />
         <div className="cm-creator-toggle cm-platform-toggle" style={{ margin: 0 }} aria-label="Filtro de plataforma">
           <button type="button" className={`platform-all ${selectedPlatform === 'all' ? 'active' : ''}`} onClick={(e) => handlePlatformClick('all', e)} aria-label="Todas">
             <AllIcon size={15} />
@@ -694,7 +669,7 @@ function Overview({ filtered, allPosts, data, filters, setFilters }) {
         <div>
           <span className="cm-eyebrow">Cadência</span>
           <h2>{followersPeriod === 'daily' ? 'Conteúdos por dia' : 'Conteúdos por semana'}</h2>
-          <p>Victor vs Fernando vs Total Playbook. Este é o gráfico central para saber se a frequência aumentou ou caiu.</p>
+          <p>Este é o gráfico central para saber se a frequência aumentou ou caiu.</p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <button 
@@ -729,10 +704,10 @@ function Overview({ filtered, allPosts, data, filters, setFilters }) {
         onWeekClick={followersPeriod === 'daily' ? handleDateClick : handleWeekClick}
         selectedWeek={followersPeriod === 'daily' ? selectedDate?.date : selectedWeek?.week}
         periodLabel={followersPeriod === 'daily' ? 'dias' : 'semanas'}
-        keys={cadenceGroup === 'creator' ? ['Victor', 'Fernando'] : ['LinkedIn', 'YouTube', 'Instagram']}
+        keys={cadenceGroup === 'creator' ? ['Victor'] : ['LinkedIn', 'YouTube', 'Instagram']}
         colors={
           cadenceGroup === 'creator'
-            ? { Victor: '#0a66c2', Fernando: '#93c5fd' }
+            ? { Victor: '#0a66c2' }
             : { LinkedIn: '#0a66c2', YouTube: '#e52d27', Instagram: '#c13584' }
         }
       />
@@ -800,7 +775,6 @@ function Overview({ filtered, allPosts, data, filters, setFilters }) {
 
     <div className="cm-analysis-grid">
       <section className="cm-panel"><div className="cm-section-heading"><div><span className="cm-eyebrow">Formato</span><h2>Formato por média de score</h2></div></div><PerformanceBars rows={groupPerformance(interactiveFiltered, 'format')} valueKey="averageScore" label="Score médio/post" /></section>
-      <section className="cm-panel"><div className="cm-section-heading"><div><span className="cm-eyebrow">Criadores</span><h2>Victor vs Fernando</h2></div></div><CreatorComparisonChart data={comparison} /></section>
     </div>
     {youtubeViews > 0 && <div className="cm-table-note">YouTube já coletado: {integer.format(youtubeViews)} views acumuladas nos vídeos monitorados.</div>}
   </>;
@@ -868,7 +842,6 @@ function LinkedinAnalysis({ filtered, allPosts, data, filters, setFilters }) {
   const activeFilterLabel = selectedWeek ? `Semana: ${selectedWeek.label}` : null;
 
   return <>
-    <div className="cm-executive-toolbar compact"><CreatorToggle selectedOwner={filters.owner || ''} onChange={(owner) => setFilters({ ...filters, owner })} /></div>
     <ContentFilters filters={filters} onChange={setFilters} posts={allPosts} advanced hideOwner />
     
     {activeFilterLabel && (
@@ -2176,7 +2149,7 @@ function TallySyncControls({ syncing, result, stats, onSync, onDismiss, onOpenMa
 function LeadsSection({ data, client, currentUser = '', onNotice, onReload }) {
   // Perfil selecionado no Hub. Nao e identidade autenticada — o app nao tem login —
   // mas e o que da para registrar em reviewed_by, e o proxy valida contra a lista.
-  const currentProfile = ['Felipe', 'Victor', 'Fernando', 'Junior'].includes(currentUser) ? currentUser : 'Felipe';
+  const currentProfile = ['Felipe', 'Victor', 'Junior'].includes(currentUser) ? currentUser : 'Felipe';
   const [filter, setFilter] = useState('qualified');
   const [postFilter, setPostFilter] = useState('');
   // '' = todos os ICPs (mostra o veredito espelhado, o mais recente de cada lead).
@@ -2715,9 +2688,9 @@ function LeadsSection({ data, client, currentUser = '', onNotice, onReload }) {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <div className="cm-creator-toggle compact" aria-label="Filtrar por criador" style={{ margin: 0 }}>
-            {[{ owner: '', label: 'Ambos', photo: null }, { owner: 'Victor Baggio', label: 'Victor', photo: victorPhoto }, { owner: 'Fernando Tedesco', label: 'Fernando', photo: fernandoPhoto }].map((c) => (
+            {[{ owner: '', label: 'Todos', photo: null }, { owner: 'Victor Baggio', label: 'Victor', photo: victorPhoto }].map((c) => (
               <button key={c.label} type="button" className={creatorFilter === c.owner ? 'active' : ''} onClick={() => { setCreatorFilter(c.owner); setPostFilter(''); }} aria-pressed={creatorFilter === c.owner}>
-                {c.photo ? <img src={c.photo} alt={c.label} /> : <span className="cm-avatar-stack"><img src={victorPhoto} alt="" /><img src={fernandoPhoto} alt="" /></span>}
+                {c.photo ? <img src={c.photo} alt={c.label} /> : <Users size={14} />}
                 <span>{c.label}</span>
               </button>
             ))}
@@ -3072,7 +3045,7 @@ function LeadsSection({ data, client, currentUser = '', onNotice, onReload }) {
 }
 
 function PostsSection({ filtered, allPosts, filters, setFilters, onAction, prospecting, runningIds, onProspect, showProspecting = false }) {
-  return <><div className="cm-executive-toolbar compact"><CreatorToggle selectedOwner={filters.owner || ''} onChange={(owner) => setFilters({ ...filters, owner })} /></div><ContentFilters filters={filters} onChange={setFilters} posts={allPosts} compact advanced hideOwner /><OperationalPostsTable rows={rankContent(filtered, 'engagement_score', 250)} onAction={onAction} prospecting={prospecting} runningIds={runningIds} onProspect={onProspect} showProspecting={showProspecting} /></>;
+  return <><ContentFilters filters={filters} onChange={setFilters} posts={allPosts} compact advanced hideOwner /><OperationalPostsTable rows={rankContent(filtered, 'engagement_score', 250)} onAction={onAction} prospecting={prospecting} runningIds={runningIds} onProspect={onProspect} showProspecting={showProspecting} /></>;
 }
 
 function VideosSection({ data, onSettings }) {
@@ -3111,7 +3084,7 @@ const GOAL_PLATFORMS = [
 // Soma seguidores/inscritos de todas as pessoas por rede e por dia (total da
 // marca, não de uma pessoa só), depois converte pra QUANTO CRESCEU de um ponto
 // pro outro — não o total acumulado, que ia parecer um número absurdo (a soma
-// de Victor + Fernando) e crescente sem parar. 'weekly' primeiro reduz a 1
+// de todas as contas) e crescente sem parar. 'weekly' primeiro reduz a 1
 // ponto por semana ISO (última coleta da semana) e só depois calcula a
 // variação semana a semana.
 // Calcula a segunda-feira correspondente à semana ISO ('2026-W28' -> '2026-07-06')
@@ -3172,7 +3145,7 @@ export function buildNetworkGrowthSeries(growth, period = 'daily', filters = {},
   // A variação é calculada POR CONTA e só então somada por rede. Somar primeiro e
   // derivar depois fazia QUALQUER falha de coleta virar queda de seguidores: em
   // 26/08/2026 o canal do Victor não foi coletado, a soma do YouTube naquele dia caiu
-  // para os 2 inscritos do Fernando, e o gráfico desenhou −9.400 seguido de +9.470 no
+  // para os inscritos da outra conta, e o gráfico desenhou −9.400 seguido de +9.470 no
   // dia seguinte — como se o canal tivesse perdido e recuperado 9 mil inscritos em
   // 24 h. Por conta, um ponto sem coleta apenas não gera variação, e a próxima coleta
   // mede o crescimento desde a última medição de verdade. Isso também protege a
@@ -3335,7 +3308,7 @@ export function progressBar(pct, size = 10) {
 }
 
 // Monta a mensagem pronta pro grupo do WhatsApp: crescimento por rede, com o
-// número de cada pessoa (Victor e Fernando), a variação do período escolhido
+// número de cada pessoa, a variação do período escolhido
 // (diária ou semanal) e o progresso rumo à meta do mês. É só copiar e colar.
 export function buildGoalsWhatsappMessage(platformSummaries, goals, period = 'daily', mKey = monthKey(), mLabel = monthLabel()) {
   const today = new Date().toLocaleDateString('pt-BR');
@@ -3493,7 +3466,7 @@ function MetasSection({ data, client }) {
       <div className="cm-metas-toolbar">
         <div>
           <span className="cm-eyebrow">Metas do mês · {mLabel}</span>
-          <p>Meta de cada pessoa por rede (chegar ao número até o fim do mês). O progresso mede <strong>o que cresceu no mês</strong> sobre o que falta crescer, partindo do número que a pessoa tinha no início de {mLabel} — não o total absoluto. A variação exibida é {period === 'weekly' ? 'dos últimos 7 dias' : 'desde a coleta anterior'}. Depois de alterar, clique em <strong>Salvar metas</strong> — fica no banco, então Felipe, Victor e Fernando veem a mesma meta.</p>
+          <p>Meta de cada pessoa por rede (chegar ao número até o fim do mês). O progresso mede <strong>o que cresceu no mês</strong> sobre o que falta crescer, partindo do número que a pessoa tinha no início de {mLabel} — não o total absoluto. A variação exibida é {period === 'weekly' ? 'dos últimos 7 dias' : 'desde a coleta anterior'}. Depois de alterar, clique em <strong>Salvar metas</strong> — fica no banco, então Felipe e Victor veem a mesma meta.</p>
           {saveError && <p className="cm-goal-error">{saveError}</p>}
         </div>
         {periodToggle}
@@ -3665,7 +3638,7 @@ function MetasSection({ data, client }) {
           spellCheck={false}
         />
         <p className="cm-table-note">
-          A mensagem segue o período selecionado ({period === 'weekly' ? 'semanal' : 'diário'}) e traz o número de cada pessoa (Victor e Fernando) com o progresso da meta do mês. Edite se quiser, copie e cole no grupo do WhatsApp. Quando você me mandar o grupo, dá pra automatizar o envio.
+          A mensagem segue o período selecionado ({period === 'weekly' ? 'semanal' : 'diário'}) e traz o número de cada pessoa com o progresso da meta do mês. Edite se quiser, copie e cole no grupo do WhatsApp. Quando você me mandar o grupo, dá pra automatizar o envio.
         </p>
       </section>
     </div>
@@ -3698,7 +3671,6 @@ function AccountsSection({ data }) {
 
 function ImportsSection({ data }) {
   const rows = data.imports.length ? data.imports : [
-    { id: 'fernando-local', file_name: 'fernando-posts.json', owner_name: 'Fernando Tedesco', total_items: 105, imported_items: 105, skipped_items: 0, collected_at: '2026-05-12', status: 'success' },
     { id: 'victor-local', file_name: 'victor-posts.json', owner_name: 'Victor Baggio', total_items: 117, imported_items: 117, skipped_items: 0, collected_at: '2026-05-12', status: 'success' },
   ];
   return <><section className="cm-table-section"><div className="cm-section-heading"><div><span className="cm-eyebrow">Auditoria</span><h2>Importações</h2></div><small>{rows.length} lotes</small></div><div className="cm-table-wrap"><table className="cm-table"><thead><tr><th>Arquivo</th><th>Pessoa</th><th>Total</th><th>Importados</th><th>Ignorados</th><th>Data-base</th><th>Importado em</th><th>Status</th><th>Erro</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.file_name}</strong></td><td>{row.owner_name}</td><td>{row.total_items}</td><td>{row.imported_items}</td><td>{row.skipped_items}</td><td>{String(row.collected_at || '').slice(0, 10)}</td><td>{row.created_at || 'Snapshot local'}</td><td><StatusPill status={row.status} /></td><td>{row.error_message || '—'}</td></tr>)}</tbody></table></div></section><section className="cm-table-section"><div className="cm-section-heading"><div><span className="cm-eyebrow">Coletas</span><h2>Execuções automáticas</h2></div><small>{data.runs.length} execuções</small></div>{!data.runs.length ? <div className="cm-empty">As execuções aparecerão aqui após a primeira coleta automática.</div> : <div className="cm-table-wrap"><table className="cm-table"><thead><tr><th>Fonte</th><th>Início</th><th>Contas</th><th>Itens</th><th>Status</th><th>Erro</th></tr></thead><tbody>{data.runs.map((run) => <tr key={run.id}><td><strong>{run.source}</strong></td><td>{run.started_at || '—'}</td><td>{run.accounts_processed || 0}</td><td>{run.items_processed || 0}</td><td><StatusPill status={run.status} /></td><td>{run.error_message || '—'}</td></tr>)}</tbody></table></div>}</section></>;
@@ -4074,7 +4046,7 @@ export default function ContentMetricsWorkspace({ client, initialData, initialSe
   }
 
   // Página Metas (acesso enxuto, sem o restante do dashboard): usada tanto pelo
-  // Felipe quanto pelo Victor/Fernando pra definir e acompanhar a meta do mês.
+  // Felipe quanto pelo Victor pra definir e acompanhar a meta do mês.
   if (mode === 'goals') {
     return <div className="content-metrics-workspace">
       <header className="cm-header"><div><span className="cm-eyebrow">Playbook Lab · Crescimento</span><h1>Metas</h1><p>Defina a meta do mês para cada rede e acompanhe se está no caminho certo.</p></div><div className="cm-header-meta"><Target size={16} /></div></header>

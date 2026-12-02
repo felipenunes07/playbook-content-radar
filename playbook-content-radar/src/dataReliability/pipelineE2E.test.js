@@ -355,7 +355,7 @@ describe('campos operacionais do card', () => {
   });
 
   it('responsável é editável — o board é compartilhado mas filtrável', async () => {
-    expect((await setOwner(db, { leadId: LEAD, owner: 'Fernando Tedesco' })).owner).toBe('Fernando Tedesco');
+    expect((await setOwner(db, { leadId: LEAD, owner: 'Junior' })).owner).toBe('Junior');
     expect((await setOwner(db, { leadId: LEAD, owner: null })).owner).toBeNull();
   });
 

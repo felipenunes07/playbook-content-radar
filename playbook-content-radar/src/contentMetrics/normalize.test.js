@@ -14,7 +14,7 @@ const basePost = {
   shareUrn: 'urn:li:share:7457516753787678722',
   linkedinUrl: 'https://www.linkedin.com/posts/example_activity-7457516755402362881',
   content: '\n  Primeira linha forte\n\nComente “MAPS” para receber.',
-  author: { name: 'Fernando Tedesco', publicIdentifier: 'fernando-tedesco' },
+  author: { name: 'Ana Souza', publicIdentifier: 'ana-souza' },
   postedAt: { date: '2026-05-05T19:49:08.449Z' },
   engagement: {
     likes: 57,
@@ -77,14 +77,14 @@ describe('normalizeLinkedInPost', () => {
   it('normalizes identity, classification hints, media and weighted metrics', () => {
     const normalized = normalizeLinkedInPost(
       { ...basePost, postImages: [{ url: 'https://img.test/post.jpg' }] },
-      { ownerName: 'Fernando Tedesco', accountUrl: 'https://linkedin.com/in/fernando-tedesco', collectedAt: '2026-05-12' },
+      { ownerName: 'Ana Souza', accountUrl: 'https://linkedin.com/in/ana-souza', collectedAt: '2026-05-12' },
     );
 
     expect(normalized.post).toMatchObject({
       external_post_id: '7457516755402362881',
       entity_id: '7457516755402362881',
-      author_name: 'Fernando Tedesco',
-      author_identifier: 'fernando-tedesco',
+      author_name: 'Ana Souza',
+      author_identifier: 'ana-souza',
       hook: 'Primeira linha forte',
       format: 'image',
       cta_keyword: 'MAPS',
@@ -117,8 +117,8 @@ describe('normalizeLinkedInPost', () => {
 describe('normalizeLinkedInBatch', () => {
   it('keeps unique valid posts and reports duplicates and malformed rows', () => {
     const context = {
-      ownerName: 'Fernando Tedesco',
-      accountUrl: 'https://linkedin.com/in/fernando-tedesco',
+      ownerName: 'Ana Souza',
+      accountUrl: 'https://linkedin.com/in/ana-souza',
       collectedAt: '2026-05-12',
     };
     const result = normalizeLinkedInBatch([basePost, { ...basePost }, { content: 'sem id' }], context);

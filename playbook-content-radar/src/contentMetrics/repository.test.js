@@ -82,35 +82,67 @@ describe('loadContentMetrics', () => {
     expect(result.youtube).toEqual([{ id: 'db-video' }]);
   });
 
+  it('esconde posts, crescimento e a própria conta quando a conta está pausada', async () => {
+    const result = await loadContentMetrics({
+      supabase: fakeSupabase({
+        v_latest_linkedin_post_metrics: { data: [
+          { id: 'ativo', owner_name: 'Ana Ativa' },
+          { id: 'inativo', owner_name: 'Ivo Inativo' },
+        ], error: null },
+        v_latest_youtube_video_metrics: { data: [
+          { id: 'video-ativo', owner_name: 'Ana Ativa' },
+          { id: 'video-inativo', owner_name: 'Ivo Inativo' },
+        ], error: null },
+        content_accounts: { data: [
+          { id: 'li-ana', owner_name: 'Ana Ativa', platform: 'linkedin', status: 'active' },
+          { id: 'yt-ana', owner_name: 'Ana Ativa', platform: 'youtube', status: 'active' },
+          { id: 'li-ivo', owner_name: 'Ivo Inativo', platform: 'linkedin', status: 'paused' },
+          { id: 'yt-ivo', owner_name: 'Ivo Inativo', platform: 'youtube', status: 'error' },
+        ], error: null },
+        account_daily_metrics: { data: [
+          { account_id: 'li-ana', metric_date: '2026-07-01', followers: 10, source: 'apify_linkedin_profile' },
+          { account_id: 'li-ivo', metric_date: '2026-07-01', followers: 20, source: 'apify_linkedin_profile' },
+        ], error: null },
+      }),
+      fallback: { records: [], collected_at: '2026-05-12' },
+    });
+
+    expect(result.linkedin.map((p) => p.id)).toEqual(['ativo']);
+    // Conta com erro de coleta continua aparecendo: só 'paused' esconde.
+    expect(result.youtube.map((v) => v.id)).toEqual(['video-ativo', 'video-inativo']);
+    expect(result.accounts.map((a) => a.id)).toEqual(['li-ana', 'yt-ana', 'yt-ivo']);
+    expect(result.growth.map((g) => g.account_id)).toEqual(['li-ana']);
+  });
+
   it('does not treat generated historical account growth as real audience data', async () => {
     const result = await loadContentMetrics({
       supabase: fakeSupabase({
         v_latest_linkedin_post_metrics: { data: [{ id: 'db-post' }], error: null },
         v_latest_youtube_video_metrics: { data: [], error: null },
         content_accounts: { data: [
-          { id: 'linkedin-fernando', owner_name: 'Fernando Tedesco', platform: 'linkedin', account_name: 'Fernando LinkedIn', account_url: 'https://www.linkedin.com/in/fernando-tedesco/' },
-          { id: 'youtube-fernando', owner_name: 'Fernando Tedesco', platform: 'youtube', account_name: 'Fernando YouTube', account_url: 'https://www.youtube.com/@fernando_tedesco' },
+          { id: 'linkedin-ana', owner_name: 'Ana Souza', platform: 'linkedin', account_name: 'Ana LinkedIn', account_url: 'https://www.linkedin.com/in/ana-souza/' },
+          { id: 'youtube-ana', owner_name: 'Ana Souza', platform: 'youtube', account_name: 'Ana YouTube', account_url: 'https://www.youtube.com/@ana_tedesco' },
         ], error: null },
         import_batches: { data: [], error: null },
         collection_runs: { data: [], error: null },
         account_daily_metrics: { data: [
-          { account_id: 'linkedin-fernando', metric_date: '2026-06-26', followers: 12450, source: 'historical_json' },
-          { account_id: 'linkedin-fernando', metric_date: '2026-06-27', followers: 12501, source: 'apify_linkedin_profile' },
-          { account_id: 'youtube-fernando', metric_date: '2026-06-26', subscribers: 2890, total_views: 92000, source: 'historical_json' },
-          { account_id: 'youtube-fernando', metric_date: '2026-06-27', subscribers: 2, total_views: null, total_videos: 3, source: 'public_youtube' },
+          { account_id: 'linkedin-ana', metric_date: '2026-06-26', followers: 12450, source: 'historical_json' },
+          { account_id: 'linkedin-ana', metric_date: '2026-06-27', followers: 12501, source: 'apify_linkedin_profile' },
+          { account_id: 'youtube-ana', metric_date: '2026-06-26', subscribers: 2890, total_views: 92000, source: 'historical_json' },
+          { account_id: 'youtube-ana', metric_date: '2026-06-27', subscribers: 2, total_views: null, total_videos: 3, source: 'public_youtube' },
         ], error: null },
       }),
       fallback: { records: [], collected_at: '2026-05-12' },
     });
 
     expect(result.growth).toEqual(expect.arrayContaining([
-      expect.objectContaining({ account_id: 'linkedin-fernando', owner_name: 'Fernando Tedesco', platform: 'linkedin', followers: 12501, source: 'apify_linkedin_profile' }),
-      expect.objectContaining({ account_id: 'youtube-fernando', owner_name: 'Fernando Tedesco', platform: 'youtube', subscribers: 2, total_videos: 3, source: 'public_youtube' }),
+      expect.objectContaining({ account_id: 'linkedin-ana', owner_name: 'Ana Souza', platform: 'linkedin', followers: 12501, source: 'apify_linkedin_profile' }),
+      expect.objectContaining({ account_id: 'youtube-ana', owner_name: 'Ana Souza', platform: 'youtube', subscribers: 2, total_videos: 3, source: 'public_youtube' }),
     ]));
     expect(result.growth).toHaveLength(2);
     expect(result.growth).not.toEqual(expect.arrayContaining([
-      expect.objectContaining({ account_id: 'linkedin-fernando', followers: 12450, source: 'historical_json' }),
-      expect.objectContaining({ account_id: 'youtube-fernando', subscribers: 2890, source: 'historical_json' }),
+      expect.objectContaining({ account_id: 'linkedin-ana', followers: 12450, source: 'historical_json' }),
+      expect.objectContaining({ account_id: 'youtube-ana', subscribers: 2890, source: 'historical_json' }),
     ]));
   });
 

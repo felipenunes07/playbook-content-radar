@@ -8,9 +8,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 const ACCOUNTS = {
   'Victor Baggio_linkedin': 'a37d5fa8-6b1b-4b4d-a2d8-6bd0226f05f9',
-  'Fernando Tedesco_linkedin': '2732c614-3098-444d-a77f-41458809a55b',
-  'Victor Baggio_youtube': '3d8f4b94-37b9-4f21-a515-561da16a2b6c',
-  'Fernando Tedesco_youtube': '87b78c81-9628-43ba-8f13-46006af46e93'
+  'Victor Baggio_youtube': '3d8f4b94-37b9-4f21-a515-561da16a2b6c'
 };
 
 async function run() {

@@ -135,7 +135,7 @@ async function persistPage(
     const key = c.publicIdentifier || c.profileUrl;
     if (!key) { skipped += 1; continue; }
     const identifier = c.publicIdentifier || extractPublicIdentifier(String(c.profileUrl));
-    // Donos das contas monitoradas não são leads (Victor/Fernando respondem os
+    // Donos das contas monitoradas não são leads (eles respondem os
     // próprios posts — apareceriam em toda extração).
     if (identifier && ownHandles.has(identifier)) continue;
     byIdentifier.set(key, { ...c, publicIdentifier: identifier, raw: item });

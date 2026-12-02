@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   aggregateContentMetrics,
-  buildCreatorComparison,
   buildMonthlyTrend,
   aggregateYoutubeMetrics,
   buildExecutiveSummary,
@@ -17,7 +16,7 @@ import {
 
 const posts = [
   { external_post_id: '1', owner_name: 'Victor Baggio', published_at: '2026-01-10T10:00:00Z', format: 'image', theme: 'IA', cta_keyword: 'MAPS', likes: 100, comments: 10, shares: 2, engagement_total: 112, engagement_score: 138 },
-  { external_post_id: '2', owner_name: 'Fernando Tedesco', published_at: '2026-01-20T10:00:00Z', format: 'text', theme: 'Vendas', cta_keyword: null, likes: 50, comments: 20, shares: 5, engagement_total: 75, engagement_score: 130 },
+  { external_post_id: '2', owner_name: 'Ana Souza', published_at: '2026-01-20T10:00:00Z', format: 'text', theme: 'Vendas', cta_keyword: null, likes: 50, comments: 20, shares: 5, engagement_total: 75, engagement_score: 130 },
   { external_post_id: '3', owner_name: 'Victor Baggio', published_at: '2026-02-05T10:00:00Z', format: 'video', theme: 'IA', cta_keyword: 'MCP', likes: 20, comments: 2, shares: 1, engagement_total: 23, engagement_score: 30 },
 ];
 
@@ -65,7 +64,7 @@ describe('summarizeBookingsByMaterial', () => {
 describe('YouTube analytics', () => {
   const videos = [
     { video_id: 'y1', owner_name: 'Victor Baggio', title: 'Agentes IA', published_at: '2026-06-01', theme: 'IA', views: 1200, likes: 80, comments: 12, engagement_total: 92, engagement_rate: 7.67 },
-    { video_id: 'y2', owner_name: 'Fernando Tedesco', title: 'Vendas', published_at: '2026-05-01', theme: 'Vendas', views: 800, likes: 40, comments: 8, engagement_total: 48, engagement_rate: 6 },
+    { video_id: 'y2', owner_name: 'Ana Souza', title: 'Vendas', published_at: '2026-05-01', theme: 'Vendas', views: 800, likes: 40, comments: 8, engagement_total: 48, engagement_rate: 6 },
   ];
 
   it('filters by channel, period, video and theme', () => {
@@ -107,8 +106,7 @@ describe('trend and rankings', () => {
     ]);
   });
 
-  it('compares creators and ranks content by requested metric', () => {
-    expect(buildCreatorComparison(posts)[0]).toMatchObject({ owner: 'Victor Baggio', posts: 2, engagement: 135 });
+  it('ranks content by requested metric', () => {
     expect(rankContent(posts, 'comments', 2).map((post) => post.external_post_id)).toEqual(['2', '1']);
     expect(rankContent(posts, 'engagement_score', 2).map((post) => post.external_post_id)).toEqual(['1', '2']);
   });
@@ -117,18 +115,17 @@ describe('trend and rankings', () => {
     expect(groupPerformance(posts, 'theme')[0]).toEqual({ key: 'IA', posts: 2, engagement: 135, comments: 12, score: 168, averageScore: 84 });
     expect(groupPerformance(posts, 'cta_keyword').map((row) => row.key)).toEqual(['MAPS', 'Sem CTA', 'MCP']);
   });
-  it('builds weekly cadence with Victor, Fernando and total series', () => {
+  it('builds weekly cadence with Victor and total series', () => {
     expect(buildWeeklyCadence(posts).map((week) => ({
       week: week.week,
       Victor: week.Victor,
-      Fernando: week.Fernando,
       Total: week.Total,
     }))).toEqual([
-      { week: '2026-W02', Victor: 1, Fernando: 0, Total: 1 },
-      { week: '2026-W03', Victor: 0, Fernando: 0, Total: 0 },
-      { week: '2026-W04', Victor: 0, Fernando: 1, Total: 1 },
-      { week: '2026-W05', Victor: 0, Fernando: 0, Total: 0 },
-      { week: '2026-W06', Victor: 1, Fernando: 0, Total: 1 },
+      { week: '2026-W02', Victor: 1, Total: 1 },
+      { week: '2026-W03', Victor: 0, Total: 0 },
+      { week: '2026-W04', Victor: 0, Total: 1 },
+      { week: '2026-W05', Victor: 0, Total: 0 },
+      { week: '2026-W06', Victor: 1, Total: 1 },
     ]);
   });
 
@@ -136,14 +133,13 @@ describe('trend and rankings', () => {
     expect(buildMovingAverageTrend(posts, 4).map((week) => ({
       week: week.week,
       Victor: week.Victor,
-      Fernando: week.Fernando,
       Total: week.Total,
     }))).toEqual([
-      { week: '2026-W02', Victor: 1, Fernando: 0, Total: 1 },
-      { week: '2026-W03', Victor: 0.5, Fernando: 0, Total: 0.5 },
-      { week: '2026-W04', Victor: 0.33, Fernando: 0.33, Total: 0.67 },
-      { week: '2026-W05', Victor: 0.25, Fernando: 0.25, Total: 0.5 },
-      { week: '2026-W06', Victor: 0.25, Fernando: 0.25, Total: 0.5 },
+      { week: '2026-W02', Victor: 1, Total: 1 },
+      { week: '2026-W03', Victor: 0.5, Total: 0.5 },
+      { week: '2026-W04', Victor: 0.33, Total: 0.67 },
+      { week: '2026-W05', Victor: 0.25, Total: 0.5 },
+      { week: '2026-W06', Victor: 0.25, Total: 0.5 },
     ]);
   });
 

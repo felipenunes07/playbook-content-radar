@@ -18,7 +18,7 @@ const instagramAccounts = [
 
 const linkedinAccounts = [
   { ownerName: 'Victor Baggio', accountUrl: 'https://www.linkedin.com/in/victorzbaggio/' },
-  { ownerName: 'Fernando Tedesco', accountUrl: 'https://www.linkedin.com/in/fernando-tedesco/' },
+  { ownerName: 'Ana Souza', accountUrl: 'https://www.linkedin.com/in/ana-souza/' },
 ];
 
 describe('collect-apify-content helpers', () => {
@@ -26,8 +26,8 @@ describe('collect-apify-content helpers', () => {
     expect(latestDateByOwner([
       { owner_name: 'Victor Baggio', published_at: '2026-05-01T00:00:00Z' },
       { owner_name: 'Victor Baggio', published_at: '2026-05-12T00:00:00Z' },
-      { owner_name: 'Fernando Tedesco', published_at: '2026-04-20T00:00:00Z' },
-    ])).toEqual({ 'Victor Baggio': '2026-05-12', 'Fernando Tedesco': '2026-04-20' });
+      { owner_name: 'Ana Souza', published_at: '2026-04-20T00:00:00Z' },
+    ])).toEqual({ 'Victor Baggio': '2026-05-12', 'Ana Souza': '2026-04-20' });
   });
 
   it('builds no-cookie LinkedIn actor input from profile URL and since date', () => {

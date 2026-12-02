@@ -10,11 +10,6 @@ const rawRoot = process.env.LINKEDIN_HISTORY_DIR || defaultRawRoot;
 
 const sources = [
   {
-    file: path.join(rawRoot, 'fernando-posts.json'),
-    ownerName: 'Fernando Tedesco',
-    accountUrl: 'https://www.linkedin.com/in/fernando-tedesco/',
-  },
-  {
     file: path.join(rawRoot, 'victor-posts.json'),
     ownerName: 'Victor Baggio',
     accountUrl: 'https://www.linkedin.com/in/victorzbaggio/',
@@ -72,7 +67,6 @@ await mkdir(path.dirname(outputFile), { recursive: true });
 await writeFile(outputFile, `${JSON.stringify(output, null, 2)}\n`, 'utf8');
 
 console.log(JSON.stringify({
-  Fernando: summary['Fernando Tedesco'].normalizedCount,
   Victor: summary['Victor Baggio'].normalizedCount,
   total: records.length,
   duplicates: duplicateCount,

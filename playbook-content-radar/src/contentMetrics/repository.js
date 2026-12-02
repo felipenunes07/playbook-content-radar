@@ -3,6 +3,8 @@
 // YouTube/Instagram do dashboard completo. Importadas de forma estática, esse 1 MB
 // caía no mesmo chunk de QUEM SÓ QUER ABRIR LEADS ICP — a página que nunca lê nada
 // disso. Agora só descem quando alguém realmente precisa delas.
+import { contasInativas, semContasInativas } from './analytics.js';
+
 let historyPromise = null;
 function bundledHistories() {
   if (!historyPromise) {
@@ -260,6 +262,8 @@ function queryPlan(supabase, mode) {
     add('bookings', supabase.from('lead_magnet_bookings').select('booking_uid, lead_magnet, lead_name, lead_email, status, trigger_event, start_time, created_at, utm_source, utm_campaign'));
   } else if (mode === 'prospecting') {
     add('prospecting', supabase.from('v_post_prospecting_stats').select('*'));
+    // Só para saber quais contas estão inativas e tirar os posts delas da lista.
+    add('accounts', supabase.from('content_accounts').select('platform, owner_name, status'));
     // Os ICPs alimentam o diálogo do botão Prospectar ("quais ICPs usar neste post?").
     addOptional('icpProfiles', supabase.from('icp_profiles').select('*').order('is_default', { ascending: false }).order('name'));
   } else if (mode === 'leads') {
@@ -355,16 +359,17 @@ async function fetchContentMetrics({ supabase, fallback, mode }) {
     }
 
     const bundled = bundledForFull ? await bundledForFull : null;
-    const accounts = results.accounts?.data || [];
-    const linkedin = withoutReposts(results.linkedin?.data || []);
+    const inativas = contasInativas(results.accounts?.data);
+    const accounts = semContasInativas(results.accounts?.data, null, inativas);
+    const linkedin = semContasInativas(withoutReposts(results.linkedin?.data || []), 'linkedin', inativas);
     const growth = buildAccountGrowth(results.accountMetrics?.data || [], accounts);
 
     return {
       source: 'supabase',
       ...empty,
       linkedin,
-      youtube: results.youtube?.data?.length ? results.youtube.data : (bundled?.youtube?.records || []),
-      instagram: results.instagram?.data?.length ? results.instagram.data : (bundled?.instagram?.records || []),
+      youtube: semContasInativas(results.youtube?.data?.length ? results.youtube.data : (bundled?.youtube?.records || []), 'youtube', inativas),
+      instagram: semContasInativas(results.instagram?.data?.length ? results.instagram.data : (bundled?.instagram?.records || []), 'instagram', inativas),
       accounts,
       imports: results.imports?.data || [],
       runs: results.runs?.data || [],
@@ -387,7 +392,7 @@ async function fetchContentMetrics({ supabase, fallback, mode }) {
       pipeline: results.pipeline?.data || [],
       touchpoints: results.touchpoints?.data || [],
       pipelineCadence: results.pipelineSettings?.data?.[0]?.cadence || null,
-      goals: results.goals?.data || [],
+      goals: semContasInativas(results.goals?.data, null, inativas),
       bookings: (results.bookings?.data || []).slice().sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || ''))),
       freshness: latestDate(linkedin),
       warning: null,
