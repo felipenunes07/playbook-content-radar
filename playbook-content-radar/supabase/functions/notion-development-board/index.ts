@@ -1,5 +1,6 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { adminClient, corsHeaders, json } from '../_shared/server.ts';
+import { BoardInputError, parseBoardRequest } from '../_shared/notionBoardInput.ts';
 
 const VICTOR_PAGE_URL = 'https://app.notion.com/p/playbooklab/Plan-create-track-your-content-2dbf8d62b79a80398426e2d064f1889f';
 const VICTOR_DATABASE_ID = '2dbf8d62b79a8114bb6eed2ec507e33d';
@@ -227,8 +228,7 @@ async function createProductionItem(client: any, payload: Record<string, any>) {
 }
 
 async function updateProductionItem(client: any, payload: Record<string, any>) {
-  const id = String(payload.id || '');
-  if (!id) throw new Error('id obrigatorio');
+  const id = String(payload.id);
 
   const updates: Record<string, unknown> = {};
   if (typeof payload.title === 'string' && payload.title.trim()) updates.title = payload.title.trim();
@@ -263,8 +263,7 @@ async function updateProductionItem(client: any, payload: Record<string, any>) {
 }
 
 async function promoteSnapshotItem(client: any, payload: Record<string, any>) {
-  const sourceId = String(payload.id || '');
-  if (!sourceId) throw new Error('id obrigatorio');
+  const sourceId = String(payload.id);
 
   const { data: source, error: sourceError } = await client
     .from('notion_content_items')
@@ -305,10 +304,9 @@ async function promoteSnapshotItem(client: any, payload: Record<string, any>) {
 }
 
 async function uploadAttachment(client: any, payload: Record<string, any>) {
-  const itemId = String(payload.id || '');
-  const mimeType = String(payload.mimeType || '');
-  const base64 = String(payload.base64 || '');
-  if (!itemId || !base64 || !/^image\/(jpeg|png|webp|gif)$/.test(mimeType)) throw new Error('Imagem invalida');
+  const itemId = String(payload.id);
+  const mimeType = String(payload.mimeType);
+  const base64 = String(payload.base64);
 
   const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
   if (bytes.byteLength > 10 * 1024 * 1024) throw new Error('A imagem deve ter no maximo 10 MB');
@@ -321,9 +319,7 @@ async function uploadAttachment(client: any, payload: Record<string, any>) {
 }
 
 async function deleteAttachment(client: any, payload: Record<string, any>) {
-  const path = String(payload.path || '');
-  const ownerPrefix = `${OWNER_NAME.toLowerCase().replace(/[^a-z0-9]+/g, '-')}/`;
-  if (!path.startsWith(ownerPrefix)) throw new Error('Caminho de anexo invalido');
+  const path = String(payload.path);
   const { error } = await client.storage.from('content-production').remove([path]);
   if (error) throw error;
 }
@@ -347,33 +343,34 @@ Deno.serve(async (request) => {
   if (request.method !== 'POST') return json({ success: false, error: 'Use POST' }, 405);
 
   try {
-    const payload = await request.json().catch(() => ({}));
-    const owner = payload?.owner || 'victor';
-    if (owner !== 'victor') throw new Error('Por enquanto a aba esta conectada apenas ao calendario do Victor');
+    const body = await request.json().catch(() => {
+      throw new BoardInputError('Corpo da requisição não é JSON válido');
+    });
+    const { action, fields: payload } = parseBoardRequest(body);
 
     const client = adminClient();
 
-    if (payload?.action === 'create_item') {
+    if (action === 'create_item') {
       const item = await createProductionItem(client, payload);
       return json({ success: true, item });
     }
 
-    if (payload?.action === 'update_item') {
+    if (action === 'update_item') {
       const item = await updateProductionItem(client, payload);
       return json({ success: true, item });
     }
 
-    if (payload?.action === 'promote_item') {
+    if (action === 'promote_item') {
       const item = await promoteSnapshotItem(client, payload);
       return json({ success: true, item });
     }
 
-    if (payload?.action === 'upload_attachment') {
+    if (action === 'upload_attachment') {
       const attachment = await uploadAttachment(client, payload);
       return json({ success: true, attachment });
     }
 
-    if (payload?.action === 'delete_attachment') {
+    if (action === 'delete_attachment') {
       await deleteAttachment(client, payload);
       return json({ success: true });
     }
@@ -418,6 +415,6 @@ Deno.serve(async (request) => {
       items,
     });
   } catch (error) {
-    return json({ success: false, error: errorMessage(error) }, 500);
+    return json({ success: false, error: errorMessage(error) }, error instanceof BoardInputError ? 400 : 500);
   }
 });

@@ -1,1 +1,14 @@
 .vercel
+
+# Saídas temporárias (capturas, logs do vite)
+tmp-*.png
+tmp-*.log
+
+# Estado local do Supabase CLI
+supabase/.temp/
+
+# Planilhas e datasets com dados de leads ou pessoas: nunca versionar
+scratch/*.csv
+scratch/*.xlsx
+scratch/*.json
+scratch/*.err
