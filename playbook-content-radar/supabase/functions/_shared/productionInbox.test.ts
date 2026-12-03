@@ -314,6 +314,50 @@ describe('productionInbox: attach_file', () => {
     expect(calls[0].item).not.toHaveProperty('append_attachments');
   });
 
+  describe('opções de capa (role cover_option)', () => {
+    const p = (n: number) => `items/${ITEM_ID}/v1/0f8fad5b-d9cb-469f-a165-7086772895${String(n).padStart(2, '0')}.png`;
+    const objects = Object.fromEntries([1, 2, 3, 11, 12].map((n) => [p(n), { size: 200_000, mime: 'image/png' }]));
+    const card = (n: number) => ({ kind: 'image', provider: 'storage', path: p(n), mime: 'image/png', size: 200_000, order: n, width: null, height: null });
+    const cover = (n: number) => ({ ...card(n), role: 'cover_option' });
+    const carrossel = (attachments: unknown[]) => ownItem({ content_kind: 'carrossel', attachments });
+
+    it('guarda role cover_option no anexo', async () => {
+      const { deps, calls } = fakeDeps({ item: carrossel([]), objects });
+      const res = await call(deps, {
+        action: 'attach_file', code: 'R03', content_kind: 'carrossel',
+        files: [1, 2, 3].map((n) => ({ path: p(n), order: n, kind: 'image', role: 'cover_option' })),
+      });
+      expect(res.status).toBe(200);
+      expect(calls[0].item.append_attachments).toEqual([cover(1), cover(2), cover(3)]);
+    });
+
+    it('replace das capas mantém os cards; replace dos cards mantém as capas', async () => {
+      const atual = [card(11), card(12), cover(1), cover(2)];
+      const capas = fakeDeps({ item: carrossel(atual), objects });
+      await call(capas.deps, { action: 'attach_file', code: 'R03', content_kind: 'carrossel', replace: true,
+        files: [{ path: p(3), order: 1, kind: 'image', role: 'cover_option' }] });
+      expect(capas.calls[0].item.attachments).toEqual([card(11), card(12), { ...cover(3), order: 1 }]);
+
+      const cards = fakeDeps({ item: carrossel(atual), objects });
+      await call(cards.deps, { action: 'attach_file', code: 'R03', content_kind: 'carrossel', replace: true,
+        files: [{ path: p(3), order: 3, kind: 'image' }] });
+      expect(cards.calls[0].item.attachments).toEqual([cover(1), cover(2), card(3)]);
+    });
+
+    it('replace com cards e capas misturados é recusado', async () => {
+      const { deps, calls } = fakeDeps({ item: carrossel([]), objects });
+      const res = await call(deps, { action: 'attach_file', code: 'R03', content_kind: 'carrossel', replace: true,
+        files: [{ path: p(1), order: 1, kind: 'image' }, { path: p(2), order: 1, kind: 'image', role: 'cover_option' }] });
+      expect(res.status).toBe(400);
+      expect(calls).toHaveLength(0);
+    });
+
+    it('role desconhecido ou capa em vídeo é recusado', () => {
+      rejects({ ...attach, role: 'capa' }, /role deve ser/);
+      rejects({ ...attach, role: 'cover_option' }, /opção de capa precisa ser imagem/);
+    });
+  });
+
   it('path de outro item é recusado (403), mesmo que o arquivo exista', async () => {
     const outro = `items/${OTHER_ID}/v1/${FILE_UUID}.mp4`;
     const { deps, calls } = fakeDeps({ item: ownItem(), objects: { [outro]: { size: 1, mime: 'video/mp4' } } });

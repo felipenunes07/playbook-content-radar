@@ -171,7 +171,8 @@ Vários arquivos de uma vez, até 10 (use para carrossel; depois de um ajuste, a
 - `kind`: `video` para mp4 e `image` para jpeg, png ou webp.
 - `order`: posição na prévia, de 0 a 99.
 - `width`, `height` e `duration_s` são opcionais.
-- `replace: true` troca a lista inteira de mídias. Use quando refizer a entrega depois de um "Ajustar". Sem `replace`, o arquivo é acrescentado; reenviar o mesmo `path` não duplica.
+- `role`: opcional. Sem `role`, o arquivo é card/mídia do post. `"cover_option"` marca uma **opção de capa** (só imagem); veja "Opções de capa" abaixo.
+- `replace: true` troca a lista do **mesmo grupo**: mandar cards troca só os cards (as opções de capa ficam), e mandar opções de capa troca só as opções (os cards ficam). Numa chamada com `replace`, mande só cards ou só opções de capa. Use quando refizer a entrega depois de um "Ajustar". Sem `replace`, o arquivo é acrescentado; reenviar o mesmo `path` não duplica.
 - Cada `attach_file` que muda a lista segue a regra de versão do `upsert_item`: atualiza a versão atual enquanto o Victor não revisou, e abre uma versão nova depois da revisão.
 - Ainda não há URL pública do arquivo. A prévia do Victor usa link assinado (Fase 3).
 
@@ -191,9 +192,39 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
 }'
 ```
 
-Acrescenta `{ "kind": "link", "provider": "youtube", "url": "...", "cover_url": "...", "order": 0 }`. `cover_url` é opcional (http/https). `replace: true` também vale aqui.
+Acrescenta `{ "kind": "link", "provider": "youtube", "url": "...", "cover_url": "...", "order": 0 }`. `cover_url` é opcional (http/https). `replace: true` também vale aqui (troca a mídia e mantém as opções de capa).
 
 No YouTube, deixe o vídeo **não listado**. No Drive, compartilhe como "qualquer pessoa com o link", senão a prévia não abre.
+
+## Opções de capa: o Victor escolhe
+
+Mande **todas** as opções de capa (em geral 5 a 6) separadas dos cards, com `role: "cover_option"`. Elas **não** entram na ordem dos cards: o `order` delas é só a ordem em que aparecem para o Victor. Os cards do carrossel vão **sem** a capa (o card 1 é a capa que o Victor escolher).
+
+```bash
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
+  "action": "attach_file", "code": "C12", "content_kind": "carrossel", "replace": true,
+  "files": [
+    { "path": "items/…/v1/….png", "order": 1, "kind": "image", "role": "cover_option", "width": 1080, "height": 1350 },
+    { "path": "items/…/v1/….png", "order": 2, "kind": "image", "role": "cover_option", "width": 1080, "height": 1350 },
+    { "path": "items/…/v1/….png", "order": 3, "kind": "image", "role": "cover_option", "width": 1080, "height": 1350 }
+  ]
+}'
+```
+
+- Cada imagem passa antes por `request_upload` + `PUT`, como os cards.
+- Na tela, o Victor vê o bloco **"Escolha a capa"**, toca numa opção e ela vira o card 1 da prévia. A escolha vai junto com a decisão (aprovar ou pedir ajuste). Ele **só consegue aprovar** depois de escolher a capa.
+- A capa escolhida aparece no `feed` (`cover_path`) e no `list_approved` como a **primeira mídia**, com `role: "cover"`.
+- Serve também para Reels: mande o mp4 como card e as opções de capa do vídeo com `role: "cover_option"`.
+
+## Vídeo de referência (roteiro)
+
+Mande o vídeo de referência em `inspiration` no `upsert_item`:
+
+```json
+"inspiration": [ { "url": "https://www.instagram.com/reel/…/", "platform": "Instagram", "posted_at": "2026-11-28", "views": 182000 } ]
+```
+
+Na tela, ele aparece como **"Vídeo de referência"**, com o player embutido, acima do texto do roteiro, com a data e as views. O player funciona com YouTube (watch, youtu.be, shorts), Reel ou post público do Instagram e vídeo do TikTok. Outros links aparecem só como link.
 
 ---
 
@@ -211,6 +242,7 @@ Se o Victor pedir ajuste: refaça o vídeo e repita os passos 2 e 3. No passo 4,
 1. `upsert_item` com `code: "C12"`, `content_kind: "carrossel"`, título e legenda.
 2. Para cada imagem (7 vezes), chame `request_upload` com `image/png` (ou jpeg/webp) e o tamanho, depois faça o `PUT` na `upload_url`. Guarde os 7 `path`s na ordem.
 3. Um único `attach_file` com `files` (os 7 paths, `order` de 0 a 6, `kind: "image"`, `width: 1080`, `height: 1350`) e `replace: true` → continua na versão 1, com as 7 imagens.
+4. Outro `attach_file` com as opções de capa (`role: "cover_option"`, ver "Opções de capa") e `replace: true`. Os 7 cards continuam.
 
 Depois de um "Ajustar", repita os passos 2 e 3 com as imagens novas → versão 2.
 
@@ -247,7 +279,7 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
     { "review_id": "…", "created_at": "2026-12-03T14:05:11.482913+00:00", "decision": "adjust",
       "comment": "Gancho mais curto", "reviewer": "Victor", "version": 1,
       "item_id": "…", "code": "R03", "content_kind": "reels_editado", "origin_bot": "Reels Editor",
-      "title": "R03 - O que muda no Cursor 3", "status": "Ajustar" } ],
+      "title": "R03 - O que muda no Cursor 3", "status": "Ajustar", "cover_path": null } ],
   "next_since": "2026-12-03T14:05:11.482913+00:00",
   "has_more": false }
 ```
@@ -255,6 +287,7 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
 - Guarde o `next_since` e mande ele como `since` na próxima chamada, **sem mudar o texto** (ele tem microssegundos). Assim a mesma decisão não volta.
 - `has_more: true`: a página veio cheia; chame de novo com o `next_since`.
 - `version` é a versão que o Victor revisou. `status` é o status **atual** do item.
+- `cover_path`: a capa que o Victor escolheu nessa decisão (path de uma das suas opções de capa), ou `null`.
 - `decision: "adjust"` ou `"reject"` sempre vem com `comment`. Para ajustar, refaça e reenvie com `upsert_item`/`attach_file` (nasce a versão seguinte).
 
 ### Ação `list_approved`: o que está pronto para agendar
@@ -276,13 +309,14 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
   "items": [
     { "id": "…", "code": "R03", "content_kind": "reels_editado", "origin_bot": "Reels Editor", "version": 2,
       "title": "R03 - O que muda no Cursor 3", "platform": "Instagram",
-      "caption": "Legenda aprovada", "publish_date": "2026-12-10",
+      "caption": "Legenda aprovada", "publish_date": "2026-12-10", "cover_path": null,
       "media": [
         { "kind": "video", "provider": "storage", "order": 0, "mime": "video/mp4", "width": 1080, "height": 1920,
           "duration_s": 44.8, "url": "https://…/storage/v1/object/sign/bot-deliveries/items/…?token=…",
           "cover_url": null, "path": "items/…/v1/….mp4" } ] } ] }
 ```
 
+- Se o Victor escolheu uma capa, ela vem como **primeira** mídia, com `role: "cover"`, e `cover_path` traz o path dela. As opções não escolhidas não vêm.
 - `media` vem na ordem (`order`). O `url` das mídias do armazenamento é um link assinado que vale **1 hora** (`expires_in`): baixe o arquivo logo, ou chame `list_approved` de novo para um link novo.
 - Para link de YouTube/Drive, `url` é o próprio link.
 

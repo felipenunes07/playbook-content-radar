@@ -223,10 +223,15 @@ export type UpsertItem = ItemKey & {
   publish_date?: string | null;
 };
 
+/** Papel do anexo. Sem role = card/mídia do post. 'cover_option' = opção de capa para o Victor escolher. */
+export const ATTACHMENT_ROLES = ['cover_option'] as const;
+export type AttachmentRole = typeof ATTACHMENT_ROLES[number];
+
 export type FileToAttach = {
   path: string;
   order: number;
   kind: 'image' | 'video';
+  role?: AttachmentRole;
   width?: number;
   height?: number;
   duration_s?: number;
@@ -310,6 +315,13 @@ function parseFile(raw: unknown, label: string): FileToAttach {
     order: int(raw, 'order', 0, LIMITS.order, true)!,
     kind: raw.kind,
   };
+  if (raw.role !== undefined && raw.role !== null) {
+    if (!(ATTACHMENT_ROLES as readonly unknown[]).includes(raw.role)) {
+      throw new InboxError(`${label}.role deve ser um destes: ${ATTACHMENT_ROLES.join(', ')} (ou ausente, para card)`);
+    }
+    if (raw.kind !== 'image') throw new InboxError(`${label}: opção de capa precisa ser imagem (kind 'image')`);
+    file.role = raw.role as AttachmentRole;
+  }
   const width = int(raw, 'width', 1, LIMITS.dimension, false);
   const height = int(raw, 'height', 1, LIMITS.dimension, false);
   if (width !== undefined) file.width = width;
@@ -480,6 +492,8 @@ export type FeedRow = {
   origin_bot: string | null;
   title: string;
   status: string;
+  /** Capa escolhida nesta decisão (path no bucket), ou null. */
+  cover_path?: string | null;
 };
 
 export type ApprovedItem = {
@@ -493,6 +507,7 @@ export type ApprovedItem = {
   publish_date: string | null;
   version: number;
   attachments: unknown[];
+  cover_path?: string | null;
 };
 
 export type MarkedItem = InboxItem & { scheduled_at: string | null; published_url: string | null };
@@ -547,15 +562,29 @@ function itemSummary(item: InboxItem, result?: string) {
 
 type Attachment = Record<string, unknown>;
 
+const isCoverOption = (a: Attachment) => a.role === 'cover_option';
+
+/**
+ * Mídia do post como vai ao ar: a capa escolhida (se ainda for uma das opções)
+ * vira a primeira, com role 'cover'; depois os cards na ordem. Opções não
+ * escolhidas ficam de fora.
+ */
+export function postMedia(attachments: unknown[], coverPath: string | null | undefined): Attachment[] {
+  const all = attachments.filter(isObj) as Attachment[];
+  const cards = all.filter((a) => !isCoverOption(a))
+    .sort((a, b) => Number(a.order ?? 0) - Number(b.order ?? 0));
+  const cover = coverPath ? all.find((a) => isCoverOption(a) && a.path === coverPath) : undefined;
+  return cover ? [{ ...cover, role: 'cover' }, ...cards] : cards;
+}
+
 /** Mídias na ordem, com link assinado nas do bucket (null se o arquivo já foi apagado). */
 function mediaWithUrls(attachments: unknown[], signed: Record<string, string>) {
   return (attachments.filter(isObj) as Attachment[])
-    .slice()
-    .sort((a, b) => Number(a.order ?? 0) - Number(b.order ?? 0))
     .map((a) => {
       const fromStorage = a.provider === 'storage' && typeof a.path === 'string';
       return {
         kind: a.kind ?? null,
+        ...(a.role ? { role: a.role } : {}),
         provider: a.provider ?? null,
         order: a.order ?? null,
         mime: a.mime ?? null,
@@ -687,10 +716,21 @@ export async function handleInbox(
             width: file.width ?? null,
             height: file.height ?? null,
             ...(file.duration_s !== undefined ? { duration_s: file.duration_s } : {}),
+            ...(file.role ? { role: file.role } : {}),
           });
         }
         const key = { code: req.code, content_kind: req.content_kind };
-        return await upsert(deps, bot, req.replace ? { ...key, attachments } : { ...key, append_attachments: attachments }, item);
+        if (!req.replace) return await upsert(deps, bot, { ...key, append_attachments: attachments }, item);
+        // replace troca só o grupo enviado: mandar os cards não apaga as opções
+        // de capa, e mandar as capas não apaga os cards.
+        const replacingCovers = attachments.every((a) => a.role === 'cover_option');
+        const replacingCards = attachments.every((a) => !a.role);
+        if (!replacingCovers && !replacingCards) {
+          return fail(400, 'Com replace, mande só cards ou só opções de capa na mesma chamada');
+        }
+        const kept = ((item.attachments ?? []).filter(isObj) as Attachment[])
+          .filter((a) => (replacingCovers ? !isCoverOption(a) : isCoverOption(a)));
+        return await upsert(deps, bot, { ...key, attachments: [...kept, ...attachments] }, item);
       }
 
       case 'feed': {
@@ -709,7 +749,7 @@ export async function handleInbox(
 
       case 'list_approved': {
         const items = await deps.listApproved(req.limit);
-        const paths = [...new Set(items.flatMap((i) => storagePaths(i.attachments ?? [])))];
+        const paths = [...new Set(items.flatMap((i) => storagePaths(postMedia(i.attachments ?? [], i.cover_path))))];
         const signed = paths.length ? await deps.createSignedUrls(paths, SIGNED_URL_TTL_SECONDS) : {};
         return {
           status: 200,
@@ -726,7 +766,8 @@ export async function handleInbox(
               platform: i.platform,
               caption: i.caption,
               publish_date: i.publish_date,
-              media: mediaWithUrls(i.attachments ?? [], signed),
+              cover_path: postMedia(i.attachments ?? [], i.cover_path)[0]?.role === 'cover' ? i.cover_path : null,
+              media: mediaWithUrls(postMedia(i.attachments ?? [], i.cover_path), signed),
             })),
           },
         };
@@ -752,7 +793,10 @@ export async function handleInbox(
         const item = await ownedItem(deps, bot, req);
         const link = { kind: 'link', provider: req.provider, url: req.url, cover_url: req.cover_url, order: req.order };
         const key = { code: req.code, content_kind: req.content_kind };
-        return await upsert(deps, bot, req.replace ? { ...key, attachments: [link] } : { ...key, append_attachments: [link] }, item);
+        if (!req.replace) return await upsert(deps, bot, { ...key, append_attachments: [link] }, item);
+        // replace troca a mídia, mas mantém as opções de capa.
+        const covers = ((item.attachments ?? []).filter(isObj) as Attachment[]).filter(isCoverOption);
+        return await upsert(deps, bot, { ...key, attachments: [...covers, link] }, item);
       }
     }
   } catch (error) {

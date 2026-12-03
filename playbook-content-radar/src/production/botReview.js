@@ -41,19 +41,43 @@ export function canReview(user) {
   return BOT_REVIEWERS.includes(user);
 }
 
-/** Por que o botão não pode ser usado (ou null). Espelha as regras da RPC. */
-export function decisionBlock(item, decision, comment, user) {
+/**
+ * Por que o botão não pode ser usado (ou null). Espelha as regras da RPC.
+ * `cover`: path da capa escolhida na tela (default: a já gravada no item).
+ */
+export function decisionBlock(item, decision, comment, user, cover = chosenCover(item)) {
   if (!canReview(user)) return `Só ${BOT_REVIEWERS.join(' ou ')} decidem.`;
   if (!item || !DECIDABLE_STATUSES.includes(item.status)) return `Item ${statusLabel(item?.status)} não aceita decisão.`;
   if (decision === 'approve' && item.status === 'Aprovado') return 'Já está aprovado.';
+  if (decision === 'approve' && coverOptions(item.attachments).length && !cover) return 'Escolha a capa antes de aprovar.';
   if (decision !== 'approve' && !String(comment || '').trim()) return 'Escreva o comentário.';
   return null;
 }
 
 /** Monta o payload de `review` exatamente como a Edge Function espera. */
-export function reviewPayload(item, decision, comment, reviewer) {
+export function reviewPayload(item, decision, comment, reviewer, cover = null) {
   const text = String(comment || '').trim();
-  return { id: item.id, version: item.version, decision, comment: text || null, reviewer };
+  return { id: item.id, version: item.version, decision, comment: text || null, reviewer, ...(cover ? { cover_path: cover } : {}) };
+}
+
+// ─── capas ──────────────────────────────────────────────────────────────────
+
+export const isCoverOption = (a) => a?.role === 'cover_option';
+
+/** Opções de capa que o bot mandou, na ordem. */
+export const coverOptions = (list) => sortMedia(list).filter(isCoverOption);
+
+/** Capa gravada no item, se ainda for uma das opções da versão atual. */
+export function chosenCover(item) {
+  const path = item?.cover_path;
+  return path && coverOptions(item.attachments).some((a) => a.path === path) ? path : null;
+}
+
+/** Mídia do post: a capa escolhida vira a primeira (card 1); as opções não escolhidas saem. */
+export function postMedia(list, coverPath) {
+  const cards = sortMedia(list).filter((a) => !isCoverOption(a));
+  const cover = coverPath ? coverOptions(list).find((a) => a.path === coverPath) : null;
+  return cover ? [{ ...cover, role: 'cover', order: -1 }, ...cards] : cards;
 }
 
 // ─── links e mídia ──────────────────────────────────────────────────────────
@@ -99,6 +123,28 @@ export function embedUrl(attachment) {
   if (yt) return `https://www.youtube-nocookie.com/embed/${yt}`;
   const drive = driveId(attachment?.url);
   if (drive) return `https://drive.google.com/file/d/${drive}/preview`;
+  return null;
+}
+
+/**
+ * Player do vídeo de referência: YouTube (sem cookies), Reel/post do Instagram
+ * (/embed) e TikTok. Outros links ficam só como link.
+ */
+export function referenceEmbed(raw) {
+  const href = safeHref(raw);
+  if (!href) return null;
+  const yt = youtubeId(href);
+  if (yt) return { src: `https://www.youtube-nocookie.com/embed/${yt}`, vertical: /\/shorts\//.test(href), provider: 'YouTube' };
+  const url = new URL(href);
+  const host = url.hostname.toLowerCase().replace(/^www\.|^m\./, '');
+  if (host === 'instagram.com') {
+    const m = url.pathname.match(/^\/(?:[\w.]+\/)?(reel|reels|p|tv)\/([A-Za-z0-9_-]{2,})/);
+    if (m) return { src: `https://www.instagram.com/${m[1] === 'reels' ? 'reel' : m[1]}/${m[2]}/embed/`, vertical: true, provider: 'Instagram' };
+  }
+  if (host === 'tiktok.com') {
+    const m = url.pathname.match(/\/video\/(\d{8,})/);
+    if (m) return { src: `https://www.tiktok.com/embed/v2/${m[1]}`, vertical: true, provider: 'TikTok' };
+  }
   return null;
 }
 

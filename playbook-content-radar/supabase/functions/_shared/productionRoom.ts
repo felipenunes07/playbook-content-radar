@@ -50,6 +50,8 @@ export type ReviewInput = {
   decision: Decision;
   comment: string | null;
   reviewer: string;
+  /** Capa escolhida (path de um anexo role = cover_option), ou null. */
+  cover_path: string | null;
 };
 
 export type RoomRequest =
@@ -61,7 +63,7 @@ const ACTIONS = ['list', 'get', 'review'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform'],
   get: ['id'],
-  review: ['id', 'version', 'decision', 'comment', 'reviewer'],
+  review: ['id', 'version', 'decision', 'comment', 'reviewer', 'cover_path'],
 };
 
 type Obj = Record<string, unknown>;
@@ -130,7 +132,14 @@ export function parseRoomRequest(body: unknown): RoomRequest {
   if (typeof reviewer !== 'string' || !(REVIEWERS as readonly string[]).includes(reviewer)) {
     throw new RoomError(`reviewer deve ser um destes: ${REVIEWERS.join(', ')}`, 403);
   }
-  return { action: 'review', id, version, decision: decision as Decision, comment, reviewer };
+  let coverPath: string | null = null;
+  if (body.cover_path !== undefined && body.cover_path !== null && body.cover_path !== '') {
+    if (typeof body.cover_path !== 'string' || body.cover_path.length > 300 || !/^items\/[\w./-]+$/.test(body.cover_path)) {
+      throw new RoomError('cover_path deve ser o path de uma das opções de capa');
+    }
+    coverPath = body.cover_path;
+  }
+  return { action: 'review', id, version, decision: decision as Decision, comment, reviewer, cover_path: coverPath };
 }
 
 // ─── formato dos dados ──────────────────────────────────────────────────────
@@ -159,6 +168,7 @@ export type ItemRow = {
   updated_at?: string | null;
   parent_id: string | null;
   attachments: Attachment[] | null;
+  cover_path?: string | null;
   script?: string | null;
   caption?: string | null;
   source_links?: unknown[] | null;
@@ -173,7 +183,7 @@ export type FacetRow = { status: string; content_kind: string | null; origin_bot
 
 /** Colunas da lista: leves (sem script, caption e links). */
 export const LIST_COLUMNS =
-  'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, created_at, updated_at, parent_id, attachments';
+  'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, created_at, updated_at, parent_id, attachments, cover_path';
 export const DETAIL_COLUMNS =
   `${LIST_COLUMNS}, script, caption, source_links, inspiration, scheduled_at, published_url`;
 
@@ -188,11 +198,28 @@ export function sortedAttachments(list: unknown): Attachment[] {
 
 const isStored = (a: Attachment) => a.provider === 'storage' && typeof a.path === 'string' && a.path.length > 0;
 
-/** O que a capa do cartão precisa: um path para assinar, ou uma cover_url pronta. */
-export function coverSource(item: Pick<ItemRow, 'attachments'>): { path: string } | { url: string } | null {
-  const atts = sortedAttachments(item.attachments);
+export const isCoverOption = (a: Attachment) => a.role === 'cover_option';
+
+/** Capa escolhida, se ainda for uma das opções de capa do item. */
+export function chosenCoverPath(item: Pick<ItemRow, 'attachments' | 'cover_path'>): string | null {
+  const path = item.cover_path;
+  if (!path) return null;
+  return sortedAttachments(item.attachments).some((a) => isCoverOption(a) && a.path === path) ? path : null;
+}
+
+/**
+ * O que a capa do cartão precisa: um path para assinar, ou uma cover_url pronta.
+ * Ordem: capa escolhida, primeira imagem dos cards, cover_url de um link, primeira opção de capa.
+ */
+export function coverSource(item: Pick<ItemRow, 'attachments' | 'cover_path'>): { path: string } | { url: string } | null {
+  const chosen = chosenCoverPath(item);
+  if (chosen) return { path: chosen };
+  const all = sortedAttachments(item.attachments);
+  const atts = all.filter((a) => !isCoverOption(a));
   const image = atts.find((a) => a.kind === 'image' && isStored(a));
   if (image) return { path: image.path as string };
+  const option = all.find((a) => isCoverOption(a) && isStored(a));
+  if (option && !atts.some((a) => typeof a.cover_url === 'string')) return { path: option.path as string };
   const withCover = atts.find((a) => typeof a.cover_url === 'string' && /^https?:\/\//.test(a.cover_url));
   return withCover ? { url: withCover.cover_url as string } : null;
 }
@@ -207,7 +234,8 @@ export function mediaKind(atts: Attachment[]): 'video' | 'carousel' | 'image' | 
 }
 
 export function toCard(item: ItemRow, coverUrl: string | null, reviewCount: number) {
-  const atts = sortedAttachments(item.attachments);
+  const all = sortedAttachments(item.attachments);
+  const atts = all.filter((a) => !isCoverOption(a));
   return {
     id: item.id,
     code: item.code,
@@ -223,6 +251,8 @@ export function toCard(item: ItemRow, coverUrl: string | null, reviewCount: numb
     parent_id: item.parent_id,
     media_kind: mediaKind(atts),
     media_count: atts.length,
+    cover_option_count: all.length - atts.length,
+    cover_path: chosenCoverPath(item),
     cover_url: coverUrl,
     review_count: reviewCount,
   };

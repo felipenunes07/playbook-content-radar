@@ -152,13 +152,42 @@ describe('productionInbox: list_approved', () => {
     const res = await call(deps, { action: 'list_approved' });
     expect(res.status).toBe(200);
     expect(res.body.expires_in).toBe(3600);
-    expect(signCalls).toEqual([{ paths: [capa, mp4], ttl: SIGNED_URL_TTL_SECONDS }]);
+    expect(signCalls).toEqual([{ paths: [mp4, capa], ttl: SIGNED_URL_TTL_SECONDS }]);
     const [reel, longo] = res.body.items as Array<Record<string, any>>;
     expect(reel).toMatchObject({ code: 'R03', content_kind: 'reels_editado', title: 'R03 Reel', caption: 'Legenda', publish_date: '2026-12-10', version: 2 });
     expect(reel.media.map((m: any) => m.path)).toEqual([mp4, capa]);
     expect(reel.media[0]).toMatchObject({ kind: 'video', mime: 'video/mp4', width: 1080, duration_s: 44.8 });
     expect(reel.media[0].url).toMatch(/^https:\/\/.*\/object\/sign\/bot-deliveries\/items\//);
     expect(longo.media).toEqual([{ kind: 'link', provider: 'youtube', order: 0, mime: null, width: null, height: null, url: 'https://youtu.be/dQw4w9WgXcQ', cover_url: 'https://i.ytimg.com/x.jpg' }]);
+  });
+
+  it('capa escolhida vem primeiro (role cover); opções não escolhidas ficam de fora', async () => {
+    const card = (n: number) => `items/${ITEM_ID}/v1/0000000${n}-aaaa-4aaa-8aaa-aaaaaaaaaaaa.png`;
+    const opt = (n: number) => `items/${ITEM_ID}/v1/1111111${n}-aaaa-4aaa-8aaa-aaaaaaaaaaaa.png`;
+    const carrossel: ApprovedItem = {
+      id: ITEM_ID, code: 'C12', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C12',
+      platform: 'Instagram', caption: null, publish_date: null, version: 1, cover_path: opt(2),
+      attachments: [
+        { kind: 'image', provider: 'storage', path: card(2), order: 2 },
+        { kind: 'image', provider: 'storage', path: opt(1), order: 1, role: 'cover_option' },
+        { kind: 'image', provider: 'storage', path: card(1), order: 1 },
+        { kind: 'image', provider: 'storage', path: opt(2), order: 2, role: 'cover_option' },
+      ],
+    };
+    const { deps, signCalls } = fakeDeps({ approved: [carrossel] });
+    const res = await call(deps, { action: 'list_approved' });
+    const [item] = res.body.items as Array<Record<string, any>>;
+    expect(item.cover_path).toBe(opt(2));
+    expect(item.media.map((m: any) => [m.path, m.role ?? null])).toEqual([[opt(2), 'cover'], [card(1), null], [card(2), null]]);
+    expect(signCalls[0].paths).not.toContain(opt(1));
+  });
+
+  it('sem capa escolhida: só os cards, e cover_path null', async () => {
+    const { deps } = fakeDeps({ approved: [{ ...approved[0], cover_path: 'items/x/v1/nao-e-opcao.png' }] });
+    const res = await call(deps, { action: 'list_approved' });
+    const [item] = res.body.items as Array<Record<string, any>>;
+    expect(item.cover_path).toBeNull();
+    expect(item.media.map((m: any) => m.path)).toEqual([mp4, capa]);
   });
 
   it('sem mídia do bucket não pede link assinado; qualquer bot pode listar', async () => {

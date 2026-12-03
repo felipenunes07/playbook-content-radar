@@ -115,8 +115,10 @@ describe('BotReviewQueue', () => {
     expect(videos[0]).toHaveAttribute('controls');
     expect(videos[0]).toHaveAttribute('playsinline');
     expect(within(dialog).getByRole('link', { name: /Anúncio oficial/ })).toHaveAttribute('href', 'https://cursor.com/blog');
-    expect(within(dialog).getByRole('link', { name: /Post no Instagram/ })).toHaveAttribute('href', 'https://www.instagram.com/reel/ABC/');
-    expect(within(dialog).getByText(/182 mil views/)).toBeInTheDocument();
+    const ref = within(dialog).getByRole('region', { name: 'Vídeo de referência' });
+    expect(within(ref).getByTitle('Vídeo de referência 1')).toHaveAttribute('src', 'https://www.instagram.com/reel/ABC/embed/');
+    expect(within(ref).getByRole('link', { name: /Abrir no Instagram/ })).toHaveAttribute('href', 'https://www.instagram.com/reel/ABC/');
+    expect(within(ref).getByText(/182 mil views/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Roteiro deste conteúdo/)).toBeInTheDocument();
     // O que mudou: versão anterior ao lado da atual, com o comentário que pediu a mudança.
     const diff = within(dialog).getByRole('region', { name: 'O que mudou' });
@@ -215,6 +217,81 @@ describe('BotReviewQueue', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('função fora do ar');
     fireEvent.click(screen.getByRole('button', { name: /Tentar de novo/ }));
     expect(await screen.findByText('R03 reels')).toBeInTheDocument();
+  });
+});
+
+const CAPAS = '88888888-8888-4888-8888-888888888888';
+const ROTEIRO = '99999999-9999-4999-8999-999999999999';
+
+describe('Capas e vídeo de referência', () => {
+  const capasList = { ...LIST, items: [card({ id: CAPAS, code: 'C20', content_kind: 'carrossel', title: 'C20 capas', version: 1, media_kind: 'carousel', media_count: 2 })] };
+  const capasDetail = detail({
+    ...capasList.items[0],
+    attachments: [
+      { kind: 'image', provider: 'storage', path: 'items/c/v1/card1.png', order: 1, signed_url: 'https://signed/card1.png' },
+      { kind: 'image', provider: 'storage', path: 'items/c/v1/card2.png', order: 2, signed_url: 'https://signed/card2.png' },
+      ...[1, 2, 3].map((n) => ({ kind: 'image', provider: 'storage', path: `items/c/v1/capa${n}.png`, order: n, role: 'cover_option', signed_url: `https://signed/capa${n}.png` })),
+    ],
+  });
+  const api = () => fakeApi({ list: vi.fn(async () => capasList), get: vi.fn(async () => capasDetail) });
+
+  it('mostra as opções lado a lado; aprovar só depois de escolher; a escolhida vira o card 1 e vai no payload', async () => {
+    const a = api();
+    render(<BotReviewQueue api={a} currentUser="Victor" />);
+    const dialog = await openCard('C20 capas');
+    const picker = within(dialog).getByRole('region', { name: 'Escolha a capa' });
+    const options = within(picker).getAllByRole('radio');
+    expect(options).toHaveLength(3);
+    // Antes de escolher: carrossel só com os 2 cards, e Aprovar travado.
+    expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/2');
+    const approve = within(dialog).getByRole('button', { name: /Aprovar/ });
+    expect(approve).toBeDisabled();
+    expect(within(dialog).getByTestId('cover-hint')).toBeInTheDocument();
+
+    fireEvent.click(options[1]);
+    expect(options[1]).toHaveAttribute('aria-checked', 'true');
+    expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/3');
+    expect(within(dialog).getByAltText('Imagem 1 de 3')).toHaveAttribute('src', 'https://signed/capa2.png');
+    expect(approve).toBeEnabled();
+    fireEvent.click(approve);
+    await waitFor(() => expect(a.review).toHaveBeenCalledWith({
+      id: CAPAS, version: 1, decision: 'approve', comment: null, reviewer: 'Victor', cover_path: 'items/c/v1/capa2.png',
+    }));
+  });
+
+  it('pedir ajuste com capa escolhida manda a capa junto; sem opções, payload não leva cover_path', async () => {
+    const a = api();
+    render(<BotReviewQueue api={a} currentUser="Victor" />);
+    const dialog = await openCard('C20 capas');
+    fireEvent.click(within(dialog).getAllByRole('radio')[2]);
+    fireEvent.change(within(dialog).getByLabelText('Comentário para o bot'), { target: { value: 'Card 2 mais curto' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Pedir ajuste/ }));
+    await waitFor(() => expect(a.review).toHaveBeenCalledWith(expect.objectContaining({ decision: 'adjust', cover_path: 'items/c/v1/capa3.png' })));
+    cleanup();
+
+    const b = fakeApi();
+    render(<BotReviewQueue api={b} currentUser="Victor" />);
+    const reels = await openCard('R03 reels');
+    expect(within(reels).queryByRole('region', { name: 'Escolha a capa' })).toBeNull();
+    fireEvent.change(within(reels).getByLabelText('Comentário para o bot'), { target: { value: 'ok' } });
+    fireEvent.click(within(reels).getByRole('button', { name: /Pedir ajuste/ }));
+    await waitFor(() => expect(b.review).toHaveBeenCalled());
+    expect(b.review.mock.calls[0][0]).not.toHaveProperty('cover_path');
+  });
+
+  it('roteiro: vídeo de referência com player do YouTube acima do texto, com data e views', async () => {
+    const list = { ...LIST, items: [card({ id: ROTEIRO, code: 'R05', content_kind: 'roteiro', title: 'R05 roteiro', media_kind: 'none', media_count: 0 })] };
+    const get = vi.fn(async () => detail({
+      ...list.items[0], script: 'GANCHO: texto do roteiro',
+      inspiration: [{ url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', platform: 'YouTube', posted_at: '2026-11-25', views: 1240000 }],
+    }));
+    render(<BotReviewQueue api={fakeApi({ list: vi.fn(async () => list), get })} currentUser="Victor" />);
+    const dialog = await openCard('R05 roteiro');
+    const ref = within(dialog).getByRole('region', { name: 'Vídeo de referência' });
+    expect(within(ref).getByTitle('Vídeo de referência 1')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ');
+    expect(within(ref).getByText(/1,2 mi views/)).toBeInTheDocument();
+    const script = within(dialog).getByText('GANCHO: texto do roteiro');
+    expect(ref.compareDocumentPosition(script) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 

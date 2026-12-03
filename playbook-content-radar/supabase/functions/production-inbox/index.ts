@@ -57,7 +57,7 @@ function deps(keys: Array<[string, string]>): InboxDeps {
     async feed(since, originBot, limit) {
       let query = client
         .from('v_content_review_feed')
-        .select('review_id, created_at, decision, comment, reviewer, version, item_id, code, content_kind, origin_bot, title, status')
+        .select('review_id, created_at, decision, comment, reviewer, version, item_id, code, content_kind, origin_bot, title, status, cover_path')
         .gt('created_at', since)
         .order('created_at', { ascending: true })
         .order('review_id', { ascending: true })
@@ -70,7 +70,7 @@ function deps(keys: Array<[string, string]>): InboxDeps {
     async listApproved(limit) {
       const { data, error } = await client
         .from('content_production_items')
-        .select('id, code, content_kind, origin_bot, title, platform, caption, publish_date, version, attachments')
+        .select('id, code, content_kind, origin_bot, title, platform, caption, publish_date, version, attachments, cover_path')
         .eq('status', 'Aprovado')
         .not('code', 'is', null)
         .order('publish_date', { ascending: true, nullsFirst: false })

@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { BOT_REVIEWERS, TEAM_MEMBERS } from '../../../src/teamConfig.js';
 import {
   coverSource,
+  chosenCoverPath,
+  toCard,
   handleRoom,
   type ItemRow,
   LIST_LIMIT,
@@ -103,7 +105,7 @@ describe('parseRoomRequest', () => {
   const review = { action: 'review', id: ID, version: 2, decision: 'approve', reviewer: 'Victor' };
 
   it('review aprovado não exige comentário', () => {
-    expect(parseRoomRequest(review)).toEqual({ ...review, comment: null });
+    expect(parseRoomRequest(review)).toEqual({ ...review, comment: null, cover_path: null });
     expect(parseRoomRequest({ ...review, comment: '  Ótimo  ' })).toMatchObject({ comment: 'Ótimo' });
   });
 
@@ -143,6 +145,28 @@ describe('mídia e capa', () => {
     const atts = sortedAttachments([{ order: 2, path: 'c' }, { order: 0, path: 'a' }, { order: 2, path: 'd' }, 'lixo', { path: 'b', order: 1 }]);
     expect(atts.map((a) => a.path)).toEqual(['a', 'b', 'c', 'd']);
     expect(sortedAttachments(null)).toEqual([]);
+  });
+
+  it('review: cover_path opcional, só path do bucket', () => {
+    const review = { action: 'review', id: ID, version: 2, decision: 'approve', reviewer: 'Victor' };
+    expect(parseRoomRequest({ ...review, cover_path: 'items/a/v1/capa.png' })).toMatchObject({ cover_path: 'items/a/v1/capa.png' });
+    expect(parseRoomRequest({ ...review, cover_path: '' })).toMatchObject({ cover_path: null });
+    rejects({ ...review, cover_path: 'https://evil/x.png' }, /cover_path/);
+    rejects({ ...review, cover_path: 3 }, /cover_path/);
+  });
+
+  it('capa escolhida tem prioridade; opções não contam como mídia do post', () => {
+    const attachments = [
+      { kind: 'image', provider: 'storage', path: 'card1', order: 1 },
+      { kind: 'image', provider: 'storage', path: 'capaA', order: 1, role: 'cover_option' },
+      { kind: 'image', provider: 'storage', path: 'capaB', order: 2, role: 'cover_option' },
+    ];
+    expect(coverSource({ attachments, cover_path: 'capaB' })).toEqual({ path: 'capaB' });
+    expect(coverSource({ attachments, cover_path: 'card1' })).toEqual({ path: 'card1' });
+    expect(coverSource({ attachments: attachments.slice(1) })).toEqual({ path: 'capaA' });
+    expect(chosenCoverPath({ attachments, cover_path: 'sumiu' })).toBeNull();
+    expect(toCard({ id: ID, attachments, cover_path: 'capaA' } as any, null, 0))
+      .toMatchObject({ media_kind: 'image', media_count: 1, cover_option_count: 2, cover_path: 'capaA' });
   });
 
   it('capa: primeira imagem do bucket; senão cover_url; vídeo sozinho não tem capa', () => {
@@ -285,7 +309,7 @@ describe('handleRoom', () => {
   it('review: chama a RPC com o payload validado', async () => {
     const deps = fakeDeps();
     const res = await call({ action: 'review', id: ID, version: 2, decision: 'adjust', comment: ' Mais curto ', reviewer: 'Victor' }, deps);
-    expect(deps.reviewItem).toHaveBeenCalledWith({ id: ID, version: 2, decision: 'adjust', comment: 'Mais curto', reviewer: 'Victor' });
+    expect(deps.reviewItem).toHaveBeenCalledWith({ id: ID, version: 2, decision: 'adjust', comment: 'Mais curto', reviewer: 'Victor', cover_path: null });
     expect(res).toMatchObject({ status: 200, body: { ok: true, item: { status: 'Aprovado' } } });
   });
 

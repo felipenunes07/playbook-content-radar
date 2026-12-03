@@ -84,6 +84,7 @@ function deps(): RoomDeps {
         p_decision: input.decision,
         p_comment: input.comment,
         p_reviewer: input.reviewer,
+        p_cover_path: input.cover_path,
       });
       if (error) throw error;
       return data as ItemRow;
