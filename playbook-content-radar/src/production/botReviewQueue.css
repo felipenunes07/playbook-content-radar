@@ -1,7 +1,10 @@
 /* Revisão dos bots. A base visual vem de ideaProduction.css (classes ipw-*,
    iguais às da Sala de produção). Aqui só o que a Sala não tem: prévia de
    mídia, "o que mudou", status e os botões de decisão. Só variáveis do app
-   (src/styles.css :root); nenhuma cor solta. */
+   (src/styles.css :root); nenhuma cor solta.
+   Regra que muda algo de uma classe ipw-* vai prefixada com
+   .idea-production-workspace.brq: no build a ordem dos CSS muda e a regra
+   solta perde (no dev parece certo). Confira no `vite preview`. */
 
 /* abas: 7 status em vez das 4 etapas da Sala; rolam na horizontal se faltar espaço */
 .brq-stage-nav{display:flex;overflow-x:auto;scrollbar-width:none}
@@ -99,7 +102,10 @@
 .brq-mini-media .brq-video,.brq-mini-media a{grid-column:1/-1}
 
 /* decisão: rodapé do inspetor, botões grandes nas cores de voto */
-.brq-actions{display:block}
+/* Prefixo forte: no build, .ipw-inspector-actions (display:flex) vem depois
+   deste arquivo e venceria um .brq-actions solto, encolhendo o comentário. */
+.idea-production-workspace.brq .brq-actions{display:block}
+.idea-production-workspace.brq .brq-actions .brq-decision{width:100%}
 /* o rodapé da Sala deixa span/strong do primeiro bloco em display:block; aqui não */
 .brq-actions .brq-decision .brq-decision-label small{display:inline;margin:0;color:var(--linkedin-mid-gray);font-size:11px;font-weight:400;letter-spacing:0;text-transform:none}
 .brq-actions .brq-decision .brq-decision-label strong{display:inline;margin:0;color:var(--linkedin-dark-gray);font-size:11px}
@@ -288,8 +294,11 @@
   .idea-production-workspace.brq .brq-actions .brq-decision{grid-template-columns:1fr;grid-template-areas:"label" "text" "buttons";align-items:stretch}
   .idea-production-workspace.brq .brq-actions .brq-decision-buttons .brq-btn{flex:1}
 }
-@container brqdetail (max-width: 520px){
+/* O card da referência reage à largura dele: na coluna estreita, os botões
+   descem para uma linha própria e a data/views ficam numa linha só. */
+.idea-production-workspace.brq .brq-reference{container:brqref/inline-size}
+@container brqref (max-width: 560px){
   .idea-production-workspace.brq .brq-reference-card{grid-template-columns:auto minmax(0,1fr)}
-  .idea-production-workspace.brq .brq-reference-actions{grid-column:1/-1;justify-content:flex-start}
+  .idea-production-workspace.brq .brq-reference-actions{grid-column:1/-1;justify-content:flex-start;padding-top:8px;border-top:1px solid var(--ipw-line)}
 }
 
