@@ -7,14 +7,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  RefreshCw, Send, X, XCircle,
+  Maximize2, RefreshCw, Send, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
 import {
   DECIDABLE_STATUSES, DECISION_LABELS, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
   canReview, chosenCover, coverOptions, decisionBlock, embedUrl, formatDateTime, formatDay, formatViews, groupMedia, hostLabel,
-  isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff,
+  isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 
@@ -119,8 +119,40 @@ function Missing({ label = 'Arquivo indisponível. Recarregue para gerar um link
   return <div className="brq-missing"><AlertTriangle size={16} /> {label}</div>;
 }
 
+// Imagem grande em tela cheia. Esc fecha só ela (não o modal da grade embaixo).
+function Lightbox({ images, start, onClose }) {
+  const [index, setIndex] = useState(start);
+  const total = images.length;
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); onClose(); }
+      if (e.key === 'ArrowRight') setIndex((n) => Math.min(total - 1, n + 1));
+      if (e.key === 'ArrowLeft') setIndex((n) => Math.max(0, n - 1));
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose, total]);
+  const img = images[index];
+  const src = mediaSrc(img);
+  const label = `Imagem ${index + 1} de ${total}`;
+  return (
+    <div className="brq-lightbox" role="dialog" aria-modal="true" aria-label={label}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <button type="button" className="brq-lightbox-close" onClick={onClose} aria-label="Fechar imagem"><X size={20} /></button>
+      {total > 1 && <button type="button" className="brq-lightbox-nav is-prev" onClick={() => setIndex(index - 1)} disabled={index === 0} aria-label="Imagem anterior"><ChevronLeft size={24} /></button>}
+      <figure>
+        {src ? <img src={src} alt={label} /> : <Missing />}
+        <figcaption>{img?.role === 'cover' ? 'Capa · ' : ''}{index + 1}/{total}</figcaption>
+      </figure>
+      {total > 1 && <button type="button" className="brq-lightbox-nav is-next" onClick={() => setIndex(index + 1)} disabled={index === total - 1} aria-label="Próxima imagem"><ChevronRight size={24} /></button>}
+    </div>
+  );
+}
+
 export function Carousel({ images }) {
   const [index, setIndex] = useState(0);
+  const [zoom, setZoom] = useState(null);
+  const closeZoom = useCallback(() => setZoom(null), []);
   const trackRef = useRef(null);
   const total = images.length;
 
@@ -146,7 +178,13 @@ export function Carousel({ images }) {
           const src = mediaSrc(img);
           return (
             <figure className="brq-slide" key={img.path || img.url || i}>
-              {src ? <img src={src} alt={`Imagem ${i + 1} de ${total}`} loading={i < 2 ? 'eager' : 'lazy'} draggable={false} /> : <Missing />}
+              {src ? (
+                <button type="button" className="brq-slide-zoom" onClick={() => setZoom(i)} aria-label={`Ver imagem ${i + 1} em tela cheia`}>
+                  <img src={src} alt={`Imagem ${i + 1} de ${total}`} loading={i < 2 ? 'eager' : 'lazy'} draggable={false} />
+                  <span className="brq-slide-zoom-hint" aria-hidden="true"><Maximize2 size={14} /></span>
+                </button>
+              ) : <Missing />}
+              {img.role === 'cover' && <span className="brq-slide-tag" data-testid="cover-tag"><Check size={12} /> Capa</span>}
             </figure>
           );
         })}
@@ -160,6 +198,7 @@ export function Carousel({ images }) {
         </div>
       )}
       {total <= 1 && <span className="brq-counter" data-testid="carousel-counter">1/1</span>}
+      {zoom !== null && <Lightbox images={images} start={zoom} onClose={closeZoom} />}
     </div>
   );
 }
@@ -196,8 +235,8 @@ export function MediaPreview({ attachments, kind, title }) {
   return (
     <div className="brq-preview">
       {videos.map((v, i) => <VideoPlayer key={v.path || i} attachment={v} />)}
-      {images.length > 1 && <Carousel images={images} />}
-      {images.length === 1 && (mediaSrc(images[0]) ? <img className="brq-single-image" src={mediaSrc(images[0])} alt="Imagem do post" /> : <Missing />)}
+      {images.length > 1 && <Carousel key={images[0]?.path || images[0]?.url} images={images} />}
+      {images.length === 1 && <Carousel key={images[0]?.path || images[0]?.url} images={images} />}
       {links.map((l, i) => <LinkEmbed key={l.url || i} attachment={l} kind={kind} title={title} />)}
     </div>
   );
@@ -278,35 +317,51 @@ export function CoverPicker({ options, selected, onSelect, disabled }) {
   );
 }
 
+// Card discreto: miniatura, plataforma, data e views. O player só abre quando
+// pedem, para não empurrar o roteiro para baixo.
+function ReferenceItem({ link, index }) {
+  const [open, setOpen] = useState(false);
+  const href = safeHref(link.url);
+  const embed = referenceEmbed(href);
+  const thumb = referenceThumb(href);
+  const provider = link.platform || embed?.provider || hostLabel(href);
+  const meta = [link.posted_at && `postado em ${formatDay(link.posted_at)}`, formatViews(link.views)].filter(Boolean).join(' · ');
+  return (
+    <div className={`brq-reference-item ${open ? 'is-open' : ''}`}>
+      <div className="brq-reference-card">
+        <span className="brq-reference-thumb">
+          {thumb ? <img src={thumb} alt={`Miniatura do vídeo de referência ${index + 1}`} loading="lazy" /> : <PlayCircle size={20} />}
+        </span>
+        <span className="brq-reference-info"><strong>{provider}</strong>{meta && <small>{meta}</small>}</span>
+        <span className="brq-reference-actions">
+          {embed && (
+            <button type="button" className="brq-ref-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+              {open ? <><X size={13} /> Esconder vídeo</> : <><PlayCircle size={13} /> Assistir aqui</>}
+            </button>
+          )}
+          <a className="brq-ref-link" href={href} target="_blank" rel="noreferrer noopener">
+            <ExternalLink size={12} /> {embed ? `Abrir no ${embed.provider}` : `Abrir vídeo (${hostLabel(href)})`}
+          </a>
+        </span>
+      </div>
+      {open && embed && (
+        <div className={`brq-embed ${embed.vertical ? 'is-vertical' : ''}`}>
+          <iframe src={embed.src} title={`Vídeo de referência ${index + 1}`} loading="lazy"
+            allow="accelerometer; encrypted-media; picture-in-picture; fullscreen" allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin" />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ReferenceVideos({ items }) {
   const list = (Array.isArray(items) ? items : []).filter((l) => safeHref(l?.url));
   if (!list.length) return null;
   return (
     <section className="ipw-angle-block brq-reference" aria-label="Vídeo de referência">
       <span><PlayCircle size={12} /> {list.length === 1 ? 'Vídeo de referência' : `Vídeos de referência (${list.length})`}</span>
-      {list.map((l, i) => {
-        const href = safeHref(l.url);
-        const embed = referenceEmbed(href);
-        const meta = [l.platform || embed?.provider || hostLabel(href), l.posted_at && `postado em ${formatDay(l.posted_at)}`, formatViews(l.views)]
-          .filter(Boolean).join(' · ');
-        return (
-          <div className="brq-reference-item" key={href + i}>
-            {embed ? (
-              <div className={`brq-embed ${embed.vertical ? 'is-vertical' : ''}`}>
-                <iframe src={embed.src} title={`Vídeo de referência ${i + 1}`} loading="lazy"
-                  allow="accelerometer; encrypted-media; picture-in-picture; fullscreen" allowFullScreen
-                  referrerPolicy="strict-origin-when-cross-origin" />
-              </div>
-            ) : null}
-            <div className="brq-reference-meta">
-              <small>{meta}</small>
-              <a className="ipw-inline-link" href={href} target="_blank" rel="noreferrer noopener">
-                <ExternalLink size={12} /> {embed ? `Abrir no ${embed.provider}` : `Abrir vídeo (${hostLabel(href)})`}
-              </a>
-            </div>
-          </div>
-        );
-      })}
+      {list.map((l, i) => <ReferenceItem key={safeHref(l.url) + i} link={l} index={i} />)}
     </section>
   );
 }
@@ -481,10 +536,6 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   // Sem mídia (roteiro, ou entrega que ainda não subiu o arquivo), a coluna de
   // prévia ficaria vazia e espremeria o texto: o conteúdo ocupa a largura toda.
   const hasMedia = Boolean(item?.attachments?.length);
-  // O vídeo de referência fica na coluna da esquerda, no tamanho de celular,
-  // para não empurrar o roteiro para baixo.
-  const hasReference = (Array.isArray(item?.inspiration) ? item.inspiration : []).some((l) => safeHref(l?.url));
-  const hasSide = hasMedia || hasReference;
   const options = item ? coverOptions(item.attachments) : [];
   const media = item ? postMedia(item.attachments, cover) : [];
 
@@ -511,25 +562,19 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       {loading && !item && <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando prévia…</strong></div>}
 
       {item && (
-        <div className={`ipw-editorial-grid ${hasSide ? '' : 'is-text-only'}`}>
-          {hasSide && (
-            <section className="ipw-original-pane" aria-label={hasMedia ? 'Prévia' : 'Referência'}>
-              {hasMedia ? (
-                <>
-                  <div className="ipw-pane-label"><span>01</span><div><strong>Prévia</strong><small>Como o bot entregou</small></div></div>
-                  <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />
-                  <MediaPreview attachments={media} kind={item.content_kind} title={item.title} />
-                </>
-              ) : (
-                <div className="ipw-pane-label"><span>01</span><div><strong>Referência</strong><small>O vídeo que inspirou</small></div></div>
-              )}
-              <ReferenceVideos items={item.inspiration} />
+        <div className={`ipw-editorial-grid ${hasMedia ? '' : 'is-text-only'}`}>
+          {hasMedia && (
+            <section className="ipw-original-pane" aria-label="Prévia">
+              <div className="ipw-pane-label"><span>01</span><div><strong>Prévia</strong><small>Clique na imagem para ver grande</small></div></div>
+              <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />
+              <MediaPreview attachments={media} kind={item.content_kind} title={item.title} />
             </section>
           )}
           <section className="ipw-playbook-pane">
-            {hasSide && <div className="ipw-pane-label"><span>02</span><div><strong>{item.content_kind === 'roteiro' ? 'Roteiro' : 'Conteúdo'}</strong><small>Texto, fontes e histórico</small></div></div>}
+            {hasMedia && <div className="ipw-pane-label"><span>02</span><div><strong>Conteúdo</strong><small>Texto, fontes e histórico</small></div></div>}
             {!hasMedia && item.content_kind !== 'roteiro' && <Notice tone="warn">O bot ainda não enviou a mídia.</Notice>}
             <WhatChanged diff={diff} />
+            <ReferenceVideos items={item.inspiration} />
             {item.script && <Block title="Roteiro" icon={FileText}><p className="brq-pre">{item.script}</p></Block>}
             {item.caption && <Block title="Legenda"><p className="brq-pre">{item.caption}</p></Block>}
             <LinkList title="Fontes" items={item.source_links} render={(l, i) => {

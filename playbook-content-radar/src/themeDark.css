@@ -263,3 +263,13 @@
 .app-shell.theme-dark .brq .brq-modal-backdrop { background: rgba(0,0,0,.65); }
 .app-shell.theme-dark .brq .brq-modal { background: var(--cl-panel); box-shadow: 0 30px 80px rgba(0,0,0,.6); }
 .app-shell.theme-dark .brq .brq-modal-close { border-color: var(--cl-line); background: var(--cl-panel-2); color: var(--cl-text-2); }
+
+/* referência compacta */
+.app-shell.theme-dark .brq .brq-reference-card { border-color: var(--cl-line); background: var(--cl-panel-2); }
+.app-shell.theme-dark .brq .brq-reference-thumb { background: var(--cl-panel-3); color: var(--cl-muted); }
+.app-shell.theme-dark .brq .brq-reference-info strong { color: var(--cl-text); }
+.app-shell.theme-dark .brq .brq-reference-info small,
+.app-shell.theme-dark .brq .brq-ref-link { color: var(--cl-muted); }
+.app-shell.theme-dark .brq .brq-ref-btn { background: transparent; border-color: var(--cl-accent); color: var(--cl-accent); }
+.app-shell.theme-dark .brq .brq-ref-btn[aria-expanded="true"] { border-color: var(--cl-line); color: var(--cl-text-2); }
+

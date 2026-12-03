@@ -148,6 +148,12 @@ export function referenceEmbed(raw) {
   return null;
 }
 
+/** Miniatura pública do vídeo de referência (só o YouTube tem uma sem login). */
+export function referenceThumb(raw) {
+  const yt = youtubeId(raw);
+  return yt ? `https://i.ytimg.com/vi/${yt}/mqdefault.jpg` : null;
+}
+
 export const isVerticalLink = (attachment, kind) =>
   /\/shorts\//.test(String(attachment?.url || '')) || String(kind || '').startsWith('reels');
 
