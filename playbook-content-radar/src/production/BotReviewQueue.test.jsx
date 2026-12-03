@@ -116,7 +116,10 @@ describe('BotReviewQueue', () => {
     expect(videos[0]).toHaveAttribute('playsinline');
     expect(within(dialog).getByRole('link', { name: /Anúncio oficial/ })).toHaveAttribute('href', 'https://cursor.com/blog');
     const ref = within(dialog).getByRole('region', { name: 'Vídeo de referência' });
+    expect(within(ref).queryByTitle('Vídeo de referência 1')).toBeNull();
+    fireEvent.click(within(ref).getByRole('button', { name: /Assistir aqui/ }));
     expect(within(ref).getByTitle('Vídeo de referência 1')).toHaveAttribute('src', 'https://www.instagram.com/reel/ABC/embed/');
+    expect(within(ref).getByRole('button', { name: /Esconder vídeo/ })).toBeInTheDocument();
     expect(within(ref).getByRole('link', { name: /Abrir no Instagram/ })).toHaveAttribute('href', 'https://www.instagram.com/reel/ABC/');
     expect(within(ref).getByText(/182 mil views/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Roteiro deste conteúdo/)).toBeInTheDocument();
@@ -179,6 +182,19 @@ describe('BotReviewQueue', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Ir para imagem 7' }));
     expect(counter).toHaveTextContent('7/7');
     expect(within(dialog).getByRole('button', { name: 'Próxima imagem' })).toBeDisabled();
+  });
+
+  it('carrossel: clicar na imagem abre em tela cheia, com setas e Esc', async () => {
+    render(<BotReviewQueue api={fakeApi()} currentUser="Victor" />);
+    const dialog = await openCard('C12 carrossel');
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Ver imagem 1 em tela cheia' }));
+    const viewer = screen.getByRole('dialog', { name: 'Imagem 1 de 7' });
+    expect(within(viewer).getByRole('img')).toHaveAttribute('src', 'https://signed/0.png');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(screen.getByRole('dialog', { name: 'Imagem 2 de 7' })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: /Imagem \d de 7/ })).toBeNull();
+    expect(screen.getByRole('article', { name: 'Detalhe do conteúdo' })).toBeInTheDocument();
   });
 
   it('YouTube embute com youtube-nocookie e Drive com /preview', async () => {
@@ -252,6 +268,7 @@ describe('Capas e vídeo de referência', () => {
     expect(options[1]).toHaveAttribute('aria-checked', 'true');
     expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/3');
     expect(within(dialog).getByAltText('Imagem 1 de 3')).toHaveAttribute('src', 'https://signed/capa2.png');
+    expect(within(dialog).getByTestId('cover-tag')).toHaveTextContent('Capa');
     expect(approve).toBeEnabled();
     fireEvent.click(approve);
     await waitFor(() => expect(a.review).toHaveBeenCalledWith({
@@ -279,7 +296,7 @@ describe('Capas e vídeo de referência', () => {
     expect(b.review.mock.calls[0][0]).not.toHaveProperty('cover_path');
   });
 
-  it('roteiro: vídeo de referência numa coluna ao lado do texto, com data e views', async () => {
+  it('roteiro: vídeo de referência compacto acima do texto, com miniatura, data e views', async () => {
     const list = { ...LIST, items: [card({ id: ROTEIRO, code: 'R05', content_kind: 'roteiro', title: 'R05 roteiro', media_kind: 'none', media_count: 0 })] };
     const get = vi.fn(async () => detail({
       ...list.items[0], script: 'GANCHO: texto do roteiro',
@@ -288,13 +305,12 @@ describe('Capas e vídeo de referência', () => {
     render(<BotReviewQueue api={fakeApi({ list: vi.fn(async () => list), get })} currentUser="Victor" />);
     const dialog = await openCard('R05 roteiro');
     const ref = within(dialog).getByRole('region', { name: 'Vídeo de referência' });
-    expect(within(ref).getByTitle('Vídeo de referência 1')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ');
+    expect(within(ref).getByRole('img', { name: /Miniatura/ })).toHaveAttribute('src', 'https://i.ytimg.com/vi/aqz-KE-bpKQ/mqdefault.jpg');
     expect(within(ref).getByText(/1,2 mi views/)).toBeInTheDocument();
+    fireEvent.click(within(ref).getByRole('button', { name: /Assistir aqui/ }));
+    expect(within(ref).getByTitle('Vídeo de referência 1')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ');
     const script = within(dialog).getByText('GANCHO: texto do roteiro');
-    const side = within(dialog).getByRole('region', { name: 'Referência' });
-    expect(side).toContainElement(ref);
-    expect(side).not.toContainElement(script);
-    expect(side.compareDocumentPosition(script) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(ref.compareDocumentPosition(script) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
