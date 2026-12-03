@@ -287,9 +287,14 @@
   .idea-production-workspace.brq .ipw-original-pane{border-right:0;border-bottom:1px solid var(--ipw-line)}
   .idea-production-workspace.brq .ipw-original-pane .brq-preview{max-width:420px;margin:0 auto}
 }
-@container brqdetail (max-width: 760px){
-  .idea-production-workspace.brq .brq-actions .brq-decision{grid-template-columns:1fr;grid-template-areas:"label" "text" "buttons";align-items:stretch}
-  .idea-production-workspace.brq .brq-actions .brq-decision-buttons .brq-btn{flex:1}
+/* Rodapé: comentário em cima, botões fixos embaixo (alinhados à direita).
+   A caixa não muda de altura: o rodapé não sobe enquanto o Victor escreve. */
+.idea-production-workspace.brq .brq-actions .brq-decision{grid-template-columns:1fr;grid-template-areas:"label" "text" "buttons";align-items:stretch;gap:8px}
+.idea-production-workspace.brq .brq-actions .brq-decision textarea{height:56px;min-height:56px;resize:none}
+.idea-production-workspace.brq .brq-actions .brq-decision-buttons{justify-content:flex-end}
+.idea-production-workspace.brq .brq-actions .brq-decision-buttons .brq-btn{min-width:132px}
+@container brqdetail (max-width: 600px){
+  .idea-production-workspace.brq .brq-actions .brq-decision-buttons .brq-btn{flex:1;min-width:0}
 }
 /* O card da referência reage à largura dele: na coluna estreita, os botões
    descem para uma linha própria e a data/views ficam numa linha só. */
