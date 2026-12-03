@@ -315,3 +315,47 @@ describe('Revisão dos bots no padrão do app', () => {
     expect(detail).toHaveClass('ipw-inspector');
   });
 });
+
+describe('Revisão dos bots em grade', () => {
+  afterEach(() => { try { localStorage.clear(); } catch { /* sem storage */ } });
+
+  it('a lista continua o padrão; a grade mostra capas e abre o detalhe num modal', async () => {
+    const api = fakeApi({
+      list: vi.fn(async () => ({
+        ...LIST,
+        items: [...LIST.items, card({ id: '55555555-5555-4555-8555-555555555555', code: 'R10', content_kind: 'roteiro', title: 'R10 roteiro', media_kind: 'none', media_count: 0, excerpt: 'Esses quatro repositórios grátis' })],
+      })),
+    });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    await screen.findByRole('article', { name: 'Detalhe do conteúdo' });
+    expect(screen.getByRole('button', { name: 'Lista' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Grade' }));
+    const grid = await screen.findByRole('list', { name: 'Conteúdos em grade' });
+    expect(screen.queryByRole('article', { name: 'Detalhe do conteúdo' })).not.toBeInTheDocument();
+    expect(within(grid).getByRole('img', { name: 'Capa de C12 carrossel' })).toHaveAttribute('src', 'https://signed/1.png');
+    expect(within(grid).getByText('Esses quatro repositórios grátis')).toBeInTheDocument();
+    expect(within(grid).getByText('7 imagens')).toBeInTheDocument();
+
+    fireEvent.click(within(grid).getByRole('button', { name: /C12 carrossel/ }));
+    const modal = await screen.findByRole('dialog', { name: 'C12 carrossel' });
+    expect(await within(modal).findByTestId('carousel-counter')).toHaveTextContent('1/7');
+    expect(within(modal).getByRole('button', { name: /Aprovar/ })).toBeEnabled();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(localStorage.getItem('pb_brq_layout')).toBe('grade');
+  });
+
+  it('decidir no modal fecha e mostra o aviso', async () => {
+    const api = fakeApi();
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Grade' }));
+    fireEvent.click(within(await screen.findByRole('list', { name: 'Conteúdos em grade' })).getByRole('button', { name: /R03 reels/ }));
+    const modal = await screen.findByRole('dialog', { name: 'R03 reels' });
+    fireEvent.click(await within(modal).findByRole('button', { name: /Aprovar/ }));
+    await waitFor(() => expect(api.review).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(await screen.findByRole('status')).toHaveTextContent('R03 · Reels editado: aprovado.');
+  });
+});

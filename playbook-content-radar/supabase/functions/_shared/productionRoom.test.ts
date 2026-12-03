@@ -4,6 +4,7 @@ import {
   coverSource,
   chosenCoverPath,
   toCard,
+  excerpt,
   handleRoom,
   type ItemRow,
   LIST_LIMIT,
@@ -179,6 +180,15 @@ describe('mídia e capa', () => {
     ] })).toEqual({ url: 'https://i.ytimg.com/x.jpg' });
     expect(coverSource({ attachments: [{ kind: 'video', provider: 'storage', path: 'v.mp4', order: 0 }] })).toBeNull();
     expect(coverSource({ attachments: [{ kind: 'link', cover_url: 'javascript:alert(1)' }] })).toBeNull();
+  });
+
+  it('trecho do cartão: começo do roteiro, senão da legenda, sem quebras e cortado', () => {
+    expect(excerpt({ script: 'Linha 1\n\n  Linha 2', caption: 'legenda' })).toBe('Linha 1 Linha 2');
+    expect(excerpt({ script: '   ', caption: 'Só legenda' })).toBe('Só legenda');
+    expect(excerpt({ script: null, caption: null })).toBeNull();
+    const long = excerpt({ script: 'palavra '.repeat(100), caption: null }) as string;
+    expect(long.length).toBeLessThanOrEqual(241);
+    expect(long.endsWith('…')).toBe(true);
   });
 
   it('tipo de prévia', () => {

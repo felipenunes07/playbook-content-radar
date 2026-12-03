@@ -181,11 +181,20 @@ export type VersionRow = { version: number; snapshot: Record<string, unknown>; c
 export type ReviewRow = { id: string; version: number; decision: string; comment: string | null; reviewer: string; created_at: string };
 export type FacetRow = { status: string; content_kind: string | null; origin_bot: string | null; platform: string | null };
 
-/** Colunas da lista: leves (sem script, caption e links). */
+/** Colunas da lista: sem links; script e caption só viram o trecho do cartão. */
 export const LIST_COLUMNS =
-  'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, created_at, updated_at, parent_id, attachments, cover_path';
+  'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, created_at, updated_at, parent_id, attachments, cover_path, script, caption';
 export const DETAIL_COLUMNS =
-  `${LIST_COLUMNS}, script, caption, source_links, inspiration, scheduled_at, published_url`;
+  `${LIST_COLUMNS}, source_links, inspiration, scheduled_at, published_url`;
+
+const EXCERPT_MAX = 240;
+
+/** Começo do roteiro (ou da legenda) para a capa do cartão na grade. */
+export function excerpt(item: Pick<ItemRow, 'script' | 'caption'>): string | null {
+  const text = [item.script, item.caption].map((t) => (t ?? '').replace(/\s+/g, ' ').trim()).find(Boolean);
+  if (!text) return null;
+  return text.length > EXCERPT_MAX ? `${text.slice(0, EXCERPT_MAX).trimEnd()}…` : text;
+}
 
 export function sortedAttachments(list: unknown): Attachment[] {
   if (!Array.isArray(list)) return [];
@@ -254,6 +263,7 @@ export function toCard(item: ItemRow, coverUrl: string | null, reviewCount: numb
     cover_option_count: all.length - atts.length,
     cover_path: chosenCoverPath(item),
     cover_url: coverUrl,
+    excerpt: excerpt(item),
     review_count: reviewCount,
   };
 }
