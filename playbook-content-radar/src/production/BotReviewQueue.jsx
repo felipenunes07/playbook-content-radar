@@ -481,6 +481,10 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   // Sem mídia (roteiro, ou entrega que ainda não subiu o arquivo), a coluna de
   // prévia ficaria vazia e espremeria o texto: o conteúdo ocupa a largura toda.
   const hasMedia = Boolean(item?.attachments?.length);
+  // O vídeo de referência fica na coluna da esquerda, no tamanho de celular,
+  // para não empurrar o roteiro para baixo.
+  const hasReference = (Array.isArray(item?.inspiration) ? item.inspiration : []).some((l) => safeHref(l?.url));
+  const hasSide = hasMedia || hasReference;
   const options = item ? coverOptions(item.attachments) : [];
   const media = item ? postMedia(item.attachments, cover) : [];
 
@@ -507,19 +511,25 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       {loading && !item && <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando prévia…</strong></div>}
 
       {item && (
-        <div className={`ipw-editorial-grid ${hasMedia ? '' : 'is-text-only'}`}>
-          {hasMedia && (
-            <section className="ipw-original-pane">
-              <div className="ipw-pane-label"><span>01</span><div><strong>Prévia</strong><small>Como o bot entregou</small></div></div>
-              <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />
-              <MediaPreview attachments={media} kind={item.content_kind} title={item.title} />
+        <div className={`ipw-editorial-grid ${hasSide ? '' : 'is-text-only'}`}>
+          {hasSide && (
+            <section className="ipw-original-pane" aria-label={hasMedia ? 'Prévia' : 'Referência'}>
+              {hasMedia ? (
+                <>
+                  <div className="ipw-pane-label"><span>01</span><div><strong>Prévia</strong><small>Como o bot entregou</small></div></div>
+                  <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />
+                  <MediaPreview attachments={media} kind={item.content_kind} title={item.title} />
+                </>
+              ) : (
+                <div className="ipw-pane-label"><span>01</span><div><strong>Referência</strong><small>O vídeo que inspirou</small></div></div>
+              )}
+              <ReferenceVideos items={item.inspiration} />
             </section>
           )}
           <section className="ipw-playbook-pane">
-            {hasMedia && <div className="ipw-pane-label"><span>02</span><div><strong>Conteúdo</strong><small>Texto, fontes e histórico</small></div></div>}
+            {hasSide && <div className="ipw-pane-label"><span>02</span><div><strong>{item.content_kind === 'roteiro' ? 'Roteiro' : 'Conteúdo'}</strong><small>Texto, fontes e histórico</small></div></div>}
             {!hasMedia && item.content_kind !== 'roteiro' && <Notice tone="warn">O bot ainda não enviou a mídia.</Notice>}
             <WhatChanged diff={diff} />
-            <ReferenceVideos items={item.inspiration} />
             {item.script && <Block title="Roteiro" icon={FileText}><p className="brq-pre">{item.script}</p></Block>}
             {item.caption && <Block title="Legenda"><p className="brq-pre">{item.caption}</p></Block>}
             <LinkList title="Fontes" items={item.source_links} render={(l, i) => {

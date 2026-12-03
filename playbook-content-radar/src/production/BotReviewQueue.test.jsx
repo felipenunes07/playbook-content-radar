@@ -279,7 +279,7 @@ describe('Capas e vídeo de referência', () => {
     expect(b.review.mock.calls[0][0]).not.toHaveProperty('cover_path');
   });
 
-  it('roteiro: vídeo de referência com player do YouTube acima do texto, com data e views', async () => {
+  it('roteiro: vídeo de referência numa coluna ao lado do texto, com data e views', async () => {
     const list = { ...LIST, items: [card({ id: ROTEIRO, code: 'R05', content_kind: 'roteiro', title: 'R05 roteiro', media_kind: 'none', media_count: 0 })] };
     const get = vi.fn(async () => detail({
       ...list.items[0], script: 'GANCHO: texto do roteiro',
@@ -291,7 +291,10 @@ describe('Capas e vídeo de referência', () => {
     expect(within(ref).getByTitle('Vídeo de referência 1')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ');
     expect(within(ref).getByText(/1,2 mi views/)).toBeInTheDocument();
     const script = within(dialog).getByText('GANCHO: texto do roteiro');
-    expect(ref.compareDocumentPosition(script) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const side = within(dialog).getByRole('region', { name: 'Referência' });
+    expect(side).toContainElement(ref);
+    expect(side).not.toContainElement(script);
+    expect(side.compareDocumentPosition(script) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
