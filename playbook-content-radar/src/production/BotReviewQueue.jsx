@@ -6,7 +6,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
-  ExternalLink, FileText, GitCompare, History, Image as ImageIcon, Images, Layers, Link2, Loader2, PenLine, PlayCircle,
+  ExternalLink, FileText, GitCompare, History, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
   RefreshCw, Send, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
@@ -66,6 +66,50 @@ function BotCard({ card, selected, onOpen }) {
       </span>
       <ChevronRight size={16} className="ipw-chevron" />
     </button>
+  );
+}
+
+// Cartão da grade: a capa é a mídia (ou o começo do roteiro), como a biblioteca
+// do Content Lab. Clicar abre o mesmo detalhe da lista, num modal.
+function GridCard({ card, onOpen }) {
+  const Icon = KIND_ICON[card.content_kind] || FileText;
+  const hasMedia = card.media_kind && card.media_kind !== 'none';
+  return (
+    <li>
+      <button type="button" className="brq-grid-card" onClick={() => onOpen(card.id)}>
+        <span className={`brq-grid-cover ${card.cover_url ? 'has-image' : card.excerpt ? 'has-text' : ''}`}>
+          {card.cover_url ? <img src={card.cover_url} alt={`Capa de ${card.title}`} loading="lazy" />
+            : card.excerpt ? <span className="brq-grid-excerpt"><small>{kindLabel(card.content_kind)}</small>{card.excerpt}</span>
+              : <Icon size={26} />}
+          {hasMedia && <span className="brq-grid-badge">{mediaHint(card)}</span>}
+        </span>
+        <span className="brq-grid-body">
+          <span className="brq-grid-meta">{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)} · v{card.version}</span>
+          <strong>{card.title}</strong>
+          <span className="brq-grid-foot"><span>{card.origin_bot}</span><StatusText status={card.status} /></span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function GridModal({ title, onClose, children }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    ref.current?.focus?.();
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; };
+  }, [onClose]);
+  return (
+    <div className="brq-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="brq-modal" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
+        <button type="button" className="brq-modal-close" onClick={onClose} aria-label="Fechar"><X size={18} /></button>
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -327,6 +371,8 @@ function DecisionPanel({ item, currentUser, comment, setComment, busy, onDecide,
     return <div className="brq-decision-note">Este conteúdo está <strong>{statusLabel(item.status)}</strong> e não aceita mais decisão.</div>;
   }
   const blocked = (d) => busy || Boolean(decisionBlock(item, d, comment, currentUser, cover));
+  const hint = (d) => decisionBlock(item, d, comment, currentUser, cover) || undefined;
+  const icon = (d, Icon) => (busy === d ? <Loader2 size={15} className="brq-spin" /> : <Icon size={15} />);
   const needsCover = coverOptions(item.attachments).length > 0 && !cover;
   return (
     <div className="brq-decision">
@@ -336,16 +382,17 @@ function DecisionPanel({ item, currentUser, comment, setComment, busy, onDecide,
         {needsCover && <p className="brq-cover-hint" data-testid="cover-hint"><ImageIcon size={13} /> Escolha a capa para aprovar.</p>}
       </div>
       <textarea id="brq-comment" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={5000}
-        placeholder="Obrigatório para pedir ajuste ou reprovar" />
+        placeholder="O que o bot precisa mudar? Obrigatório para pedir ajuste ou reprovar." />
+      {/* Ordem da direita para a esquerda por peso: aprovar é a ação principal. */}
       <div className="brq-decision-buttons">
-        <button type="button" className="brq-btn is-approve" disabled={blocked('approve')} onClick={() => onDecide('approve')}>
-          {busy === 'approve' ? <Loader2 size={17} className="brq-spin" /> : <Check size={17} />} Aprovar
+        <button type="button" className="brq-btn is-reject" disabled={blocked('reject')} title={hint('reject')} onClick={() => onDecide('reject')}>
+          {icon('reject', X)} Reprovar
         </button>
-        <button type="button" className="brq-btn is-adjust" disabled={blocked('adjust')} onClick={() => onDecide('adjust')}>
-          {busy === 'adjust' ? <Loader2 size={17} className="brq-spin" /> : <PenLine size={17} />} Pedir ajuste
+        <button type="button" className="brq-btn is-adjust" disabled={blocked('adjust')} title={hint('adjust')} onClick={() => onDecide('adjust')}>
+          {icon('adjust', PenLine)} Pedir ajuste
         </button>
-        <button type="button" className="brq-btn is-reject" disabled={blocked('reject')} onClick={() => onDecide('reject')}>
-          {busy === 'reject' ? <Loader2 size={17} className="brq-spin" /> : <X size={17} />} Reprovar
+        <button type="button" className="brq-btn is-approve" disabled={blocked('approve')} title={hint('approve')} onClick={() => onDecide('approve')}>
+          {icon('approve', Check)} Aprovar
         </button>
       </div>
     </div>
@@ -434,6 +481,10 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   // Sem mídia (roteiro, ou entrega que ainda não subiu o arquivo), a coluna de
   // prévia ficaria vazia e espremeria o texto: o conteúdo ocupa a largura toda.
   const hasMedia = Boolean(item?.attachments?.length);
+  // O vídeo de referência fica na coluna da esquerda, no tamanho de celular,
+  // para não empurrar o roteiro para baixo.
+  const hasReference = (Array.isArray(item?.inspiration) ? item.inspiration : []).some((l) => safeHref(l?.url));
+  const hasSide = hasMedia || hasReference;
   const options = item ? coverOptions(item.attachments) : [];
   const media = item ? postMedia(item.attachments, cover) : [];
 
@@ -460,19 +511,25 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       {loading && !item && <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando prévia…</strong></div>}
 
       {item && (
-        <div className={`ipw-editorial-grid ${hasMedia ? '' : 'is-text-only'}`}>
-          {hasMedia && (
-            <section className="ipw-original-pane">
-              <div className="ipw-pane-label"><span>01</span><div><strong>Prévia</strong><small>Como o bot entregou</small></div></div>
-              <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />
-              <MediaPreview attachments={media} kind={item.content_kind} title={item.title} />
+        <div className={`ipw-editorial-grid ${hasSide ? '' : 'is-text-only'}`}>
+          {hasSide && (
+            <section className="ipw-original-pane" aria-label={hasMedia ? 'Prévia' : 'Referência'}>
+              {hasMedia ? (
+                <>
+                  <div className="ipw-pane-label"><span>01</span><div><strong>Prévia</strong><small>Como o bot entregou</small></div></div>
+                  <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />
+                  <MediaPreview attachments={media} kind={item.content_kind} title={item.title} />
+                </>
+              ) : (
+                <div className="ipw-pane-label"><span>01</span><div><strong>Referência</strong><small>O vídeo que inspirou</small></div></div>
+              )}
+              <ReferenceVideos items={item.inspiration} />
             </section>
           )}
           <section className="ipw-playbook-pane">
-            {hasMedia && <div className="ipw-pane-label"><span>02</span><div><strong>Conteúdo</strong><small>Texto, fontes e histórico</small></div></div>}
+            {hasSide && <div className="ipw-pane-label"><span>02</span><div><strong>{item.content_kind === 'roteiro' ? 'Roteiro' : 'Conteúdo'}</strong><small>Texto, fontes e histórico</small></div></div>}
             {!hasMedia && item.content_kind !== 'roteiro' && <Notice tone="warn">O bot ainda não enviou a mídia.</Notice>}
             <WhatChanged diff={diff} />
-            <ReferenceVideos items={item.inspiration} />
             {item.script && <Block title="Roteiro" icon={FileText}><p className="brq-pre">{item.script}</p></Block>}
             {item.caption && <Block title="Legenda"><p className="brq-pre">{item.caption}</p></Block>}
             <LinkList title="Fontes" items={item.source_links} render={(l, i) => {
@@ -497,6 +554,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
 // ─── tela ───────────────────────────────────────────────────────────────────
 
 const EMPTY_FILTERS = { content_kind: '', origin_bot: '', platform: '' };
+const LAYOUT_KEY = 'pb_brq_layout';
+const readLayout = () => { try { return localStorage.getItem(LAYOUT_KEY) === 'grade' ? 'grade' : 'lista'; } catch { return 'lista'; } };
 const DONE_TEXT = { approve: 'aprovado', adjust: 'voltou para ajuste', reject: 'reprovado' };
 
 export default function BotReviewQueue({ api, currentUser }) {
@@ -507,8 +566,17 @@ export default function BotReviewQueue({ api, currentUser }) {
   const [error, setError] = useState('');
   const [selectedId, setSelectedId] = useState(null);
   const [notice, setNotice] = useState('');
+  const [layout, setLayoutState] = useState(readLayout);
+  const [modalId, setModalId] = useState(null);
   const latest = useRef(0);
   const focusRef = useRef(null);
+
+  const setLayout = (next) => {
+    setLayoutState(next);
+    setModalId(null);
+    try { localStorage.setItem(LAYOUT_KEY, next); } catch { /* sem storage: vale só nesta aba */ }
+  };
+  const closeModal = useCallback(() => setModalId(null), []);
 
   const query = useMemo(() => Object.fromEntries(Object.entries({ status, ...filters }).filter(([, v]) => v)), [status, filters]);
   const queryKey = JSON.stringify(query);
@@ -549,6 +617,7 @@ export default function BotReviewQueue({ api, currentUser }) {
   };
 
   const onDecided = (decision, item) => {
+    setModalId(null);
     setNotice(`${item.code ? `${item.code} · ` : ''}${kindLabel(item.content_kind)}: ${DONE_TEXT[decision]}.`);
     load();
   };
@@ -556,6 +625,33 @@ export default function BotReviewQueue({ api, currentUser }) {
   const tabs = [...REVIEW_STATUSES.map((s) => ({ key: s, label: statusLabel(s), icon: STATUS_ICON[s], count: counts[s] || 0 })),
     { key: '', label: 'Todos', icon: Layers, count: data.facets?.total ?? 0 }];
   const activeLabel = status ? statusLabel(status) : 'Todos os conteúdos';
+  const emptyList = !error && (
+    <div className="ipw-list-empty"><CheckCircle2 size={20} /><strong>{status === QUEUE_STATUS ? 'Nada esperando o Victor agora' : 'Nada com esses filtros'}</strong><span>Quando um bot entregar, aparece aqui.</span></div>
+  );
+  const filtersBar = (
+    <div className="brq-filters">
+      <label className="ipw-search"><span>Tipo</span>
+        <select value={filters.content_kind} onChange={setFilter('content_kind')}>
+          <option value="">Todos</option>
+          {Object.entries(KIND_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+        </select>
+      </label>
+      <label className="ipw-search"><span>Bot</span>
+        <select value={filters.origin_bot} onChange={setFilter('origin_bot')}>
+          <option value="">Todos</option>
+          {(data.facets?.origin_bots || []).map((b) => <option key={b} value={b}>{b}</option>)}
+        </select>
+      </label>
+      <label className="ipw-search"><span>Plataforma</span>
+        <select value={filters.platform} onChange={setFilter('platform')}>
+          <option value="">Todas</option>
+          {(data.facets?.platforms || []).map((p) => <option key={p} value={p}>{p}</option>)}
+        </select>
+      </label>
+      {anyFilter && <button type="button" className="ipw-secondary-action" onClick={() => setFilters(EMPTY_FILTERS)}>Limpar filtros</button>}
+    </div>
+  );
+  const modalCard = modalId ? data.items.find((c) => c.id === modalId) : null;
 
   return (
     <section className="idea-production-workspace brq" aria-labelledby="brq-title">
@@ -568,7 +664,13 @@ export default function BotReviewQueue({ api, currentUser }) {
             {' '}Roteiros, Reels e carrosséis que os bots entregaram: aprove, peça ajuste ou reprove.
           </p>
         </div>
-        <div className="ipw-user-mode"><span>{canReview(currentUser) ? 'Revisando como' : 'Vendo como'}</span><strong>{currentUser}</strong></div>
+        <div className="brq-header-side">
+          <div className="brq-layout-toggle" role="group" aria-label="Visualização">
+            <button type="button" aria-pressed={layout === 'lista'} className={layout === 'lista' ? 'active' : ''} onClick={() => setLayout('lista')}><List size={15} /> Lista</button>
+            <button type="button" aria-pressed={layout === 'grade'} className={layout === 'grade' ? 'active' : ''} onClick={() => setLayout('grade')}><LayoutGrid size={15} /> Grade</button>
+          </div>
+          <div className="ipw-user-mode"><span>{canReview(currentUser) ? 'Revisando como' : 'Vendo como'}</span><strong>{currentUser}</strong></div>
+        </div>
       </header>
 
       <nav className="ipw-stage-nav brq-stage-nav" aria-label="Status">
@@ -583,53 +685,53 @@ export default function BotReviewQueue({ api, currentUser }) {
       {notice && <Notice tone="ok" onClose={() => setNotice('')}>{notice}</Notice>}
       {error && <Notice tone="error" onRetry={load}>Não consegui carregar os conteúdos dos bots: {error}</Notice>}
 
-      <div className="ipw-workspace">
-        <aside className="ipw-work-rail">
-          <div className="ipw-rail-header">
-            <div><span>Fila</span><strong>{activeLabel}</strong></div>
-            <span>{data.items.length}</span>
+      {layout === 'grade' ? (
+        <div className="brq-grid-view">
+          <div className="brq-grid-toolbar">
+            <div className="ipw-rail-header"><div><span>Fila</span><strong>{activeLabel}</strong></div><span>{data.items.length}</span></div>
+            {filtersBar}
           </div>
-          <div className="brq-filters">
-            <label className="ipw-search"><span>Tipo</span>
-              <select value={filters.content_kind} onChange={setFilter('content_kind')}>
-                <option value="">Todos</option>
-                {Object.entries(KIND_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-              </select>
-            </label>
-            <label className="ipw-search"><span>Bot</span>
-              <select value={filters.origin_bot} onChange={setFilter('origin_bot')}>
-                <option value="">Todos</option>
-                {(data.facets?.origin_bots || []).map((b) => <option key={b} value={b}>{b}</option>)}
-              </select>
-            </label>
-            <label className="ipw-search"><span>Plataforma</span>
-              <select value={filters.platform} onChange={setFilter('platform')}>
-                <option value="">Todas</option>
-                {(data.facets?.platforms || []).map((p) => <option key={p} value={p}>{p}</option>)}
-              </select>
-            </label>
-            {anyFilter && <button type="button" className="ipw-secondary-action" onClick={() => setFilters(EMPTY_FILTERS)}>Limpar filtros</button>}
-          </div>
-          <div className="ipw-work-list" aria-busy={loading}>
-            {loading && !data.items.length ? (
-              <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando…</strong></div>
-            ) : data.items.length ? data.items.map((card) => (
-              <BotCard key={card.id} card={card} selected={card.id === selectedId} onOpen={open} />
-            )) : !error && (
-              <div className="ipw-list-empty"><CheckCircle2 size={20} /><strong>{status === QUEUE_STATUS ? 'Nada esperando o Victor agora' : 'Nada com esses filtros'}</strong><span>Quando um bot entregar, aparece aqui.</span></div>
-            )}
-          </div>
-        </aside>
-
-        <main className="ipw-focus-area" ref={focusRef}>
-          {selectedId ? (
-            <BotReviewDetail key={selectedId} id={selectedId} api={api} currentUser={currentUser}
-              onDecided={onDecided} onChanged={load} onOpenItem={open} />
-          ) : (
-            <div className="ipw-focus-empty"><CheckCircle2 size={24} /><strong>Fila vazia</strong><span>Escolha outro status ou espere o próximo envio dos bots.</span></div>
+          {loading && !data.items.length ? (
+            <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando…</strong></div>
+          ) : data.items.length ? (
+            <ul className="brq-grid" aria-label="Conteúdos em grade" aria-busy={loading}>
+              {data.items.map((c) => <GridCard key={c.id} card={c} onOpen={setModalId} />)}
+            </ul>
+          ) : emptyList}
+          {modalId && (
+            <GridModal title={modalCard?.title || 'Conteúdo'} onClose={closeModal}>
+              <BotReviewDetail key={modalId} id={modalId} api={api} currentUser={currentUser}
+                onDecided={onDecided} onChanged={load} onOpenItem={setModalId} />
+            </GridModal>
           )}
-        </main>
-      </div>
+        </div>
+      ) : (
+        <div className="ipw-workspace">
+          <aside className="ipw-work-rail">
+            <div className="ipw-rail-header">
+              <div><span>Fila</span><strong>{activeLabel}</strong></div>
+              <span>{data.items.length}</span>
+            </div>
+            {filtersBar}
+            <div className="ipw-work-list" aria-busy={loading}>
+              {loading && !data.items.length ? (
+                <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando…</strong></div>
+              ) : data.items.length ? data.items.map((card) => (
+                <BotCard key={card.id} card={card} selected={card.id === selectedId} onOpen={open} />
+              )) : emptyList}
+            </div>
+          </aside>
+
+          <main className="ipw-focus-area" ref={focusRef}>
+            {selectedId ? (
+              <BotReviewDetail key={selectedId} id={selectedId} api={api} currentUser={currentUser}
+                onDecided={onDecided} onChanged={load} onOpenItem={open} />
+            ) : (
+              <div className="ipw-focus-empty"><CheckCircle2 size={24} /><strong>Fila vazia</strong><span>Escolha outro status ou espere o próximo envio dos bots.</span></div>
+            )}
+          </main>
+        </div>
+      )}
     </section>
   );
 }
