@@ -27,6 +27,17 @@ const slide = (i, total = 7, prefix = '') => {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 };
 
+const COVER_COLORS = ['#142033', '#0a66c2', '#0d8a5c', '#b25e00', '#c8372b'];
+const COVER_TEXT = ['O Cursor 3 mudou tudo', 'Parei de abrir 12 abas', 'O agente lê o repo', 'Cursor 3: vale a pena?', '7 coisas do Cursor 3'];
+const coverSvg = (i) => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350">
+<rect width="1080" height="1350" fill="${COVER_COLORS[i]}"/>
+<text x="90" y="200" font-family="Arial" font-size="52" fill="#ffffffaa">CAPA ${String.fromCharCode(65 + i)}</text>
+<text x="90" y="660" font-family="Arial" font-weight="bold" font-size="96" fill="#fff">${COVER_TEXT[i]}</text>
+<text x="90" y="1240" font-family="Arial" font-size="44" fill="#ffffffcc">@playbooklab · placeholder</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+};
+
 const ids = {
   roteiro: '11111111-1111-4111-8111-111111111111',
   reels: '22222222-2222-4222-8222-222222222222',
@@ -61,7 +72,7 @@ function seed() {
       source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }, { url: 'https://github.com/getcursor/cursor', label: 'GitHub' }],
       inspiration: [
         { url: 'https://www.instagram.com/reel/ABC123/', platform: 'Instagram', posted_at: '2026-11-28', views: 182000 },
-        { url: 'https://www.tiktok.com/@dev/video/123', platform: 'TikTok', posted_at: '2026-11-25', views: 1240000 },
+        { url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', platform: 'YouTube', posted_at: '2026-11-25', views: 1240000 },
       ],
       attachments: [],
     },
@@ -71,7 +82,10 @@ function seed() {
       script: null, caption: 'Salva para ler depois. Qual slide te surpreendeu?',
       source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }],
       inspiration: [{ url: 'https://x.com/someone/status/1', platform: 'X', posted_at: '2026-11-30', views: 54000 }],
-      attachments: Array.from({ length: 7 }, (_, i) => stored(`items/c12/v1/${i + 1}.png`, slide(i), { kind: 'image', mime: 'image/png', order: i, width: 1080, height: 1350 })),
+      attachments: [
+        ...Array.from({ length: 7 }, (_, i) => stored(`items/c12/v1/${i + 1}.png`, slide(i), { kind: 'image', mime: 'image/png', order: i, width: 1080, height: 1350 })),
+        ...Array.from({ length: 5 }, (_, i) => stored(`items/c12/v1/capa-${i + 1}.png`, coverSvg(i), { kind: 'image', mime: 'image/png', order: i, width: 1080, height: 1350, role: 'cover_option' })),
+      ],
     },
     {
       id: ids.video, code: 'V01', content_kind: 'video_longo', origin_bot: 'Showrunner', title: 'V01 - Tutorial completo do Cursor 3',
@@ -133,7 +147,7 @@ export function createDemoRoomApi() {
     async getVersions(itemId) { return db.versions.filter((v) => v.item_id === itemId); },
     async getReviews(itemId) { return db.reviews.filter((r) => r.item_id === itemId); },
     async signUrls(paths) { return Object.fromEntries(paths.filter((p) => FILES[p]).map((p) => [p, FILES[p]])); },
-    async reviewItem({ id, version, decision, comment, reviewer }) {
+    async reviewItem({ id, version, decision, comment, reviewer, cover_path: coverPath }) {
       const item = db.items.find((i) => i.id === id);
       if (!item) throw dbError('P0002', 'item não existe');
       if (item.id === ids.carrossel && conflictPending) {
@@ -147,7 +161,12 @@ export function createDemoRoomApi() {
       if (item.version !== version) throw dbError('PV409', `versão desatualizada: você viu a versão ${version}, a atual é a ${item.version}`);
       if (!['Aguardando Victor', 'Ajustar', 'Aprovado'].includes(item.status)) throw dbError('55000', `item está ${item.status}; não aceita decisão`);
       if (item.status === 'Aprovado' && decision === 'approve') throw dbError('55000', 'item já está Aprovado');
-      db.reviews.push({ id: `rv-${db.reviews.length + 1}`, item_id: id, version, decision, comment, reviewer, created_at: new Date().toISOString() });
+      const options = (item.attachments || []).filter((a) => a.role === 'cover_option').map((a) => a.path);
+      if (coverPath && !options.includes(coverPath)) throw dbError('22023', 'a capa escolhida não é uma das opções desta versão');
+      const effective = coverPath || (options.includes(item.cover_path) ? item.cover_path : null);
+      if (decision === 'approve' && options.length && !effective) throw dbError('22023', 'escolha a capa antes de aprovar');
+      if (effective) item.cover_path = effective;
+      db.reviews.push({ id: `rv-${db.reviews.length + 1}`, item_id: id, version, decision, comment, reviewer, cover_path: effective, created_at: new Date().toISOString() });
       item.status = STATUS_AFTER[decision];
       item.updated_at = new Date().toISOString();
       return item;

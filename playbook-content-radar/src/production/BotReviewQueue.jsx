@@ -6,15 +6,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
-  ExternalLink, FileText, GitCompare, History, Images, Layers, Link2, Loader2, PenLine, PlayCircle,
+  ExternalLink, FileText, GitCompare, History, Image as ImageIcon, Images, Layers, Link2, Loader2, PenLine, PlayCircle,
   RefreshCw, Send, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
 import {
   DECIDABLE_STATUSES, DECISION_LABELS, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
-  canReview, decisionBlock, embedUrl, formatDateTime, formatDay, formatViews, groupMedia, hostLabel,
-  isVerticalLink, kindLabel, mediaSrc, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff,
+  canReview, chosenCover, coverOptions, decisionBlock, embedUrl, formatDateTime, formatDay, formatViews, groupMedia, hostLabel,
+  isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 
@@ -209,6 +209,64 @@ function WhatChanged({ diff }) {
   );
 }
 
+// ─── capa e referência ──────────────────────────────────────────────────────
+
+export function CoverPicker({ options, selected, onSelect, disabled }) {
+  if (!options.length) return null;
+  return (
+    <section className="ipw-angle-block brq-cover-picker" aria-label="Escolha a capa">
+      <span><ImageIcon size={12} /> Escolha a capa · {options.length} {options.length === 1 ? 'opção' : 'opções'}</span>
+      <p className="brq-muted">{selected ? 'A capa escolhida vira o card 1 da prévia.' : 'Toque numa opção: ela vira o card 1 da prévia.'}</p>
+      <div className="brq-cover-grid" role="radiogroup" aria-label="Opções de capa">
+        {options.map((opt, i) => {
+          const src = mediaSrc(opt);
+          const isOn = opt.path === selected;
+          return (
+            <button type="button" key={opt.path || i} role="radio" aria-checked={isOn} disabled={disabled}
+              className={`brq-cover-option ${isOn ? 'is-selected' : ''}`} onClick={() => onSelect(isOn ? null : opt.path)}>
+              {src ? <img src={src} alt={`Opção de capa ${i + 1}`} loading="lazy" /> : <Missing />}
+              <small>{isOn ? <><Check size={12} /> Capa escolhida</> : `Opção ${i + 1}`}</small>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+export function ReferenceVideos({ items }) {
+  const list = (Array.isArray(items) ? items : []).filter((l) => safeHref(l?.url));
+  if (!list.length) return null;
+  return (
+    <section className="ipw-angle-block brq-reference" aria-label="Vídeo de referência">
+      <span><PlayCircle size={12} /> {list.length === 1 ? 'Vídeo de referência' : `Vídeos de referência (${list.length})`}</span>
+      {list.map((l, i) => {
+        const href = safeHref(l.url);
+        const embed = referenceEmbed(href);
+        const meta = [l.platform || embed?.provider || hostLabel(href), l.posted_at && `postado em ${formatDay(l.posted_at)}`, formatViews(l.views)]
+          .filter(Boolean).join(' · ');
+        return (
+          <div className="brq-reference-item" key={href + i}>
+            {embed ? (
+              <div className={`brq-embed ${embed.vertical ? 'is-vertical' : ''}`}>
+                <iframe src={embed.src} title={`Vídeo de referência ${i + 1}`} loading="lazy"
+                  allow="accelerometer; encrypted-media; picture-in-picture; fullscreen" allowFullScreen
+                  referrerPolicy="strict-origin-when-cross-origin" />
+              </div>
+            ) : null}
+            <div className="brq-reference-meta">
+              <small>{meta}</small>
+              <a className="ipw-inline-link" href={href} target="_blank" rel="noreferrer noopener">
+                <ExternalLink size={12} /> {embed ? `Abrir no ${embed.provider}` : `Abrir vídeo (${hostLabel(href)})`}
+              </a>
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
 // ─── detalhe ────────────────────────────────────────────────────────────────
 
 function Block({ title, icon: Icon, children }) {
@@ -261,19 +319,21 @@ function LinkList({ title, items, render }) {
   return <Block title={title}><ul className="brq-links">{items.map(render)}</ul></Block>;
 }
 
-function DecisionPanel({ item, currentUser, comment, setComment, busy, onDecide }) {
+function DecisionPanel({ item, currentUser, comment, setComment, busy, onDecide, cover }) {
   if (!canReview(currentUser)) {
     return <div className="brq-decision-note">Só {BOT_REVIEWERS.join(' ou ')} decidem. Você está como {currentUser || 'visitante'}.</div>;
   }
   if (!DECIDABLE_STATUSES.includes(item.status)) {
     return <div className="brq-decision-note">Este conteúdo está <strong>{statusLabel(item.status)}</strong> e não aceita mais decisão.</div>;
   }
-  const blocked = (d) => busy || Boolean(decisionBlock(item, d, comment, currentUser));
+  const blocked = (d) => busy || Boolean(decisionBlock(item, d, comment, currentUser, cover));
+  const needsCover = coverOptions(item.attachments).length > 0 && !cover;
   return (
     <div className="brq-decision">
       <div className="brq-decision-label">
         <label htmlFor="brq-comment">Comentário para o bot</label>
         <small>Decidindo como <strong>{currentUser}</strong> · versão {item.version}</small>
+        {needsCover && <p className="brq-cover-hint" data-testid="cover-hint"><ImageIcon size={13} /> Escolha a capa para aprovar.</p>}
       </div>
       <textarea id="brq-comment" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={5000}
         placeholder="Obrigatório para pedir ajuste ou reprovar" />
@@ -313,6 +373,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const [notice, setNotice] = useState(null);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(null);
+  const [cover, setCover] = useState(null);
   const latest = useRef(0);
 
   const load = useCallback(async () => {
@@ -321,7 +382,10 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     setError('');
     try {
       const result = await api.get(id);
-      if (ticket === latest.current) setData(result);
+      if (ticket === latest.current) {
+        setData(result);
+        setCover(chosenCover(result?.item));
+      }
       return result;
     } catch (err) {
       if (ticket === latest.current) setError(err?.message || String(err));
@@ -343,7 +407,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     setBusy(decision);
     setNotice(null);
     try {
-      await api.review(reviewPayload(data.item, decision, comment, currentUser));
+      const options = coverOptions(data.item.attachments);
+      await api.review(reviewPayload(data.item, decision, comment, currentUser, options.length ? cover : null));
       setComment('');
       onDecided(decision, data.item);
       await load();
@@ -369,6 +434,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   // Sem mídia (roteiro, ou entrega que ainda não subiu o arquivo), a coluna de
   // prévia ficaria vazia e espremeria o texto: o conteúdo ocupa a largura toda.
   const hasMedia = Boolean(item?.attachments?.length);
+  const options = item ? coverOptions(item.attachments) : [];
+  const media = item ? postMedia(item.attachments, cover) : [];
 
   return (
     <article className="ipw-inspector brq-inspector" aria-label="Detalhe do conteúdo">
@@ -397,23 +464,20 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
           {hasMedia && (
             <section className="ipw-original-pane">
               <div className="ipw-pane-label"><span>01</span><div><strong>Prévia</strong><small>Como o bot entregou</small></div></div>
-              <MediaPreview attachments={item.attachments} kind={item.content_kind} title={item.title} />
+              <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />
+              <MediaPreview attachments={media} kind={item.content_kind} title={item.title} />
             </section>
           )}
           <section className="ipw-playbook-pane">
             {hasMedia && <div className="ipw-pane-label"><span>02</span><div><strong>Conteúdo</strong><small>Texto, fontes e histórico</small></div></div>}
             {!hasMedia && item.content_kind !== 'roteiro' && <Notice tone="warn">O bot ainda não enviou a mídia.</Notice>}
             <WhatChanged diff={diff} />
+            <ReferenceVideos items={item.inspiration} />
             {item.script && <Block title="Roteiro" icon={FileText}><p className="brq-pre">{item.script}</p></Block>}
             {item.caption && <Block title="Legenda"><p className="brq-pre">{item.caption}</p></Block>}
             <LinkList title="Fontes" items={item.source_links} render={(l, i) => {
               const href = safeHref(l?.url);
               return <li key={i}>{href ? <a className="ipw-inline-link" href={href} target="_blank" rel="noreferrer noopener">{l.label || hostLabel(href)} <ExternalLink size={12} /></a> : <span>{l?.label || 'link inválido'}</span>}<small>{href && hostLabel(href)}</small></li>;
-            }} />
-            <LinkList title="Inspiração" items={item.inspiration} render={(l, i) => {
-              const href = safeHref(l?.url);
-              const meta = [l?.platform, formatDay(l?.posted_at), formatViews(l?.views)].filter(Boolean).join(' · ');
-              return <li key={i}>{href ? <a className="ipw-inline-link" href={href} target="_blank" rel="noreferrer noopener">{l.platform ? `Post no ${l.platform}` : hostLabel(href)} <ExternalLink size={12} /></a> : <span>link inválido</span>}<small>{meta}</small></li>;
             }} />
             <Related parent={data.parent} childItems={data.children} onOpenItem={onOpenItem} />
             <ReviewHistory reviews={data.reviews} />
@@ -423,7 +487,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
 
       {item && (
         <footer className="ipw-inspector-actions brq-actions">
-          <DecisionPanel item={item} currentUser={currentUser} comment={comment} setComment={setComment} busy={busy} onDecide={decide} />
+          <DecisionPanel item={item} currentUser={currentUser} comment={comment} setComment={setComment} busy={busy} onDecide={decide} cover={cover} />
         </footer>
       )}
     </article>
