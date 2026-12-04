@@ -141,7 +141,7 @@ describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entr
     expect(avatar.status).toBe(201);
     expect(avisos).toEqual([
       { url: WEBHOOKS['Carrossel Twitter'].url, body: {
-        event: 'pedido_do_roteiro', request_id: tweet.body.request.id, code: 'R10', target_kind: 'post_tweet',
+        type: 'pedido_do_roteiro', timestamp: expect.any(String), event: 'pedido_do_roteiro', request_id: tweet.body.request.id, code: 'R10', target_kind: 'post_tweet',
         title: 'R10 - Claude Code em 60s', comment: 'Só a frase do gancho', requested_by: 'Victor' } },
       { url: WEBHOOKS['Reels Avatar'].url, body: expect.objectContaining({ request_id: avatar.body.request.id, target_kind: 'reels_avatar', code: 'R10' }) },
     ]);
@@ -175,7 +175,9 @@ describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entr
     const pedidoAvatar = avisos[1].body.request_id;
     const res = await room({ action: 'notify_request', request_id: pedidoAvatar, reviewer: 'Victor' });
     expect(res).toEqual({ status: 200, body: { ok: true, notified: true } });
-    expect(avisos[2]).toEqual(avisos[1]);
+    // mesmo aviso; só o timestamp do envio muda
+    const semHora = (a: any) => ({ ...a, body: { ...a.body, timestamp: null } });
+    expect(semHora(avisos[2])).toEqual(semHora(avisos[1]));
   });
 
   it('5) o Carrossel Twitter entrega com o code do roteiro: liga ao roteiro, delivered vira true, a tela mostra "Já criado" e avisar de novo é recusado', async () => {

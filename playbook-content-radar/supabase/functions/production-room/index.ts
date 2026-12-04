@@ -126,8 +126,12 @@ function deps(): RoomDeps {
     webhooks,
     async postWebhook(url, init) {
       const res = await fetch(url, init);
-      await res.body?.cancel(); // só o status importa; libera a conexão
-      return { status: res.status };
+      if (res.ok) {
+        await res.body?.cancel(); // 2xx: só o status importa; libera a conexão
+        return { status: res.status };
+      }
+      const detail = (await res.text().catch(() => '')).replace(/\s+/g, ' ').trim();
+      return { status: res.status, detail };
     },
     warn,
   };

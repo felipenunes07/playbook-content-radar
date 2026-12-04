@@ -367,6 +367,9 @@ export const WEBHOOK_EVENT = 'pedido_do_roteiro';
 
 /** Corpo do aviso, pequeno de propósito: o roteiro inteiro o bot lê na ação `requests`. */
 export type WebhookPayload = {
+  // type e timestamp: convenção do Standard Webhooks (o OpenBot filtra eventos pelo type).
+  type: typeof WEBHOOK_EVENT;
+  timestamp: string;
   event: typeof WEBHOOK_EVENT;
   request_id: string;
   code: string | null;
@@ -447,6 +450,8 @@ export function parseBotWebhooks(raw: string | undefined | null, warn: (message:
 
 export function webhookPayload(request: RequestRow, roteiro: Pick<ItemRow, 'code' | 'title'>): WebhookPayload {
   return {
+    type: WEBHOOK_EVENT,
+    timestamp: new Date().toISOString(),
     event: WEBHOOK_EVENT,
     request_id: request.id,
     code: roteiro.code,
@@ -472,7 +477,7 @@ export async function notifyBot(deps: RoomDeps, bot: string, payload: WebhookPay
   const body = JSON.stringify(payload);
   let signature: Record<string, string>;
   try {
-    signature = await signWebhook(body, hook.secret, Date.now(), crypto.randomUUID());
+    signature = await signWebhook(body, hook.secret, Date.now(), `msg_${crypto.randomUUID()}`);
   } catch (error) {
     deps.warn(`production-room: não consegui assinar o aviso para "${bot}" (${(error as Error)?.name || 'erro'}); o bot vê o pedido na próxima consulta`);
     return false;
@@ -497,7 +502,9 @@ export async function notifyBot(deps: RoomDeps, bot: string, payload: WebhookPay
       timeout,
     ]);
     if (res.status >= 200 && res.status < 300) return true;
-    deps.warn(`production-room: a rotina de "${bot}" respondeu HTTP ${res.status}; o bot vê o pedido na próxima consulta`);
+    // O motivo da recusa vem no corpo da resposta (texto do OpenBot, não tem o nosso segredo).
+    const detail = res.detail ? `: ${res.detail.slice(0, 300)}` : '';
+    deps.warn(`production-room: a rotina de "${bot}" respondeu HTTP ${res.status}${detail}; o bot vê o pedido na próxima consulta`);
     return false;
   } catch (error) {
     // Só o tipo do erro: a mensagem do fetch pode trazer a URL da rotina.
@@ -535,7 +542,7 @@ export type RoomDeps = {
   /** Rotinas de webhook dos bots (segredo BOT_WEBHOOKS, já lido). */
   webhooks: BotWebhooks;
   /** POST na rotina (o fetch, no index.ts). Só o status importa. */
-  postWebhook(url: string, init: { method: 'POST'; headers: Record<string, string>; body: string; signal: AbortSignal }): Promise<{ status: number }>;
+  postWebhook(url: string, init: { method: 'POST'; headers: Record<string, string>; body: string; signal: AbortSignal }): Promise<{ status: number; detail?: string }>;
   /** Log de aviso. Nunca recebe o segredo nem a URL da rotina. */
   warn(message: string): void;
 };
