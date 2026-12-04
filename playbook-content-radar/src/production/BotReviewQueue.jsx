@@ -345,7 +345,14 @@ function ReferenceItem({ link, index }) {
         </span>
       </div>
       {open && embed && (
-        <div className={`brq-embed ${embed.vertical ? 'is-vertical' : ''}`}>
+        <div className={`brq-embed brq-embed-guarded ${embed.vertical ? 'is-vertical' : ''}`}>
+          {/* Fica atrás do player: só aparece se o navegador bloquear o iframe (bloqueador de anúncios,
+              proteção contra rastreamento). Quando o player carrega, ele cobre este aviso. */}
+          <p className="brq-embed-blocked">
+            O {embed.provider} não carregou aqui. O navegador pode estar bloqueando o player
+            (bloqueador de anúncios ou proteção contra rastreamento).
+            <a href={href} target="_blank" rel="noreferrer noopener"><ExternalLink size={12} /> Ver o vídeo no {embed.provider}</a>
+          </p>
           <iframe src={embed.src} title={`Vídeo de referência ${index + 1}`} loading="lazy"
             allow="accelerometer; encrypted-media; picture-in-picture; fullscreen" allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin" />

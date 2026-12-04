@@ -63,7 +63,7 @@ function seed() {
       parent_id: ids.roteiro, script: null,
       caption: 'O Cursor 3 agora edita o repositório inteiro. Testei por uma semana: o que melhorou, onde ainda erra e como usar amanhã.\n\nComente CURSOR que eu te mando o passo a passo.',
       source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }],
-      inspiration: [{ url: 'https://www.instagram.com/reel/ABC123/', platform: 'Instagram', posted_at: '2026-11-28', views: 182000 }],
+      inspiration: [{ url: 'https://www.instagram.com/reel/DfeW3F8PIsk/', platform: 'Instagram', posted_at: '2026-11-28', views: 182000 }],
       attachments: [stored('items/r03/v2/final.mp4', MP4, { kind: 'video', mime: 'video/mp4', order: 0, width: 1080, height: 1920 })],
     },
     {
@@ -73,7 +73,7 @@ function seed() {
       caption: 'Cursor 3: o que mudou de verdade (e onde ainda erra).',
       source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }, { url: 'https://github.com/getcursor/cursor', label: 'GitHub' }],
       inspiration: [
-        { url: 'https://www.instagram.com/reel/ABC123/', platform: 'Instagram', posted_at: '2026-11-28', views: 182000 },
+        { url: 'https://www.instagram.com/reel/DfeW3F8PIsk/', platform: 'Instagram', posted_at: '2026-11-28', views: 182000 },
         { url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', platform: 'YouTube', posted_at: '2026-11-25', views: 1240000 },
       ],
       attachments: [],

@@ -121,6 +121,9 @@ describe('BotReviewQueue', () => {
     expect(within(ref).getByTitle('Vídeo de referência 1')).toHaveAttribute('src', 'https://www.instagram.com/reel/ABC/embed/');
     expect(within(ref).getByRole('button', { name: /Esconder vídeo/ })).toBeInTheDocument();
     expect(within(ref).getByRole('link', { name: /Abrir no Instagram/ })).toHaveAttribute('href', 'https://www.instagram.com/reel/ABC/');
+    // aviso atrás do player: se o navegador bloquear o iframe, ainda dá para abrir o vídeo
+    expect(within(ref).getByText(/não carregou aqui/)).toBeInTheDocument();
+    expect(within(ref).getByRole('link', { name: /Ver o vídeo no Instagram/ })).toHaveAttribute('href', 'https://www.instagram.com/reel/ABC/');
     expect(within(ref).getByText(/182 mil views/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Roteiro deste conteúdo/)).toBeInTheDocument();
     // O que mudou: versão anterior ao lado da atual, com o comentário que pediu a mudança.
