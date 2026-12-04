@@ -170,16 +170,13 @@
 .idea-production-workspace.brq .is-text-only .ipw-playbook-pane{max-width:760px;padding-top:8px}
 .idea-production-workspace.brq .brq-inspector .ipw-angle-block .brq-pre{font-size:15px;line-height:1.75}
 
-/* decisão: rodapé preso no fim da tela, sem precisar rolar até o fim do roteiro */
-.idea-production-workspace.brq .brq-actions{position:sticky;bottom:0;z-index:2;box-shadow:0 -8px 24px rgba(20,32,51,.06)}
+/* decisão: rodapé no fim do conteúdo, aparece quando o Victor rola até embaixo (pedido do Felipe em 04/12: não fica preso na tela) */
 
 @media(max-width:760px){
   .idea-production-workspace.brq .brq-filters{grid-template-columns:1fr 1fr 1fr}
   .idea-production-workspace.brq .ipw-work-list{max-height:280px}
   .idea-production-workspace.brq .brq-inspector .ipw-inspector-header{padding:18px}
   .idea-production-workspace.brq .brq-inspector .ipw-inspector-title h2{font-size:19px}
-  /* no celular o rodapé tem ~200px e a barra do app já fica embaixo: volta a rolar junto */
-  .idea-production-workspace.brq .brq-actions{position:static;box-shadow:none}
 }
 
 /* escolha da capa */
@@ -302,3 +299,9 @@
   .idea-production-workspace.brq .brq-reference-actions{grid-column:1/-1;justify-content:flex-start;padding-top:8px;border-top:1px solid var(--ipw-line)}
 }
 
+
+/* player do vídeo de referência: aviso atrás do iframe, visível só se o navegador bloquear o player */
+.brq-embed-guarded{position:relative;background:var(--li-bg-dark);border-radius:var(--radius-sm)}
+.brq-embed-guarded iframe{position:relative;z-index:1;background:transparent}
+.brq-embed-blocked{position:absolute;inset:0;z-index:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;margin:0;padding:24px;color:#cfd6df;font-size:13px;line-height:1.5;text-align:center}
+.brq-embed-blocked a{display:inline-flex;align-items:center;gap:5px;padding:8px 12px;border-radius:8px;background:#fff;color:#142033;font-weight:800;text-decoration:none}
