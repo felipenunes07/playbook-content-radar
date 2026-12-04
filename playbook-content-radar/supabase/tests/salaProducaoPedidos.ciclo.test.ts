@@ -1,8 +1,9 @@
 // Ciclo do pedido a partir do roteiro com os handlers de verdade
 // (production-room e production-inbox) contra um Postgres de verdade (PGlite)
 // com todas as migrações da Sala de Produção. Sem storage: nada aqui sobe arquivo.
-//   Victor pede na tela → o bot certo lê em `requests` → entrega com upsert_item
-//   usando o code do roteiro → a tela mostra "Já criado" e o feed marca delivered.
+//   Victor pede na tela → o bot certo é avisado pela rotina de webhook (falsa
+//   aqui) → lê em `requests` → entrega com upsert_item usando o code do roteiro
+//   → a tela mostra "Já criado" e o feed marca delivered.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
@@ -17,9 +18,15 @@ const KEY_CARROSSEL = 'carrossel-twitter-chave-de-teste-01';
 const KEY_AVATAR = 'reels-avatar-chave-de-teste-000001';
 const KEYS = parseBotKeys(JSON.stringify({ [KEY_SHOW]: 'Showrunner', [KEY_CARROSSEL]: 'Carrossel Twitter', [KEY_AVATAR]: 'Reels Avatar' }));
 const unused = async (): Promise<never> => { throw new Error('não usado aqui'); };
+const WEBHOOKS = {
+  'Carrossel Twitter': { url: 'https://bots.example/rotinas/carrossel-twitter', secret: 'rotina-carrossel-segredo-de-teste' },
+  'Reels Avatar': { url: 'https://bots.example/rotinas/reels-avatar', secret: 'rotina-avatar-segredo-de-teste' },
+};
 
 describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entrega → tela mostra', { timeout: 60_000 }, () => {
   let db: PGlite;
+  // Avisos que a production-room mandou (url + corpo), no lugar do fetch.
+  const avisos: Array<{ url: string; body: Record<string, unknown> }> = [];
 
   // Como o PostgREST: roda como service_role e o JSON sai do to_jsonb.
   async function asService<T>(sql: string, params: unknown[] = []): Promise<T> {
@@ -69,6 +76,15 @@ describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entr
     requestDerivative: (input) => asService(
       `select to_jsonb(r) as j from public.request_content_derivative($1, $2, $3, $4) r`,
       [input.item_id, input.target_kind, input.comment, input.reviewer]),
+    getRequest: (id) => asService(
+      `select to_jsonb(x) as j from (select id, source_item_id, target_kind, target_bot, comment, requested_by, created_at
+         from public.content_production_requests where id = $1) x`, [id]),
+    webhooks: WEBHOOKS,
+    postWebhook: async (url, init) => {
+      avisos.push({ url, body: JSON.parse(init.body) });
+      return { status: 200 };
+    },
+    warn: () => {},
   };
 
   const inbox = async (key: string, body: Record<string, unknown>) =>
@@ -108,24 +124,32 @@ describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entr
     await db.close();
   });
 
-  it('1) roteiro sem pedido: os três tipos aparecem livres; nenhum bot tem pedido', async () => {
+  it('1) roteiro sem pedido: post tweet e Reels com avatar aparecem livres (sem carrossel); nenhum bot tem pedido', async () => {
     const res = await room({ action: 'get', id: roteiroId });
     expect(res.body.derivatives.map((d: any) => [d.target_kind, d.target_bot, d.request, d.delivered])).toEqual([
-      ['carrossel', 'Carrossel Twitter', null, null],
-      ['reels_avatar', 'Reels Avatar', null, null],
       ['post_tweet', 'Carrossel Twitter', null, null],
+      ['reels_avatar', 'Reels Avatar', null, null],
     ]);
     expect((await inbox(KEY_CARROSSEL, { action: 'requests', since })).body.items).toEqual([]);
   });
 
-  it('2) Victor pede carrossel e Reels com avatar; pedir de novo devolve o mesmo; o roteiro não muda', async () => {
-    const carrossel = await room({ action: 'request_derivative', item_id: roteiroId, target_kind: 'carrossel', comment: 'Foco no slide 3', reviewer: 'Victor' });
-    expect(carrossel.status).toBe(201);
-    expect(carrossel.body.request).toMatchObject({ target_kind: 'carrossel', target_bot: 'Carrossel Twitter', comment: 'Foco no slide 3', requested_by: 'Victor' });
+  it('2) Victor pede post tweet e Reels com avatar (cada bot é avisado); pedir de novo devolve o mesmo; carrossel é recusado; o roteiro não muda', async () => {
+    const tweet = await room({ action: 'request_derivative', item_id: roteiroId, target_kind: 'post_tweet', comment: 'Só a frase do gancho', reviewer: 'Victor' });
+    expect(tweet.status).toBe(201);
+    expect(tweet.body).toMatchObject({ notified: true, request: { target_kind: 'post_tweet', target_bot: 'Carrossel Twitter', comment: 'Só a frase do gancho', requested_by: 'Victor' } });
     const avatar = await room({ action: 'request_derivative', item_id: roteiroId, target_kind: 'reels_avatar', reviewer: 'Felipe' });
     expect(avatar.status).toBe(201);
-    const repetido = await room({ action: 'request_derivative', item_id: roteiroId, target_kind: 'carrossel', comment: 'outro', reviewer: 'Felipe' });
-    expect(repetido).toMatchObject({ status: 200, body: { created: false, request: { id: carrossel.body.request.id, comment: 'Foco no slide 3' } } });
+    expect(avisos).toEqual([
+      { url: WEBHOOKS['Carrossel Twitter'].url, body: {
+        event: 'pedido_do_roteiro', request_id: tweet.body.request.id, code: 'R10', target_kind: 'post_tweet',
+        title: 'R10 - Claude Code em 60s', comment: 'Só a frase do gancho', requested_by: 'Victor' } },
+      { url: WEBHOOKS['Reels Avatar'].url, body: expect.objectContaining({ request_id: avatar.body.request.id, target_kind: 'reels_avatar', code: 'R10' }) },
+    ]);
+    const repetido = await room({ action: 'request_derivative', item_id: roteiroId, target_kind: 'post_tweet', comment: 'outro', reviewer: 'Felipe' });
+    expect(repetido).toMatchObject({ status: 200, body: { created: false, notified: false, request: { id: tweet.body.request.id, comment: 'Só a frase do gancho' } } });
+    expect(avisos).toHaveLength(2);
+    const carrossel = await room({ action: 'request_derivative', item_id: roteiroId, target_kind: 'carrossel', reviewer: 'Victor' });
+    expect(carrossel).toMatchObject({ status: 400, body: { ok: false } });
     const naoPode = await room({ action: 'request_derivative', item_id: roteiroId, target_kind: 'post_tweet', reviewer: 'Ana' });
     expect(naoPode.status).toBe(403);
     const roteiro = await room({ action: 'get', id: roteiroId });
@@ -133,35 +157,45 @@ describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entr
   });
 
   it('3) cada bot só vê o seu pedido, com o roteiro junto; paginação com next_since', async () => {
-    const carrossel = await inbox(KEY_CARROSSEL, { action: 'requests', since });
-    expect(carrossel.body.items).toHaveLength(1);
-    expect(carrossel.body.items[0]).toMatchObject({
-      target_kind: 'carrossel', comment: 'Foco no slide 3', requested_by: 'Victor', delivered: false,
+    const tweet = await inbox(KEY_CARROSSEL, { action: 'requests', since });
+    expect(tweet.body.items).toHaveLength(1);
+    expect(tweet.body.items[0]).toMatchObject({
+      request_id: avisos[0].body.request_id,
+      target_kind: 'post_tweet', comment: 'Só a frase do gancho', requested_by: 'Victor', delivered: false,
       roteiro: { code: 'R10', title: 'R10 - Claude Code em 60s', script: 'GANCHO: ...', version: 1, source_links: [{ url: 'https://example.com/fonte', label: 'Fonte' }] },
     });
-    expect(carrossel.body.next_since).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+\+00:00$/);
-    expect((await inbox(KEY_CARROSSEL, { action: 'requests', since: carrossel.body.next_since })).body.items).toEqual([]);
+    expect(tweet.body.next_since).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+\+00:00$/);
+    expect((await inbox(KEY_CARROSSEL, { action: 'requests', since: tweet.body.next_since })).body.items).toEqual([]);
     const avatar = await inbox(KEY_AVATAR, { action: 'requests', since });
     expect(avatar.body.items.map((r: any) => r.target_kind)).toEqual(['reels_avatar']);
     expect((await inbox(KEY_SHOW, { action: 'requests', since })).body.items).toEqual([]);
   });
 
-  it('4) o Carrossel Twitter entrega com o code do roteiro: liga ao roteiro, delivered vira true e a tela mostra "Já criado"', async () => {
-    const entrega = await inbox(KEY_CARROSSEL, { action: 'upsert_item', item: { code: 'R10', content_kind: 'carrossel', title: 'R10 - carrossel' } });
+  it('4) "avisar de novo" reenvia o aviso de um pedido aberto', async () => {
+    const pedidoAvatar = avisos[1].body.request_id;
+    const res = await room({ action: 'notify_request', request_id: pedidoAvatar, reviewer: 'Victor' });
+    expect(res).toEqual({ status: 200, body: { ok: true, notified: true } });
+    expect(avisos[2]).toEqual(avisos[1]);
+  });
+
+  it('5) o Carrossel Twitter entrega com o code do roteiro: liga ao roteiro, delivered vira true, a tela mostra "Já criado" e avisar de novo é recusado', async () => {
+    const entrega = await inbox(KEY_CARROSSEL, { action: 'upsert_item', item: { code: 'R10', content_kind: 'post_tweet', title: 'R10 - post tweet' } });
     expect(entrega.status).toBe(201);
     expect(entrega.body.item.parent_id).toBe(roteiroId);
     const feed = await inbox(KEY_CARROSSEL, { action: 'requests', since });
     expect(feed.body.items[0].delivered).toBe(true);
     const tela = await room({ action: 'get', id: roteiroId });
     const byKind = Object.fromEntries(tela.body.derivatives.map((d: any) => [d.target_kind, d]));
-    expect(byKind.carrossel.delivered).toMatchObject({ id: entrega.body.item.id, code: 'R10', content_kind: 'carrossel', status: 'Aguardando Victor' });
+    expect(byKind.post_tweet.delivered).toMatchObject({ id: entrega.body.item.id, code: 'R10', content_kind: 'post_tweet', status: 'Aguardando Victor' });
     expect(byKind.reels_avatar).toMatchObject({ delivered: null, request: { target_bot: 'Reels Avatar', requested_by: 'Felipe' } });
-    expect(byKind.post_tweet).toMatchObject({ delivered: null, request: null });
+    const deNovo = await room({ action: 'notify_request', request_id: avisos[0].body.request_id, reviewer: 'Victor' });
+    expect(deNovo).toMatchObject({ status: 409, body: { code: 'delivered' } });
+    expect(avisos).toHaveLength(3);
   });
 
-  it('5) pedir a partir de algo que não é roteiro é recusado (400)', async () => {
-    const carrossel = await inbox(KEY_CARROSSEL, { action: 'upsert_item', item: { code: 'R10', content_kind: 'carrossel', title: 'R10 - carrossel' } });
-    const res = await room({ action: 'request_derivative', item_id: carrossel.body.item.id, target_kind: 'post_tweet', reviewer: 'Victor' });
+  it('6) pedir a partir de algo que não é roteiro é recusado (400)', async () => {
+    const tweet = await inbox(KEY_CARROSSEL, { action: 'upsert_item', item: { code: 'R10', content_kind: 'post_tweet', title: 'R10 - post tweet' } });
+    const res = await room({ action: 'request_derivative', item_id: tweet.body.item.id, target_kind: 'reels_avatar', reviewer: 'Victor' });
     expect(res).toMatchObject({ status: 400, body: { code: 'invalid' } });
     expect(res.body.error).toMatch(/roteiro/);
   });

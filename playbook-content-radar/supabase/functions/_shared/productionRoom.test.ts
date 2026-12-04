@@ -11,14 +11,17 @@ import {
   type ItemRow,
   LIST_LIMIT,
   mediaKind,
+  parseBotWebhooks,
   parseRoomRequest,
   REVIEWERS,
+  signWebhook,
   reviewErrorToResponse,
   RoomError,
   type RoomDeps,
   SIGNED_URL_TTL_SECONDS,
   sortedAttachments,
   summarizeFacets,
+  WEBHOOK_TIMEOUT_MS,
 } from './productionRoom.ts';
 
 const ID = '3ea01014-39a4-4def-997f-77b76b069fcd';
@@ -58,6 +61,10 @@ function fakeDeps(over: Partial<RoomDeps> = {}): RoomDeps {
       id: 'req-1', source_item_id: input.item_id, target_kind: input.target_kind, target_bot: 'Carrossel Twitter',
       comment: input.comment, requested_by: input.reviewer, created_at: '2026-12-04T10:00:00Z', created: true,
     })),
+    getRequest: vi.fn(async () => null),
+    webhooks: {},
+    postWebhook: vi.fn(async () => ({ status: 200 })),
+    warn: vi.fn(),
     ...over,
   };
 }
@@ -357,30 +364,38 @@ describe('handleRoom', () => {
 
 // ─── pedidos a partir do roteiro ────────────────────────────────────────────
 
-describe('request_derivative: o Victor pede carrossel, Reels com avatar ou post tweet', () => {
+describe('request_derivative: o Victor pede post tweet ou Reels com avatar', () => {
   const ROTEIRO = PARENT;
   const roteiro = (over: Partial<ItemRow> = {}) =>
     row({ id: ROTEIRO, code: 'R03', content_kind: 'roteiro', origin_bot: 'Showrunner', parent_id: null, status: 'Aprovado', version: 1, ...over });
 
-  it('tipos e bots: carrossel e post tweet com o Carrossel Twitter; Reels com avatar com o Reels Avatar', () => {
-    expect(DERIVATIVE_KINDS).toEqual(['carrossel', 'reels_avatar', 'post_tweet']);
-    expect(DERIVATIVE_BOTS).toEqual({ carrossel: 'Carrossel Twitter', reels_avatar: 'Reels Avatar', post_tweet: 'Carrossel Twitter' });
+  it('tipos e bots: post tweet com o Carrossel Twitter e Reels com avatar com o Reels Avatar; carrossel saiu', () => {
+    expect(DERIVATIVE_KINDS).toEqual(['post_tweet', 'reels_avatar']);
+    expect(DERIVATIVE_BOTS).toEqual({ post_tweet: 'Carrossel Twitter', reels_avatar: 'Reels Avatar' });
   });
 
   it('valida item_id, target_kind, comentário e campo extra', () => {
-    rejects({ action: 'request_derivative', item_id: 'x', target_kind: 'carrossel', reviewer: 'Victor' }, /item_id deve ser um uuid/);
-    rejects({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'video_longo', reviewer: 'Victor' }, /target_kind deve ser um destes/);
+    rejects({ action: 'request_derivative', item_id: 'x', target_kind: 'post_tweet', reviewer: 'Victor' }, /item_id deve ser um uuid/);
+    rejects({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'video_longo', reviewer: 'Victor' }, /target_kind deve ser um destes: post_tweet, reels_avatar/);
     rejects({ action: 'request_derivative', item_id: ROTEIRO, reviewer: 'Victor' }, /target_kind/);
-    rejects({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'carrossel', reviewer: 'Victor', comment: 'x'.repeat(5001) }, /5000/);
-    rejects({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'carrossel', reviewer: 'Victor', id: ROTEIRO }, /Campo não aceito em request_derivative: id/);
+    rejects({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'post_tweet', reviewer: 'Victor', comment: 'x'.repeat(5001) }, /5000/);
+    rejects({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'post_tweet', reviewer: 'Victor', id: ROTEIRO }, /Campo não aceito em request_derivative: id/);
     expect(parseRoomRequest({ action: 'request_derivative', item_id: ROTEIRO.toUpperCase(), target_kind: 'post_tweet', reviewer: 'Felipe', comment: '  ' }))
       .toEqual({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'post_tweet', comment: null, reviewer: 'Felipe' });
+  });
+
+  it('pedir carrossel não dá mais (400, sem chegar na RPC), mesmo o banco ainda aceitando', async () => {
+    const deps = fakeDeps();
+    const res = await call({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'carrossel', reviewer: 'Victor' }, deps);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/target_kind deve ser um destes: post_tweet, reels_avatar/);
+    expect(deps.requestDerivative).not.toHaveBeenCalled();
   });
 
   it('só quem decide pode pedir (403, sem chegar na RPC)', async () => {
     for (const reviewer of ['Ana', undefined, 'victor']) {
       const deps = fakeDeps();
-      const res = await call({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'carrossel', reviewer }, deps);
+      const res = await call({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'reels_avatar', reviewer }, deps);
       expect(res.status).toBe(403);
       expect(deps.requestDerivative).not.toHaveBeenCalled();
     }
@@ -388,21 +403,21 @@ describe('request_derivative: o Victor pede carrossel, Reels com avatar ou post 
 
   it('pedido novo é 201; pedir de novo o mesmo tipo devolve o existente com 200 (sem erro)', async () => {
     const deps = fakeDeps();
-    const novo = await call({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'carrossel', comment: ' Foco no slide 3 ', reviewer: 'Victor' }, deps);
-    expect(deps.requestDerivative).toHaveBeenCalledWith({ item_id: ROTEIRO, target_kind: 'carrossel', comment: 'Foco no slide 3', reviewer: 'Victor' });
+    const novo = await call({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'post_tweet', comment: ' Só a frase do gancho ', reviewer: 'Victor' }, deps);
+    expect(deps.requestDerivative).toHaveBeenCalledWith({ item_id: ROTEIRO, target_kind: 'post_tweet', comment: 'Só a frase do gancho', reviewer: 'Victor' });
     expect(novo).toEqual({
       status: 201,
-      body: { ok: true, created: true, request: {
-        id: 'req-1', target_kind: 'carrossel', target_bot: 'Carrossel Twitter', comment: 'Foco no slide 3', requested_by: 'Victor', created_at: '2026-12-04T10:00:00Z',
+      body: { ok: true, created: true, notified: false, request: {
+        id: 'req-1', target_kind: 'post_tweet', target_bot: 'Carrossel Twitter', comment: 'Só a frase do gancho', requested_by: 'Victor', created_at: '2026-12-04T10:00:00Z',
       } },
     });
     const existente = fakeDeps({ requestDerivative: vi.fn(async () => ({
-      id: 'req-1', source_item_id: ROTEIRO, target_kind: 'carrossel', target_bot: 'Carrossel Twitter', comment: 'Foco no slide 3',
+      id: 'req-1', source_item_id: ROTEIRO, target_kind: 'post_tweet', target_bot: 'Carrossel Twitter', comment: 'Só a frase do gancho',
       requested_by: 'Victor', created_at: '2026-12-04T10:00:00Z', created: false,
     })) });
-    const repetido = await call({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'carrossel', reviewer: 'Felipe' }, existente);
+    const repetido = await call({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'post_tweet', reviewer: 'Felipe' }, existente);
     expect(repetido.status).toBe(200);
-    expect(repetido.body).toMatchObject({ ok: true, created: false, request: { id: 'req-1', requested_by: 'Victor' } });
+    expect(repetido.body).toMatchObject({ ok: true, created: false, notified: false, request: { id: 'req-1', requested_by: 'Victor' } });
   });
 
   it('erros do banco: não é roteiro → 400, não existe → 404, não é de bot → 403, outro → 500 com mensagem do pedido', async () => {
@@ -415,13 +430,13 @@ describe('request_derivative: o Victor pede carrossel, Reels com avatar ou post 
   });
 
   it('get do roteiro: para cada tipo, o pedido e a entrega (filho de mesmo code e tipo)', async () => {
-    const carrossel = row({ id: CHILD, code: 'R03', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', parent_id: ROTEIRO, status: 'Aguardando Victor', version: 1 });
+    const tweet = row({ id: CHILD, code: 'R03', content_kind: 'post_tweet', origin_bot: 'Carrossel Twitter', parent_id: ROTEIRO, status: 'Aguardando Victor', version: 1 });
     const reels = row({ id: ID, code: 'R03', content_kind: 'reels_editado', parent_id: ROTEIRO });
     const deps = fakeDeps({
       getItem: vi.fn(async () => roteiro()),
-      getChildren: vi.fn(async () => [reels, carrossel]),
+      getChildren: vi.fn(async () => [reels, tweet]),
       getRequests: vi.fn(async () => [
-        { id: 'q1', source_item_id: ROTEIRO, target_kind: 'carrossel', target_bot: 'Carrossel Twitter', comment: null, requested_by: 'Victor', created_at: '2026-12-03T10:00:00Z' },
+        { id: 'q1', source_item_id: ROTEIRO, target_kind: 'post_tweet', target_bot: 'Carrossel Twitter', comment: null, requested_by: 'Victor', created_at: '2026-12-03T10:00:00Z' },
         { id: 'q2', source_item_id: ROTEIRO, target_kind: 'reels_avatar', target_bot: 'Reels Avatar', comment: 'Mais leve', requested_by: 'Felipe', created_at: '2026-12-04T09:00:00Z' },
       ]),
     });
@@ -429,32 +444,33 @@ describe('request_derivative: o Victor pede carrossel, Reels com avatar ou post 
     expect(deps.getRequests).toHaveBeenCalledWith(ROTEIRO);
     expect(body.derivatives).toEqual([
       {
-        target_kind: 'carrossel', target_bot: 'Carrossel Twitter',
-        request: { id: 'q1', target_kind: 'carrossel', target_bot: 'Carrossel Twitter', comment: null, requested_by: 'Victor', created_at: '2026-12-03T10:00:00Z' },
-        delivered: expect.objectContaining({ id: CHILD, code: 'R03', content_kind: 'carrossel', status: 'Aguardando Victor' }),
+        target_kind: 'post_tweet', target_bot: 'Carrossel Twitter',
+        request: { id: 'q1', target_kind: 'post_tweet', target_bot: 'Carrossel Twitter', comment: null, requested_by: 'Victor', created_at: '2026-12-03T10:00:00Z' },
+        delivered: expect.objectContaining({ id: CHILD, code: 'R03', content_kind: 'post_tweet', status: 'Aguardando Victor' }),
       },
       {
         target_kind: 'reels_avatar', target_bot: 'Reels Avatar',
         request: expect.objectContaining({ id: 'q2', comment: 'Mais leve', requested_by: 'Felipe' }),
         delivered: null,
       },
-      { target_kind: 'post_tweet', target_bot: 'Carrossel Twitter', request: null, delivered: null },
     ]);
   });
 
-  it('entrega sem pedido também aparece (o bot pode ter feito por conta própria); filho de outro code não conta', async () => {
+  it('entrega sem pedido também aparece (o bot pode ter feito por conta própria); filho de outro code não conta; carrossel antigo não vira linha', async () => {
     const deps = fakeDeps({
       getItem: vi.fn(async () => roteiro()),
       getChildren: vi.fn(async () => [
         row({ id: CHILD, code: 'R03', content_kind: 'post_tweet', parent_id: ROTEIRO }),
-        row({ id: ID, code: 'R99', content_kind: 'carrossel', parent_id: ROTEIRO }),
+        row({ id: ID, code: 'R99', content_kind: 'reels_avatar', parent_id: ROTEIRO }),
+        row({ id: ID, code: 'R03', content_kind: 'carrossel', parent_id: ROTEIRO }),
       ]),
     });
     const body = (await call({ action: 'get', id: ROTEIRO }, deps)).body as any;
+    expect(body.derivatives.map((d: any) => d.target_kind)).toEqual(['post_tweet', 'reels_avatar']);
     const byKind = Object.fromEntries(body.derivatives.map((d: any) => [d.target_kind, d]));
     expect(byKind.post_tweet.delivered).toMatchObject({ id: CHILD });
     expect(byKind.post_tweet.request).toBeNull();
-    expect(byKind.carrossel.delivered).toBeNull();
+    expect(byKind.reels_avatar.delivered).toBeNull();
   });
 
   it('get de item que não é roteiro: derivatives vazio e não lê pedidos', async () => {
@@ -462,5 +478,253 @@ describe('request_derivative: o Victor pede carrossel, Reels com avatar ou post 
     const body = (await call({ action: 'get', id: ID }, deps)).body as any;
     expect(body.derivatives).toEqual([]);
     expect(deps.getRequests).not.toHaveBeenCalled();
+  });
+});
+
+// ─── aviso ao bot pela rotina de webhook ────────────────────────────────────
+
+describe('aviso ao bot (rotina de webhook)', () => {
+  const ROTEIRO = PARENT;
+  const REQ = 'c2b7e7a4-1f0e-4c3a-9d2b-5e6f7a8b9c0d';
+  const KEY_TWEET = 'whsec_c2VncmVkby1kZS1hc3NpbmF0dXJhLWNhcnJvc3NlbA==';
+  const KEY_AVATAR = 'segredo-de-assinatura-avatar-0002';
+  const URL_TWEET = 'https://bots.example/rotinas/carrossel-twitter';
+  const URL_AVATAR = 'https://bots.example/rotinas/reels-avatar';
+  const WEBHOOKS = {
+    'Carrossel Twitter': { url: URL_TWEET, secret: KEY_TWEET },
+    'Reels Avatar': { url: URL_AVATAR, secret: KEY_AVATAR },
+  };
+  // Confere que o POST foi assinado com o segredo do bot sobre exatamente o corpo enviado, sem mandar o segredo.
+  const assinado = async (init: any, secret: string) => {
+    expect(Object.keys(init.headers).sort()).toEqual(['Content-Type', 'webhook-id', 'webhook-signature', 'webhook-timestamp']);
+    expect(init.headers['Content-Type']).toBe('application/json');
+    expect(init.headers['webhook-id']).toMatch(/^[0-9a-f-]{36}$/);
+    expect(init.headers['webhook-timestamp']).toMatch(/^\d{10}$/);
+    const esperado = await signWebhook(init.body, secret, Number(init.headers['webhook-timestamp']) * 1000, init.headers['webhook-id']);
+    expect(init.headers['webhook-signature']).toBe(esperado['webhook-signature']);
+    semSegredo(JSON.stringify(init.headers));
+  };
+  const roteiro = () => row({ id: ROTEIRO, code: 'R10', content_kind: 'roteiro', origin_bot: 'Showrunner', parent_id: null, status: 'Aprovado', version: 1, title: 'R10 - Claude Code em 60s' });
+  const pedido = (over = {}) => ({
+    id: REQ, source_item_id: ROTEIRO, target_kind: 'post_tweet', target_bot: 'Carrossel Twitter', comment: 'Só o gancho',
+    requested_by: 'Victor', created_at: '2026-12-04T10:00:00Z', ...over,
+  });
+  const novoPedido = (input: any) => ({
+    ...pedido({ target_kind: input.target_kind, target_bot: DERIVATIVE_BOTS[input.target_kind as 'post_tweet'], comment: input.comment, requested_by: input.reviewer }),
+    created: true,
+  });
+  const withHooks = (over: Partial<RoomDeps> = {}) => fakeDeps({
+    webhooks: WEBHOOKS, getItem: vi.fn(async () => roteiro()), requestDerivative: vi.fn(async (input) => novoPedido(input)), ...over,
+  });
+  const pedir = (deps: RoomDeps, kind = 'post_tweet') =>
+    call({ action: 'request_derivative', item_id: ROTEIRO, target_kind: kind, comment: 'Só o gancho', reviewer: 'Victor' }, deps);
+  const logged = (deps: RoomDeps) => (deps.warn as any).mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
+  const semSegredo = (text: string) => {
+    for (const secret of [KEY_TWEET, KEY_AVATAR, URL_TWEET, URL_AVATAR]) expect(text).not.toContain(secret);
+  };
+
+  describe('signWebhook (esquema Standard Webhooks; confirmar com a tela da rotina do OpenBot)', () => {
+    it('vetor fixo do Standard Webhooks: segredo whsec_ em base64', async () => {
+      expect(await signWebhook('{"test": 2432232314}', 'whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw', 1614265330_000, 'msg_p5jXN8AQM9LWM0D4loKWxJek')).toEqual({
+        'webhook-id': 'msg_p5jXN8AQM9LWM0D4loKWxJek',
+        'webhook-timestamp': '1614265330',
+        'webhook-signature': 'v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=',
+      });
+    });
+
+    it('segredo sem prefixo vira a chave em UTF-8; o timestamp vai em segundos (arredonda para baixo)', async () => {
+      expect(await signWebhook('{"a":1}', 'segredo-sem-prefixo', 1765000000_999, 'id-1')).toEqual({
+        'webhook-id': 'id-1',
+        'webhook-timestamp': '1765000000',
+        'webhook-signature': 'v1,gkddCNWjhXYHwxoakQdm2Ywjmw0e4Ah0w57tkMsdJYM=',
+      });
+    });
+
+    it('qualquer byte a mais no corpo muda a assinatura', async () => {
+      const a = await signWebhook('{"a":1}', 'segredo-sem-prefixo', 1765000000_000, 'id-1');
+      const b = await signWebhook('{"a": 1}', 'segredo-sem-prefixo', 1765000000_000, 'id-1');
+      expect(a['webhook-signature']).not.toBe(b['webhook-signature']);
+    });
+  });
+
+  describe('parseBotWebhooks (segredo BOT_WEBHOOKS)', () => {
+    it('lê url e secret por bot; ausente ou vazio = nenhum bot, sem aviso', () => {
+      const warn = vi.fn();
+      expect(parseBotWebhooks(JSON.stringify(WEBHOOKS), warn)).toEqual(WEBHOOKS);
+      expect(parseBotWebhooks(undefined, warn)).toEqual({});
+      expect(parseBotWebhooks('  ', warn)).toEqual({});
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('JSON inválido ou não-objeto: nenhum bot, com aviso (nunca lança)', () => {
+      const warn = vi.fn();
+      expect(parseBotWebhooks(`{"Carrossel Twitter": {"url": "${URL_TWEET}", "secret": "${KEY_TWEET}"`, warn)).toEqual({});
+      expect(parseBotWebhooks('[1, 2]', warn)).toEqual({});
+      expect(warn).toHaveBeenCalledTimes(2);
+      semSegredo(warn.mock.calls.join('\n'));
+    });
+
+    it('entrada sem url https ou sem secret válido: só esse bot fica de fora, e o log não mostra o segredo', () => {
+      const warn = vi.fn();
+      const hooks = parseBotWebhooks(JSON.stringify({
+        'Carrossel Twitter': { url: URL_TWEET, secret: KEY_TWEET },
+        'Reels Avatar': { url: 'http://inseguro.example/x', secret: KEY_AVATAR },
+        Showrunner: { url: URL_AVATAR, secret: '  ' },
+        'Reels Editor': { url: URL_AVATAR, secret: 'whsec_%%nao-e-base64%%' },
+        Antigo: { url: URL_AVATAR, key: KEY_AVATAR },
+        Outro: 'texto',
+      }), warn);
+      expect(hooks).toEqual({ 'Carrossel Twitter': { url: URL_TWEET, secret: KEY_TWEET } });
+      expect(warn).toHaveBeenCalledTimes(5);
+      expect(warn.mock.calls.join('\n')).toMatch(/"Reels Avatar"/);
+      semSegredo(warn.mock.calls.join('\n'));
+    });
+  });
+
+  describe('request_derivative avisa o bot do pedido novo', () => {
+    it('POST assinado na rotina do bot certo, com corpo exato; responde notified true sem vazar segredo nem URL', async () => {
+      const deps = withHooks();
+      const res = await pedir(deps);
+      expect(res.status).toBe(201);
+      expect(res.body.notified).toBe(true);
+      expect(deps.getItem).toHaveBeenCalledWith(ROTEIRO);
+      expect(deps.postWebhook).toHaveBeenCalledTimes(1);
+      const [url, init] = (deps.postWebhook as any).mock.calls[0];
+      expect(url).toBe(URL_TWEET);
+      expect(init.method).toBe('POST');
+      await assinado(init, KEY_TWEET);
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+      expect(JSON.parse(init.body)).toEqual({
+        event: 'pedido_do_roteiro', request_id: REQ, code: 'R10', target_kind: 'post_tweet', title: 'R10 - Claude Code em 60s',
+        comment: 'Só o gancho', requested_by: 'Victor',
+      });
+      semSegredo(JSON.stringify(res));
+      expect(deps.warn).not.toHaveBeenCalled();
+    });
+
+    it('Reels com avatar vai para a rotina do Reels Avatar, assinado com o segredo dele', async () => {
+      const deps = withHooks();
+      await pedir(deps, 'reels_avatar');
+      const [url, init] = (deps.postWebhook as any).mock.calls[0];
+      expect(url).toBe(URL_AVATAR);
+      await assinado(init, KEY_AVATAR);
+      expect(JSON.parse(init.body)).toMatchObject({ target_kind: 'reels_avatar' });
+    });
+
+    it('sem rotina configurada: o pedido continua 201, notified false e um aviso no log', async () => {
+      const deps = withHooks({ webhooks: {} });
+      const res = await pedir(deps);
+      expect(res).toMatchObject({ status: 201, body: { ok: true, created: true, notified: false } });
+      expect(deps.postWebhook).not.toHaveBeenCalled();
+      expect(logged(deps)).toMatch(/sem rotina de webhook para "Carrossel Twitter"/);
+    });
+
+    it('rotina responde erro (não-2xx): notified false, log com o status e sem segredo', async () => {
+      const deps = withHooks({ postWebhook: vi.fn(async () => ({ status: 500 })) });
+      const res = await pedir(deps);
+      expect(res).toMatchObject({ status: 201, body: { notified: false } });
+      expect(logged(deps)).toMatch(/HTTP 500/);
+      semSegredo(logged(deps));
+    });
+
+    it('rede fora: notified false; o log não repete a mensagem do fetch (ela traz a URL)', async () => {
+      const deps = withHooks({ postWebhook: vi.fn(async () => { throw new TypeError(`error sending request for url (${URL_TWEET}) secret=${KEY_TWEET}`); }) });
+      const res = await pedir(deps);
+      expect(res).toMatchObject({ status: 201, body: { notified: false } });
+      expect(logged(deps)).toMatch(/falhou \(TypeError\)/);
+      semSegredo(logged(deps));
+    });
+
+    it('rotina que não responde em 8 s: aborta, notified false e o pedido continua gravado', async () => {
+      // Só o relógio do setTimeout é falso: a assinatura (crypto.subtle) roda de verdade.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      try {
+        let signal: AbortSignal | undefined;
+        const deps = withHooks({ postWebhook: vi.fn((_url, init) => { signal = init.signal; return new Promise<{ status: number }>(() => {}); }) });
+        expect(WEBHOOK_TIMEOUT_MS).toBe(8000);
+        const pending = pedir(deps);
+        while (!signal) await new Promise((r) => setImmediate(r)); // espera o POST sair
+        await vi.advanceTimersByTimeAsync(WEBHOOK_TIMEOUT_MS - 1);
+        expect(signal?.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        const res = await pending;
+        expect(signal?.aborted).toBe(true);
+        expect(res).toMatchObject({ status: 201, body: { created: true, notified: false } });
+        expect(logged(deps)).toMatch(/passou de 8 s/);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('pedido repetido (created false): não avisa de novo', async () => {
+      const deps = withHooks({ requestDerivative: vi.fn(async (input) => ({ ...novoPedido(input), created: false })) });
+      const res = await pedir(deps);
+      expect(res).toMatchObject({ status: 200, body: { created: false, notified: false } });
+      expect(deps.postWebhook).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('notify_request: avisar o bot de novo', () => {
+    const avisar = (deps: RoomDeps, over: Record<string, unknown> = {}) =>
+      call({ action: 'notify_request', request_id: REQ, reviewer: 'Victor', ...over }, deps);
+
+    it('valida request_id, campo extra e quem pode avisar (403 sem ler nada)', async () => {
+      rejects({ action: 'notify_request', request_id: 'x', reviewer: 'Victor' }, /request_id deve ser um uuid/);
+      rejects({ action: 'notify_request', request_id: REQ, reviewer: 'Victor', target_kind: 'post_tweet' }, /Campo não aceito em notify_request: target_kind/);
+      expect(parseRoomRequest({ action: 'notify_request', request_id: REQ.toUpperCase(), reviewer: 'Felipe' }))
+        .toEqual({ action: 'notify_request', request_id: REQ, reviewer: 'Felipe' });
+      for (const reviewer of ['Ana', undefined]) {
+        const deps = withHooks();
+        expect((await avisar(deps, { reviewer })).status).toBe(403);
+        expect(deps.getRequest).not.toHaveBeenCalled();
+        expect(deps.postWebhook).not.toHaveBeenCalled();
+      }
+    });
+
+    it('pedido que não existe: 404', async () => {
+      const deps = withHooks();
+      expect(await avisar(deps)).toEqual({ status: 404, body: { ok: false, error: 'Pedido não encontrado', code: 'not_found' } });
+      expect(deps.postWebhook).not.toHaveBeenCalled();
+    });
+
+    it('pedido já entregue (filho com o code do roteiro e o tipo pedido): 409 e não avisa', async () => {
+      const deps = withHooks({
+        getRequest: vi.fn(async () => pedido()),
+        getChildren: vi.fn(async () => [row({ id: CHILD, code: 'R10', content_kind: 'post_tweet', parent_id: ROTEIRO })]),
+      });
+      const res = await avisar(deps);
+      expect(res).toMatchObject({ status: 409, body: { ok: false, code: 'delivered' } });
+      expect(deps.getChildren).toHaveBeenCalledWith(ROTEIRO);
+      expect(deps.postWebhook).not.toHaveBeenCalled();
+    });
+
+    it('pedido aberto: manda o mesmo aviso do pedido novo e responde { ok, notified }', async () => {
+      const deps = withHooks({
+        getRequest: vi.fn(async () => pedido()),
+        // Filho de outro tipo ou outro code não conta como entrega.
+        getChildren: vi.fn(async () => [
+          row({ id: CHILD, code: 'R10', content_kind: 'reels_avatar', parent_id: ROTEIRO }),
+          row({ id: ID, code: 'R99', content_kind: 'post_tweet', parent_id: ROTEIRO }),
+        ]),
+      });
+      const res = await avisar(deps);
+      expect(res).toEqual({ status: 200, body: { ok: true, notified: true } });
+      expect(deps.getRequest).toHaveBeenCalledWith(REQ);
+      const [url, init] = (deps.postWebhook as any).mock.calls[0];
+      expect(url).toBe(URL_TWEET);
+      await assinado(init, KEY_TWEET);
+      expect(JSON.parse(init.body)).toEqual({
+        event: 'pedido_do_roteiro', request_id: REQ, code: 'R10', target_kind: 'post_tweet', title: 'R10 - Claude Code em 60s',
+        comment: 'Só o gancho', requested_by: 'Victor',
+      });
+    });
+
+    it('sem rotina ou rotina com erro: 200 com notified false', async () => {
+      const semRotina = withHooks({ webhooks: {}, getRequest: vi.fn(async () => pedido()) });
+      expect(await avisar(semRotina)).toEqual({ status: 200, body: { ok: true, notified: false } });
+      const comErro = withHooks({ getRequest: vi.fn(async () => pedido()), postWebhook: vi.fn(async () => ({ status: 401 })) });
+      expect(await avisar(comErro)).toEqual({ status: 200, body: { ok: true, notified: false } });
+      semSegredo(logged(comErro));
+    });
   });
 });

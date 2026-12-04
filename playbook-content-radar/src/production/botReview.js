@@ -63,7 +63,7 @@ export function reviewPayload(item, decision, comment, reviewer, cover = null) {
 // ─── pedidos a partir do roteiro ────────────────────────────────────────────
 
 /** O que dá para pedir a partir de um roteiro, na ordem da tela (igual a DERIVATIVE_KINDS da função). */
-export const DERIVATIVE_KINDS = ['carrossel', 'reels_avatar', 'post_tweet'];
+export const DERIVATIVE_KINDS = ['post_tweet', 'reels_avatar'];
 
 /**
  * Estado de um tipo no bloco "Criar a partir deste roteiro". A entrega vale

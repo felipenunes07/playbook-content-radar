@@ -322,6 +322,9 @@
 .idea-production-workspace.brq .brq-btn.is-request{height:34px;padding:0 12px;border-color:var(--ipw-blue);color:var(--ipw-blue);font-size:12px}
 .idea-production-workspace.brq .brq-btn.is-request:hover:not(:disabled){background:var(--linkedin-blue-light)}
 .idea-production-workspace.brq .brq-btn.is-request:disabled{border-color:var(--linkedin-light-gray);color:var(--linkedin-mid-gray)}
+.idea-production-workspace.brq .brq-btn.is-nudge{height:30px;padding:0 10px;border-color:rgba(176,105,0,.35);background:#fff;color:var(--vote-amber);font-size:12px;font-weight:700}
+.idea-production-workspace.brq .brq-btn.is-nudge:hover:not(:disabled){border-color:var(--vote-amber)}
+.idea-production-workspace.brq .brq-btn.is-nudge:disabled{border-color:var(--linkedin-light-gray);background:transparent;color:var(--linkedin-mid-gray)}
 .brq-derivative-form{display:flex;flex-direction:column;gap:6px}
 .brq-derivative-form label{color:var(--linkedin-dark-gray);font-size:12px;font-weight:800}
 .brq-derivative-form label small{color:var(--linkedin-mid-gray);font-weight:400}
