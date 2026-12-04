@@ -273,3 +273,21 @@
 .app-shell.theme-dark .brq .brq-ref-btn { background: transparent; border-color: var(--cl-accent); color: var(--cl-accent); }
 .app-shell.theme-dark .brq .brq-ref-btn[aria-expanded="true"] { border-color: var(--cl-line); color: var(--cl-text-2); }
 
+
+/* Revisão dos bots: "Criar a partir deste roteiro" */
+.app-shell.theme-dark .brq .brq-derivative { border-color: var(--cl-line); background: var(--cl-panel-2); }
+.app-shell.theme-dark .brq .brq-derivative-icon { background: var(--cl-panel-3); color: var(--cl-muted); }
+.app-shell.theme-dark .brq .brq-derivative-copy strong { color: var(--cl-text); }
+.app-shell.theme-dark .brq .brq-derivative-copy small { color: var(--cl-muted); }
+.app-shell.theme-dark .brq .brq-derivative-copy small.brq-derivative-note { color: var(--cl-text-2); }
+.app-shell.theme-dark .brq .brq-derivative.is-requested { border-color: rgba(251, 191, 36, .3); background: var(--cl-panel-2); }
+.app-shell.theme-dark .brq .brq-derivative.is-requested .brq-derivative-icon { background: transparent; color: var(--vote-amber); }
+.app-shell.theme-dark .brq .brq-derivative.is-requested .brq-derivative-copy>small:first-of-type { color: var(--vote-amber); }
+.app-shell.theme-dark .brq .brq-derivative.is-delivered .brq-derivative-icon { background: var(--vote-green-bg); color: var(--vote-green); }
+.app-shell.theme-dark .brq .brq-btn.is-request:not(:disabled) { border-color: var(--cl-accent); color: var(--cl-accent); background: transparent; }
+.app-shell.theme-dark .brq .brq-btn.is-request:hover:not(:disabled) { background: var(--cl-accent-bg); }
+.app-shell.theme-dark .brq .brq-derivative-form label { color: var(--cl-text); }
+.app-shell.theme-dark .brq .brq-derivative-form label small { color: var(--cl-muted); }
+.app-shell.theme-dark .brq .brq-derivative-form textarea { border-color: var(--cl-line-strong); background: var(--cl-panel-2); color: var(--cl-text); }
+.app-shell.theme-dark .brq .brq-derivative-form textarea::placeholder { color: var(--cl-muted); }
+.app-shell.theme-dark .brq .brq-derivative-form textarea:focus { border-color: var(--cl-accent); box-shadow: 0 0 0 3px var(--cl-accent-bg); }

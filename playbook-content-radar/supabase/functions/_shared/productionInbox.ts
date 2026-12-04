@@ -242,6 +242,7 @@ export type FeedScope = { bot: string } | { all: true } | { own: true };
 export type InboxRequest =
   | { action: 'upsert_item'; item: UpsertItem }
   | { action: 'feed'; since: string; limit: number; scope: FeedScope }
+  | { action: 'requests'; since: string; limit: number }
   | { action: 'list_approved'; limit: number }
   | (ItemKey & { action: 'mark_scheduled'; scheduled_at: string })
   | (ItemKey & { action: 'mark_published'; published_url: string })
@@ -251,7 +252,7 @@ export type InboxRequest =
 
 const ACTIONS = [
   'upsert_item', 'request_upload', 'attach_file', 'add_link',
-  'feed', 'list_approved', 'mark_scheduled', 'mark_published',
+  'feed', 'list_approved', 'mark_scheduled', 'mark_published', 'requests',
 ];
 
 const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
@@ -360,6 +361,13 @@ export function parseInboxRequest(body: unknown): InboxRequest {
     if (bot && body.all === true) throw new InboxError('Use bot ou all, não os dois');
     const scope: FeedScope = bot ? { bot } : body.all === true ? { all: true } : { own: true };
     return { action, since, limit, scope };
+  }
+
+  // Pedidos do Victor para o bot da chave: sempre só os dele (sem bot/all).
+  if (action === 'requests') {
+    const since = isoDateTime(body.since, 'since', false);
+    const limit = int(body, 'limit', 1, FEED_MAX_LIMIT, false) ?? FEED_DEFAULT_LIMIT;
+    return { action, since, limit };
   }
 
   if (action === 'list_approved') {
@@ -496,6 +504,26 @@ export type FeedRow = {
   cover_path?: string | null;
 };
 
+/** Uma linha de v_content_request_feed (pedido do Victor + roteiro atual). */
+export type RequestFeedRow = {
+  request_id: string;
+  created_at: string;
+  target_kind: string;
+  target_bot: string;
+  comment: string | null;
+  requested_by: string;
+  source_item_id: string;
+  code: string;
+  title: string;
+  script: string | null;
+  caption: string | null;
+  source_links: unknown[] | null;
+  inspiration: unknown[] | null;
+  version: number;
+  status: string;
+  delivered: boolean;
+};
+
 export type ApprovedItem = {
   id: string;
   code: string;
@@ -522,6 +550,8 @@ export type InboxDeps = {
   uuid(): string;
   /** v_content_review_feed com created_at > since, em ordem crescente. originBot null = todos. */
   feed(since: string, originBot: string | null, limit: number): Promise<FeedRow[]>;
+  /** v_content_request_feed do bot com created_at > since, em ordem crescente. */
+  requests(since: string, targetBot: string, limit: number): Promise<RequestFeedRow[]>;
   /** Itens com status Aprovado e code, por data sugerida. */
   listApproved(limit: number): Promise<ApprovedItem[]>;
   /** Links assinados de leitura. Path sem link fica fora do mapa. */
@@ -741,6 +771,38 @@ export async function handleInbox(
           body: {
             ok: true,
             items: rows,
+            next_since: rows.length ? rows[rows.length - 1].created_at : req.since,
+            has_more: rows.length === req.limit,
+          },
+        };
+      }
+
+      case 'requests': {
+        const rows = await deps.requests(req.since, bot, req.limit);
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            items: rows.map((r) => ({
+              request_id: r.request_id,
+              created_at: r.created_at,
+              target_kind: r.target_kind,
+              comment: r.comment,
+              requested_by: r.requested_by,
+              // true: já existe item com o code do roteiro e este target_kind
+              // (o bot pode ter entregue antes); não precisa montar de novo.
+              delivered: r.delivered,
+              roteiro: {
+                code: r.code,
+                title: r.title,
+                script: r.script,
+                caption: r.caption,
+                source_links: r.source_links ?? [],
+                inspiration: r.inspiration ?? [],
+                version: r.version,
+                status: r.status,
+              },
+            })),
             next_since: rows.length ? rows[rows.length - 1].created_at : req.since,
             has_more: rows.length === req.limit,
           },

@@ -300,6 +300,41 @@
 }
 
 
+/* "Criar a partir deste roteiro": uma linha por tipo (livre, pedido, entregue),
+   no formato do card da referência. O estado fica à direita, onde o olho
+   procura a ação. */
+.idea-production-workspace.brq .brq-derivatives{display:flex;flex-direction:column;gap:10px}
+.idea-production-workspace.brq .brq-derivatives>.brq-muted{margin:0}
+.brq-derivative-list{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
+.brq-derivative{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--ipw-line);border-radius:10px;background:#fbfcfe}
+.brq-derivative-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;background:#e8edf4;color:#607188}
+.brq-derivative-copy{min-width:0;display:flex;flex-direction:column;gap:2px}
+.brq-derivative-copy strong{color:#1b2c42;font-size:13px}
+.brq-derivative-copy small{display:inline-flex;align-items:center;gap:4px;color:#76869a;font-size:12px}
+.brq-derivative-copy small.brq-derivative-note{display:block;color:#40536a;font-style:italic}
+.brq-derivative.is-requested{border-color:rgba(176,105,0,.35);background:var(--vote-amber-bg)}
+.brq-derivative.is-requested .brq-derivative-icon{background:transparent;color:var(--vote-amber)}
+.brq-derivative.is-requested .brq-derivative-copy>small:first-of-type{color:var(--vote-amber);font-weight:700}
+.brq-derivative.is-delivered .brq-derivative-icon{background:var(--vote-green-bg);color:var(--vote-green)}
+.brq-derivative-open{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:32px;padding:0 10px;border:1px solid var(--vote-green);border-radius:8px;background:transparent;color:var(--vote-green);font-family:var(--font-body);font-size:12px;font-weight:750;text-align:left;cursor:pointer}
+.brq-derivative-open:hover{background:var(--vote-green-bg)}
+.brq-derivative-open:focus-visible{outline:2px solid var(--linkedin-blue);outline-offset:2px}
+.idea-production-workspace.brq .brq-btn.is-request{height:34px;padding:0 12px;border-color:var(--ipw-blue);color:var(--ipw-blue);font-size:12px}
+.idea-production-workspace.brq .brq-btn.is-request:hover:not(:disabled){background:var(--linkedin-blue-light)}
+.idea-production-workspace.brq .brq-btn.is-request:disabled{border-color:var(--linkedin-light-gray);color:var(--linkedin-mid-gray)}
+.brq-derivative-form{display:flex;flex-direction:column;gap:6px}
+.brq-derivative-form label{color:var(--linkedin-dark-gray);font-size:12px;font-weight:800}
+.brq-derivative-form label small{color:var(--linkedin-mid-gray);font-weight:400}
+.brq-derivative-form textarea{width:100%;min-height:42px;padding:10px 12px;border:1px solid var(--linkedin-light-gray);border-radius:8px;background:var(--li-bg-light);color:var(--linkedin-dark-gray);font-family:var(--font-body);font-size:14px;line-height:1.4;resize:vertical}
+.brq-derivative-form textarea:focus{outline:0;border-color:var(--linkedin-blue);box-shadow:0 0 0 3px var(--linkedin-blue-light)}
+.idea-production-workspace.brq .brq-derivatives .brq-notice{margin:0}
+/* Coluna estreita: o botão ou o "Já criado" desce para a linha de baixo. */
+.idea-production-workspace.brq .brq-derivatives{container:brqderiv/inline-size}
+@container brqderiv (max-width: 520px){
+  .idea-production-workspace.brq .brq-derivative{grid-template-columns:auto minmax(0,1fr)}
+  .idea-production-workspace.brq .brq-derivative>button{grid-column:1/-1;justify-self:start}
+}
+
 /* player do vídeo de referência: aviso atrás do iframe, visível só se o navegador bloquear o player */
 .brq-embed-guarded{position:relative;background:var(--li-bg-dark);border-radius:var(--radius-sm)}
 .brq-embed-guarded iframe{position:relative;z-index:1;background:transparent}

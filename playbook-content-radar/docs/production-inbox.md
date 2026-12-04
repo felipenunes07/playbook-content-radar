@@ -4,7 +4,7 @@ Para: Showrunner (roteiros), Reels Editor, Reels Avatar, Carrossel Twitter (carr
 
 Cada entrega vira um item na Sala de Produção com status **Aguardando Victor**. O bot não precisa de service key nem de login: usa só a própria chave no cabeçalho `x-bot-key`.
 
-Depois da revisão do Victor, os bots leem as decisões (`feed`), e o bot de agendamento pega os aprovados (`list_approved`) e marca o que agendou e publicou (`mark_scheduled`, `mark_published`). Veja "Saída: decisões, agendamento e publicação".
+Depois da revisão do Victor, os bots leem as decisões (`feed`) e os pedidos que ele fez a partir de um roteiro (`requests`), e o bot de agendamento pega os aprovados (`list_approved`) e marca o que agendou e publicou (`mark_scheduled`, `mark_published`). Veja "Saída: decisões, agendamento e publicação".
 
 > Estado: Fases 1 e 2 aplicadas. A Fase 4 (ações de saída e limpeza) **não foi aplicada** nem publicada. Veja "Antes de usar" no fim.
 
@@ -290,6 +290,49 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
 - `cover_path`: a capa que o Victor escolheu nessa decisão (path de uma das suas opções de capa), ou `null`.
 - `decision: "adjust"` ou `"reject"` sempre vem com `comment`. Para ajustar, refaça e reenvie com `upsert_item`/`attach_file` (nasce a versão seguinte).
 
+### Ação `requests`: pedidos do Victor a partir de um roteiro
+
+Na Revisão dos bots, o Victor abre um roteiro e pede um **carrossel**, um **Reels com avatar** ou um **post tweet** feito a partir dele. Cada pedido vai para um bot só, conforme o tipo:
+
+| `target_kind` | Bot que monta |
+|---|---|
+| `carrossel` | Carrossel Twitter |
+| `post_tweet` | Carrossel Twitter |
+| `reels_avatar` | Reels Avatar |
+
+Esta ação devolve só os pedidos para o bot da chave (não aceita `bot` nem `all`), do mais antigo para o mais novo. A paginação é igual à do `feed`.
+
+| Campo | Regra |
+|---|---|
+| `since` | obrigatório. Data ISO; devolve só pedidos feitos **depois** dela. Na primeira vez, use uma data antiga (ex.: `2026-12-01T00:00:00Z`) |
+| `limit` | opcional, padrão 50, máximo 200 |
+
+```bash
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
+  "action": "requests", "since": "2026-12-01T00:00:00Z"
+}'
+```
+
+```json
+{ "ok": true,
+  "items": [
+    { "request_id": "…", "created_at": "2026-12-04T13:20:07.118204+00:00", "target_kind": "carrossel",
+      "comment": "Uns 5 cards, direto ao ponto.", "requested_by": "Victor", "delivered": false,
+      "roteiro": { "code": "R10", "title": "R10 - Claude Code em 60s", "script": "GANCHO: …",
+        "caption": "…", "source_links": [{ "url": "https://…", "label": "Anúncio oficial" }],
+        "inspiration": [], "version": 2, "status": "Aprovado" } } ],
+  "next_since": "2026-12-04T13:20:07.118204+00:00",
+  "has_more": false }
+```
+
+- Guarde o `next_since` e mande ele como `since` na próxima chamada, **sem mudar o texto**. Assim o mesmo pedido não volta.
+- `has_more: true`: a página veio cheia; chame de novo com o `next_since`.
+- `roteiro` é o roteiro **como está agora** (texto, legenda, fontes, versão e status atuais).
+- `comment` é a observação opcional do Victor (pode vir `null`).
+- `delivered: true`: já existe item com o `code` do roteiro e esse `content_kind` (você já entregou). Não monte de novo; para mudar, reenvie o item normalmente.
+- Um roteiro tem no máximo um pedido por tipo. O Victor pedir de novo não cria pedido novo.
+- O pedido não aprova nem muda o roteiro.
+
 ### Ação `list_approved`: o que está pronto para agendar
 
 Para o Social Media | Instagram. Devolve os itens com status **Aprovado**, por data sugerida (`publish_date`; sem data por último).
@@ -373,6 +416,16 @@ Repetir a mesma chamada (mesmo link) num item já Published responde `200` sem m
 4. O Social Media chama `list_approved`, baixa as mídias pelos links e agenda no Zernio.
 5. `mark_scheduled` com o horário → **Agendado**.
 6. Quando o post vai ao ar, `mark_published` com o link → **Published**.
+
+## Fluxo completo: pedido do Victor a partir do roteiro
+
+1. O Showrunner entrega o roteiro `R10` (`content_kind: "roteiro"`).
+2. Na tela, o Victor abre o roteiro e, em "Criar a partir deste roteiro", pede um carrossel (pode escrever uma observação). O roteiro continua no status em que estava.
+3. O Carrossel Twitter chama `requests` (com o `next_since` da última vez) e recebe o pedido, com o texto do roteiro. Se `delivered` vier `true`, pula.
+4. Monta o carrossel e entrega com `upsert_item` usando **o `code` do roteiro** (`"R10"`) e o `content_kind` pedido (`"carrossel"`), depois `request_upload` + `attach_file` como no "Fluxo completo: carrossel". O mesmo `code` liga a entrega ao roteiro (`parent_id`).
+5. A entrega entra como **Aguardando Victor**. Na tela do roteiro, o pedido vira "Já criado: R10 · Carrossel", com link para abrir o item; daí em diante é o fluxo normal (`feed`, ajuste, aprovação).
+
+O Reels Avatar faz o mesmo com `content_kind: "reels_avatar"`, e o Carrossel Twitter com `"post_tweet"` para o post tweet.
 
 ## Limpeza dos mp4 (função `production-cleanup`)
 
@@ -464,3 +517,9 @@ Rodar no SQL Editor **só depois** do deploy da função e do segredo. Primeiro 
 4. Criar o segredo `CLEANUP_CRON_KEY` (24+ caracteres, ex.: `openssl rand -hex 24`).
 5. Rodar a limpeza uma vez em `dry_run` (curl acima) e conferir a lista.
 6. Ativar o cron diário (bloco SQL comentado em "Agendamento diário").
+
+### Pedidos a partir do roteiro
+
+1. Aplicar `supabase/migrations/20261204120000_sala_producao_pedidos.sql` (tabela `content_production_requests`, função `request_content_derivative` e view `v_content_request_feed`). Depende das Fases 1 a 4 e das capas.
+2. Deploy de novo da `production-room` (ação `request_derivative` e `derivatives` no detalhe) e da `production-inbox` (ação `requests`).
+3. Conferir que o `BOT_INBOX_KEYS` tem as chaves do `Carrossel Twitter` e do `Reels Avatar` com esses nomes exatos: é por eles que o pedido chega ao bot certo.

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BOT_REVIEWERS, TEAM_MEMBERS } from '../../../src/teamConfig.js';
 import {
+  DERIVATIVE_BOTS,
+  DERIVATIVE_KINDS,
   coverSource,
   chosenCoverPath,
   toCard,
@@ -51,6 +53,11 @@ function fakeDeps(over: Partial<RoomDeps> = {}): RoomDeps {
     getReviews: vi.fn(async () => []),
     signUrls: vi.fn(async (paths: string[]) => Object.fromEntries(paths.map((p) => [p, `https://signed/${p}`]))),
     reviewItem: vi.fn(async () => row({ status: 'Aprovado' })),
+    getRequests: vi.fn(async () => []),
+    requestDerivative: vi.fn(async (input) => ({
+      id: 'req-1', source_item_id: input.item_id, target_kind: input.target_kind, target_bot: 'Carrossel Twitter',
+      comment: input.comment, requested_by: input.reviewer, created_at: '2026-12-04T10:00:00Z', created: true,
+    })),
     ...over,
   };
 }
@@ -345,5 +352,115 @@ describe('handleRoom', () => {
   it('reviewErrorToResponse com erro sem código é 500', () => {
     expect(reviewErrorToResponse(new Error('rede')).status).toBe(500);
     expect(reviewErrorToResponse(null).status).toBe(500);
+  });
+});
+
+// ─── pedidos a partir do roteiro ────────────────────────────────────────────
+
+describe('request_derivative: o Victor pede carrossel, Reels com avatar ou post tweet', () => {
+  const ROTEIRO = PARENT;
+  const roteiro = (over: Partial<ItemRow> = {}) =>
+    row({ id: ROTEIRO, code: 'R03', content_kind: 'roteiro', origin_bot: 'Showrunner', parent_id: null, status: 'Aprovado', version: 1, ...over });
+
+  it('tipos e bots: carrossel e post tweet com o Carrossel Twitter; Reels com avatar com o Reels Avatar', () => {
+    expect(DERIVATIVE_KINDS).toEqual(['carrossel', 'reels_avatar', 'post_tweet']);
+    expect(DERIVATIVE_BOTS).toEqual({ carrossel: 'Carrossel Twitter', reels_avatar: 'Reels Avatar', post_tweet: 'Carrossel Twitter' });
+  });
+
+  it('valida item_id, target_kind, comentário e campo extra', () => {
+    rejects({ action: 'request_derivative', item_id: 'x', target_kind: 'carrossel', reviewer: 'Victor' }, /item_id deve ser um uuid/);
+    rejects({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'video_longo', reviewer: 'Victor' }, /target_kind deve ser um destes/);
+    rejects({ action: 'request_derivative', item_id: ROTEIRO, reviewer: 'Victor' }, /target_kind/);
+    rejects({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'carrossel', reviewer: 'Victor', comment: 'x'.repeat(5001) }, /5000/);
+    rejects({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'carrossel', reviewer: 'Victor', id: ROTEIRO }, /Campo não aceito em request_derivative: id/);
+    expect(parseRoomRequest({ action: 'request_derivative', item_id: ROTEIRO.toUpperCase(), target_kind: 'post_tweet', reviewer: 'Felipe', comment: '  ' }))
+      .toEqual({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'post_tweet', comment: null, reviewer: 'Felipe' });
+  });
+
+  it('só quem decide pode pedir (403, sem chegar na RPC)', async () => {
+    for (const reviewer of ['Ana', undefined, 'victor']) {
+      const deps = fakeDeps();
+      const res = await call({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'carrossel', reviewer }, deps);
+      expect(res.status).toBe(403);
+      expect(deps.requestDerivative).not.toHaveBeenCalled();
+    }
+  });
+
+  it('pedido novo é 201; pedir de novo o mesmo tipo devolve o existente com 200 (sem erro)', async () => {
+    const deps = fakeDeps();
+    const novo = await call({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'carrossel', comment: ' Foco no slide 3 ', reviewer: 'Victor' }, deps);
+    expect(deps.requestDerivative).toHaveBeenCalledWith({ item_id: ROTEIRO, target_kind: 'carrossel', comment: 'Foco no slide 3', reviewer: 'Victor' });
+    expect(novo).toEqual({
+      status: 201,
+      body: { ok: true, created: true, request: {
+        id: 'req-1', target_kind: 'carrossel', target_bot: 'Carrossel Twitter', comment: 'Foco no slide 3', requested_by: 'Victor', created_at: '2026-12-04T10:00:00Z',
+      } },
+    });
+    const existente = fakeDeps({ requestDerivative: vi.fn(async () => ({
+      id: 'req-1', source_item_id: ROTEIRO, target_kind: 'carrossel', target_bot: 'Carrossel Twitter', comment: 'Foco no slide 3',
+      requested_by: 'Victor', created_at: '2026-12-04T10:00:00Z', created: false,
+    })) });
+    const repetido = await call({ action: 'request_derivative', item_id: ROTEIRO, target_kind: 'carrossel', reviewer: 'Felipe' }, existente);
+    expect(repetido.status).toBe(200);
+    expect(repetido.body).toMatchObject({ ok: true, created: false, request: { id: 'req-1', requested_by: 'Victor' } });
+  });
+
+  it('erros do banco: não é roteiro → 400, não existe → 404, não é de bot → 403, outro → 500 com mensagem do pedido', async () => {
+    const withError = (code: string) => fakeDeps({ requestDerivative: vi.fn(async () => { throw { code, message: `erro ${code}` }; }) });
+    const body = { action: 'request_derivative', item_id: ROTEIRO, target_kind: 'reels_avatar', reviewer: 'Victor' };
+    expect(await call(body, withError('22023'))).toEqual({ status: 400, body: { ok: false, error: 'erro 22023', code: 'invalid' } });
+    expect((await call(body, withError('P0002'))).status).toBe(404);
+    expect((await call(body, withError('42501'))).status).toBe(403);
+    expect(await call(body, withError('XX000'))).toEqual({ status: 500, body: { ok: false, error: 'Erro interno ao gravar o pedido' } });
+  });
+
+  it('get do roteiro: para cada tipo, o pedido e a entrega (filho de mesmo code e tipo)', async () => {
+    const carrossel = row({ id: CHILD, code: 'R03', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', parent_id: ROTEIRO, status: 'Aguardando Victor', version: 1 });
+    const reels = row({ id: ID, code: 'R03', content_kind: 'reels_editado', parent_id: ROTEIRO });
+    const deps = fakeDeps({
+      getItem: vi.fn(async () => roteiro()),
+      getChildren: vi.fn(async () => [reels, carrossel]),
+      getRequests: vi.fn(async () => [
+        { id: 'q1', source_item_id: ROTEIRO, target_kind: 'carrossel', target_bot: 'Carrossel Twitter', comment: null, requested_by: 'Victor', created_at: '2026-12-03T10:00:00Z' },
+        { id: 'q2', source_item_id: ROTEIRO, target_kind: 'reels_avatar', target_bot: 'Reels Avatar', comment: 'Mais leve', requested_by: 'Felipe', created_at: '2026-12-04T09:00:00Z' },
+      ]),
+    });
+    const body = (await call({ action: 'get', id: ROTEIRO }, deps)).body as any;
+    expect(deps.getRequests).toHaveBeenCalledWith(ROTEIRO);
+    expect(body.derivatives).toEqual([
+      {
+        target_kind: 'carrossel', target_bot: 'Carrossel Twitter',
+        request: { id: 'q1', target_kind: 'carrossel', target_bot: 'Carrossel Twitter', comment: null, requested_by: 'Victor', created_at: '2026-12-03T10:00:00Z' },
+        delivered: expect.objectContaining({ id: CHILD, code: 'R03', content_kind: 'carrossel', status: 'Aguardando Victor' }),
+      },
+      {
+        target_kind: 'reels_avatar', target_bot: 'Reels Avatar',
+        request: expect.objectContaining({ id: 'q2', comment: 'Mais leve', requested_by: 'Felipe' }),
+        delivered: null,
+      },
+      { target_kind: 'post_tweet', target_bot: 'Carrossel Twitter', request: null, delivered: null },
+    ]);
+  });
+
+  it('entrega sem pedido também aparece (o bot pode ter feito por conta própria); filho de outro code não conta', async () => {
+    const deps = fakeDeps({
+      getItem: vi.fn(async () => roteiro()),
+      getChildren: vi.fn(async () => [
+        row({ id: CHILD, code: 'R03', content_kind: 'post_tweet', parent_id: ROTEIRO }),
+        row({ id: ID, code: 'R99', content_kind: 'carrossel', parent_id: ROTEIRO }),
+      ]),
+    });
+    const body = (await call({ action: 'get', id: ROTEIRO }, deps)).body as any;
+    const byKind = Object.fromEntries(body.derivatives.map((d: any) => [d.target_kind, d]));
+    expect(byKind.post_tweet.delivered).toMatchObject({ id: CHILD });
+    expect(byKind.post_tweet.request).toBeNull();
+    expect(byKind.carrossel.delivered).toBeNull();
+  });
+
+  it('get de item que não é roteiro: derivatives vazio e não lê pedidos', async () => {
+    const deps = fakeDeps({ getItem: vi.fn(async () => row({ parent_id: null })) });
+    const body = (await call({ action: 'get', id: ID }, deps)).body as any;
+    expect(body.derivatives).toEqual([]);
+    expect(deps.getRequests).not.toHaveBeenCalled();
   });
 });

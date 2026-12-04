@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { decisionBlock, driveId, embedUrl, groupMedia, reviewPayload, safeHref, versionDiff, youtubeId } from './botReview.js';
+import {
+  DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
+  versionDiff, youtubeId,
+} from './botReview.js';
 
 describe('links e embeds', () => {
   it('safeHref só deixa http(s)', () => {
@@ -67,5 +70,33 @@ describe('versionDiff', () => {
   it('versão 1 ou sem snapshot: nada a comparar', () => {
     expect(versionDiff({ ...item, version: 1 }, versions, reviews)).toBeNull();
     expect(versionDiff(item, [], reviews)).toBeNull();
+  });
+});
+
+describe('pedidos a partir do roteiro', () => {
+  it('estado de cada tipo: entregue vale mais que pedido; sem nada, livre', () => {
+    expect(derivativeState({ request: { id: 'q' }, delivered: { id: 'x' } })).toBe('delivered');
+    expect(derivativeState({ request: null, delivered: { id: 'x' } })).toBe('delivered');
+    expect(derivativeState({ request: { id: 'q' }, delivered: null })).toBe('requested');
+    expect(derivativeState({ request: null, delivered: null })).toBe('free');
+    expect(derivativeState(undefined)).toBe('free');
+  });
+
+  it('só quem decide pode pedir', () => {
+    expect(requestBlock('Victor')).toBeNull();
+    expect(requestBlock('Felipe')).toBeNull();
+    expect(requestBlock('Junior')).toBe('Só Victor ou Felipe pedem.');
+    expect(requestBlock(undefined)).toMatch(/Só Victor ou Felipe/);
+  });
+
+  it('payload igual ao que a função espera; observação vazia vira null', () => {
+    const item = { id: 'r', version: 3 };
+    expect(derivativePayload(item, 'carrossel', '  foco no passo 2 ', 'Victor')).toEqual({ item_id: 'r', target_kind: 'carrossel', comment: 'foco no passo 2', reviewer: 'Victor' });
+    expect(derivativePayload(item, 'post_tweet', '   ', 'Felipe')).toEqual({ item_id: 'r', target_kind: 'post_tweet', comment: null, reviewer: 'Felipe' });
+  });
+
+  it('os tipos da tela são os mesmos da Edge Function', async () => {
+    const { DERIVATIVE_KINDS: room } = await import('../../supabase/functions/_shared/productionRoom.ts');
+    expect(DERIVATIVE_KINDS).toEqual(room);
   });
 });

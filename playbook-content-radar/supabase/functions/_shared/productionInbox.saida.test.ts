@@ -49,6 +49,7 @@ function fakeDeps(opts: {
       feedCalls.push({ since, originBot, limit });
       return (opts.feed ?? []).filter((r) => originBot === null || r.origin_bot === originBot).slice(0, limit);
     },
+    requests: async () => [],
     listApproved: async (limit) => (opts.approved ?? []).slice(0, limit),
     createSignedUrls: async (paths, ttl) => {
       signCalls.push({ paths, ttl });

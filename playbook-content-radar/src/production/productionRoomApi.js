@@ -39,5 +39,6 @@ export function createProductionRoomApi(client) {
     list: (filters = {}) => call({ action: 'list', ...filters }),
     get: (id) => call({ action: 'get', id }),
     review: (payload) => call({ action: 'review', ...payload }),
+    requestDerivative: (payload) => call({ action: 'request_derivative', ...payload }),
   };
 }

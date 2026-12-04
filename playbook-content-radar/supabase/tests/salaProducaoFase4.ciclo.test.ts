@@ -51,6 +51,7 @@ describe('ciclo completo: criado → ajustar → feed → nova versão → aprov
           where created_at > $1::timestamptz and ($2::text is null or origin_bot = $2)
           order by created_at, review_id limit $3) f`,
       [since, originBot, limit]),
+    requests: async () => [],
     listApproved: (limit) => asService(
       `select coalesce(jsonb_agg(to_jsonb(i) order by i.publish_date nulls last, i.created_at), '[]') as j from (
          select id, code, content_kind, origin_bot, title, platform, caption, publish_date, version, attachments, created_at

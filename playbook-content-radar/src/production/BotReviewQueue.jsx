@@ -6,15 +6,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
-  ExternalLink, FileText, GitCompare, History, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  Maximize2, RefreshCw, Send, X, XCircle,
+  ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
+  Maximize2, RefreshCw, Send, Sparkles, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
 import {
   DECIDABLE_STATUSES, DECISION_LABELS, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
-  canReview, chosenCover, coverOptions, decisionBlock, embedUrl, formatDateTime, formatDay, formatViews, groupMedia, hostLabel,
-  isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff,
+  canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, embedUrl, formatDateTime, formatDay, formatViews, groupMedia, hostLabel,
+  isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 
@@ -403,6 +403,66 @@ function Related({ parent, childItems, onOpenItem }) {
   );
 }
 
+// Pedir carrossel, Reels com avatar ou post tweet a partir do roteiro. Pedir
+// não aprova nem muda o roteiro: só avisa o bot certo (ação `requests` da
+// production-inbox). A entrega chega como item novo, ligado pelo code.
+export function DerivativeRequests({ derivatives, currentUser, busy, notice, onRequest, onOpenItem }) {
+  const [note, setNote] = useState('');
+  if (!derivatives?.length) return null;
+  const blocked = requestBlock(currentUser);
+  const anyFree = derivatives.some((d) => derivativeState(d) === 'free');
+  const ask = async (kind) => {
+    if (await onRequest(kind, note)) setNote('');
+  };
+  return (
+    <section className="ipw-angle-block brq-derivatives" aria-label="Criar a partir deste roteiro">
+      <span><Sparkles size={12} /> Criar a partir deste roteiro</span>
+      <p className="brq-muted">O bot monta e entrega aqui na revisão, ligado a este roteiro. Pedir não aprova o roteiro.</p>
+      <ul className="brq-derivative-list">
+        {derivatives.map((d) => {
+          const state = derivativeState(d);
+          const label = kindLabel(d.target_kind);
+          const Icon = KIND_ICON[d.target_kind] || FileText;
+          return (
+            <li key={d.target_kind} className={`brq-derivative is-${state}`} data-testid={`derivative-${d.target_kind}`}>
+              <span className="brq-derivative-icon"><Icon size={16} /></span>
+              <span className="brq-derivative-copy">
+                <strong>{label}</strong>
+                {state === 'free' && <small>{d.target_bot} monta</small>}
+                {state === 'requested' && (
+                  <small><Hourglass size={11} /> Pedido enviado em {formatDateTime(d.request.created_at)} para {d.request.target_bot || d.target_bot} · aguardando</small>
+                )}
+                {state === 'requested' && d.request.comment && <small className="brq-derivative-note">“{d.request.comment}”</small>}
+              </span>
+              {state === 'delivered' && (
+                <button type="button" className="brq-derivative-open" onClick={() => onOpenItem(d.delivered.id)}>
+                  <span>Já criado: {d.delivered.code} · {label} · {statusLabel(d.delivered.status)}</span>
+                  <ChevronRight size={15} />
+                </button>
+              )}
+              {state === 'free' && (
+                <button type="button" className="brq-btn is-request" disabled={Boolean(blocked || busy)} title={blocked || undefined}
+                  onClick={() => ask(d.target_kind)}>
+                  {busy === d.target_kind ? <Loader2 size={15} className="brq-spin" /> : <Send size={14} />} Pedir {label.toLowerCase()}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {anyFree && !blocked && (
+        <div className="brq-derivative-form">
+          <label htmlFor="brq-derivative-note">Observação para o bot <small>(opcional, vai junto com o próximo pedido)</small></label>
+          <textarea id="brq-derivative-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={5000}
+            disabled={Boolean(busy)} placeholder="Ex.: carrossel com 7 cards, foco no passo 2." />
+        </div>
+      )}
+      {anyFree && blocked && <div className="brq-decision-note">{blocked} Você está como {currentUser || 'visitante'}.</div>}
+      {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
+    </section>
+  );
+}
+
 function ReviewHistory({ reviews }) {
   return (
     <Block title="Histórico de revisões" icon={History}>
@@ -483,6 +543,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(null);
   const [cover, setCover] = useState(null);
+  const [requesting, setRequesting] = useState(null);
+  const [requestNotice, setRequestNotice] = useState(null);
   const latest = useRef(0);
 
   const load = useCallback(async () => {
@@ -538,6 +600,31 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     }
   };
 
+  // Devolve true quando o pedido foi gravado (o bloco limpa a observação).
+  const requestDerivative = async (kind, note) => {
+    if (!data?.item || requesting) return false;
+    setRequesting(kind);
+    setRequestNotice(null);
+    try {
+      const res = await api.requestDerivative(derivativePayload(data.item, kind, note, currentUser));
+      const r = res?.request || {};
+      const label = kindLabel(kind);
+      setRequestNotice({
+        tone: 'ok',
+        text: res?.created === false
+          ? `${label} já tinha sido pedido em ${formatDateTime(r.created_at)}. Nada mudou.`
+          : `Pedido de ${label.toLowerCase()} enviado para o ${r.target_bot}. A entrega aparece aqui quando o bot terminar.`,
+      });
+      await load();
+      return true;
+    } catch (err) {
+      setRequestNotice({ tone: 'error', text: err?.message || 'Não consegui enviar o pedido. Tente de novo.' });
+      return false;
+    } finally {
+      setRequesting(null);
+    }
+  };
+
   const item = data?.item;
   const diff = useMemo(() => (data ? versionDiff(data.item, data.versions, data.reviews) : null), [data]);
   // Sem mídia (roteiro, ou entrega que ainda não subiu o arquivo), a coluna de
@@ -584,6 +671,10 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             <ReferenceVideos items={item.inspiration} />
             {item.script && <Block title="Roteiro" icon={FileText}><p className="brq-pre">{item.script}</p></Block>}
             {item.caption && <Block title="Legenda"><p className="brq-pre">{item.caption}</p></Block>}
+            {item.content_kind === 'roteiro' && (
+              <DerivativeRequests derivatives={data.derivatives} currentUser={currentUser} busy={requesting}
+                notice={requestNotice} onRequest={requestDerivative} onOpenItem={onOpenItem} />
+            )}
             <LinkList title="Fontes" items={item.source_links} render={(l, i) => {
               const href = safeHref(l?.url);
               return <li key={i}>{href ? <a className="ipw-inline-link" href={href} target="_blank" rel="noreferrer noopener">{l.label || hostLabel(href)} <ExternalLink size={12} /></a> : <span>{l?.label || 'link inválido'}</span>}<small>{href && hostLabel(href)}</small></li>;
