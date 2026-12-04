@@ -15,6 +15,7 @@ import {
   type InboxItem,
   type MarkedItem,
   parseBotKeys,
+  type RequestFeedRow,
 } from '../_shared/productionInbox.ts';
 
 const ITEM_COLUMNS = 'id, code, content_kind, origin_bot, version, status, updated_at, title, parent_id, attachments';
@@ -66,6 +67,18 @@ function deps(keys: Array<[string, string]>): InboxDeps {
       const { data, error } = await query;
       if (error) throw error;
       return (data ?? []) as FeedRow[];
+    },
+    async requests(since, targetBot, limit) {
+      const { data, error } = await client
+        .from('v_content_request_feed')
+        .select('request_id, created_at, target_kind, target_bot, comment, requested_by, source_item_id, code, title, script, caption, source_links, inspiration, version, status, delivered')
+        .eq('target_bot', targetBot)
+        .gt('created_at', since)
+        .order('created_at', { ascending: true })
+        .order('request_id', { ascending: true })
+        .limit(limit);
+      if (error) throw error;
+      return (data ?? []) as RequestFeedRow[];
     },
     async listApproved(limit) {
       const { data, error } = await client

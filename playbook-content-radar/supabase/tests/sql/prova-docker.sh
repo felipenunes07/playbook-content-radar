@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prova das Fases 1 a 4 e das capas num Postgres do Supabase em Docker (nada remoto).
+# Prova das Fases 1 a 4, das capas e dos pedidos num Postgres do Supabase em Docker (nada remoto).
 # Uso, na pasta playbook-content-radar/:  bash supabase/tests/sql/prova-docker.sh
 # Sobe supabase/postgres:17.6.1.054, aplica as migrações como o usuário postgres
 # (o mesmo do remoto), roda as asserções e remove o container no fim.
@@ -50,3 +50,7 @@ run postgres "$DIR/20_prova_fase4.sql"
 run postgres "$MIG/20261203120000_sala_producao_capas.sql"
 run postgres "$MIG/20261203120000_sala_producao_capas.sql"
 run postgres "$DIR/30_prova_capas.sql"
+# Pedidos a partir do roteiro (depende das capas), duas vezes para provar que é idempotente.
+run postgres "$MIG/20261204120000_sala_producao_pedidos.sql"
+run postgres "$MIG/20261204120000_sala_producao_pedidos.sql"
+run postgres "$DIR/40_prova_pedidos.sql"

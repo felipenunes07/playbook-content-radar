@@ -22,6 +22,19 @@ export const STATUSES = [
 export const DECISIONS = ['approve', 'adjust', 'reject'] as const;
 export type Decision = typeof DECISIONS[number];
 
+/**
+ * O que o Victor pode pedir a partir de um roteiro, e o bot que monta cada um
+ * (nomes do BOT_INBOX_KEYS). Espelho do CHECK e da RPC request_content_derivative
+ * (migração 20261204120000); a prova em supabase/tests confere que batem.
+ */
+export const DERIVATIVE_BOTS = {
+  carrossel: 'Carrossel Twitter',
+  reels_avatar: 'Reels Avatar',
+  post_tweet: 'Carrossel Twitter',
+} as const;
+export type DerivativeKind = keyof typeof DERIVATIVE_BOTS;
+export const DERIVATIVE_KINDS = Object.keys(DERIVATIVE_BOTS) as DerivativeKind[];
+
 export const SIGNED_URL_TTL_SECONDS = 60 * 60;
 export const LIST_LIMIT = 200;
 export const MAX_BODY_CHARS = 32 * 1024;
@@ -54,24 +67,50 @@ export type ReviewInput = {
   cover_path: string | null;
 };
 
+export type DerivativeInput = {
+  /** O roteiro de origem. */
+  item_id: string;
+  target_kind: DerivativeKind;
+  comment: string | null;
+  reviewer: string;
+};
+
 export type RoomRequest =
   | { action: 'list'; filters: ListFilters }
   | { action: 'get'; id: string }
-  | ({ action: 'review' } & ReviewInput);
+  | ({ action: 'review' } & ReviewInput)
+  | ({ action: 'request_derivative' } & DerivativeInput);
 
-const ACTIONS = ['list', 'get', 'review'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform'],
   get: ['id'],
   review: ['id', 'version', 'decision', 'comment', 'reviewer', 'cover_path'],
+  request_derivative: ['item_id', 'target_kind', 'comment', 'reviewer'],
 };
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
 
-function uuid(value: unknown): string {
-  if (typeof value !== 'string' || !UUID.test(value)) throw new RoomError('id deve ser um uuid');
+function uuid(value: unknown, field = 'id'): string {
+  if (typeof value !== 'string' || !UUID.test(value)) throw new RoomError(`${field} deve ser um uuid`);
   return value.toLowerCase();
+}
+
+function optionalComment(body: Obj): string | null {
+  if (body.comment === undefined || body.comment === null) return null;
+  if (typeof body.comment !== 'string') throw new RoomError('comment deve ser texto');
+  if (body.comment.length > MAX_COMMENT) throw new RoomError(`comment passa de ${MAX_COMMENT} caracteres`);
+  return body.comment.trim() || null;
+}
+
+/** Só quem decide pode pedir (mesma regra, mesma mensagem). */
+function reviewerOf(body: Obj): string {
+  const reviewer = body.reviewer;
+  if (typeof reviewer !== 'string' || !(REVIEWERS as readonly string[]).includes(reviewer)) {
+    throw new RoomError(`reviewer deve ser um destes: ${REVIEWERS.join(', ')}`, 403);
+  }
+  return reviewer;
 }
 
 /** Filtro opcional: ausente, null ou "" = sem filtro. */
@@ -109,6 +148,16 @@ export function parseRoomRequest(body: unknown): RoomRequest {
 
   if (action === 'get') return { action, id: uuid(body.id) };
 
+  if (action === 'request_derivative') {
+    const itemId = uuid(body.item_id, 'item_id');
+    const kind = body.target_kind;
+    if (typeof kind !== 'string' || !(DERIVATIVE_KINDS as string[]).includes(kind)) {
+      throw new RoomError(`target_kind deve ser um destes: ${DERIVATIVE_KINDS.join(', ')}`);
+    }
+    const comment = optionalComment(body);
+    return { action, item_id: itemId, target_kind: kind as DerivativeKind, comment, reviewer: reviewerOf(body) };
+  }
+
   // review
   const id = uuid(body.id);
   const version = body.version;
@@ -119,19 +168,11 @@ export function parseRoomRequest(body: unknown): RoomRequest {
   if (typeof decision !== 'string' || !(DECISIONS as readonly string[]).includes(decision)) {
     throw new RoomError(`decision deve ser uma destas: ${DECISIONS.join(', ')}`);
   }
-  let comment: string | null = null;
-  if (body.comment !== undefined && body.comment !== null) {
-    if (typeof body.comment !== 'string') throw new RoomError('comment deve ser texto');
-    if (body.comment.length > MAX_COMMENT) throw new RoomError(`comment passa de ${MAX_COMMENT} caracteres`);
-    comment = body.comment.trim() || null;
-  }
+  const comment = optionalComment(body);
   if (decision !== 'approve' && !comment) {
     throw new RoomError('Comentário obrigatório para pedir ajuste ou reprovar');
   }
-  const reviewer = body.reviewer;
-  if (typeof reviewer !== 'string' || !(REVIEWERS as readonly string[]).includes(reviewer)) {
-    throw new RoomError(`reviewer deve ser um destes: ${REVIEWERS.join(', ')}`, 403);
-  }
+  const reviewer = reviewerOf(body);
   let coverPath: string | null = null;
   if (body.cover_path !== undefined && body.cover_path !== null && body.cover_path !== '') {
     if (typeof body.cover_path !== 'string' || body.cover_path.length > 300 || !/^items\/[\w./-]+$/.test(body.cover_path)) {
@@ -179,6 +220,17 @@ export type ItemRow = {
 
 export type VersionRow = { version: number; snapshot: Record<string, unknown>; created_by: string | null; created_at: string };
 export type ReviewRow = { id: string; version: number; decision: string; comment: string | null; reviewer: string; created_at: string };
+/** Uma linha de content_production_requests (created só vem da RPC). */
+export type RequestRow = {
+  id: string;
+  source_item_id: string;
+  target_kind: string;
+  target_bot: string;
+  comment: string | null;
+  requested_by: string;
+  created_at: string;
+  created?: boolean;
+};
 export type FacetRow = { status: string; content_kind: string | null; origin_bot: string | null; platform: string | null };
 
 /** Colunas da lista: sem links; script e caption só viram o trecho do cartão. */
@@ -305,6 +357,10 @@ export type RoomDeps = {
   signUrls(paths: string[], ttlSeconds: number): Promise<Record<string, string>>;
   /** Chama public.review_content_item. Erro do banco sobe com `code` do Postgres. */
   reviewItem(input: ReviewInput): Promise<ItemRow>;
+  /** Pedidos feitos a partir deste roteiro. */
+  getRequests(sourceItemId: string): Promise<RequestRow[]>;
+  /** Chama public.request_content_derivative (idempotente). Erro do banco sobe com `code`. */
+  requestDerivative(input: DerivativeInput): Promise<RequestRow & { created: boolean }>;
 };
 
 export type RoomResponse = { status: number; body: Record<string, unknown> };
@@ -315,7 +371,7 @@ const fail = (status: number, error: string, code?: string): RoomResponse => ({
 });
 
 /** Traduz erro do Postgres (errcode da RPC) em status HTTP. */
-export function reviewErrorToResponse(error: unknown): RoomResponse {
+export function reviewErrorToResponse(error: unknown, fallback = 'Erro interno ao gravar a decisão'): RoomResponse {
   const e = (error ?? {}) as { code?: string; message?: string };
   const message = e.message || 'Erro no banco';
   switch (e.code) {
@@ -324,7 +380,7 @@ export function reviewErrorToResponse(error: unknown): RoomResponse {
     case 'P0002': return fail(404, message, 'not_found');
     case '42501': return fail(403, message, 'not_bot_item');
     case '22023': case '23514': case '22P02': return fail(400, message, 'invalid');
-    default: return fail(500, 'Erro interno ao gravar a decisão');
+    default: return fail(500, fallback);
   }
 }
 
@@ -354,15 +410,44 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
   };
 }
 
+const requestSummary = (r: RequestRow) => ({
+  id: r.id,
+  target_kind: r.target_kind,
+  target_bot: r.target_bot,
+  comment: r.comment,
+  requested_by: r.requested_by,
+  created_at: r.created_at,
+});
+
+/**
+ * Para cada tipo que dá para pedir: o pedido (se houver) e a entrega (se o bot
+ * já mandou). A entrega é o filho de mesmo code e content_kind: o upsert_item
+ * do bot liga ao roteiro pelo code (parent_id). Fora de roteiro, lista vazia.
+ */
+export function derivativesOf(item: ItemRow, children: ItemRow[], requests: RequestRow[]) {
+  if (item.content_kind !== 'roteiro' || !item.code) return [];
+  return DERIVATIVE_KINDS.map((kind) => {
+    const request = requests.find((r) => r.target_kind === kind);
+    const delivered = children.find((c) => c.content_kind === kind && c.code === item.code);
+    return {
+      target_kind: kind,
+      target_bot: DERIVATIVE_BOTS[kind],
+      request: request ? requestSummary(request) : null,
+      delivered: delivered ? toCard(delivered, null, 0) : null,
+    };
+  });
+}
+
 async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
   const item = await deps.getItem(id);
   if (!item || !item.origin_bot) return fail(404, 'Conteúdo não encontrado', 'not_found');
 
-  const [versions, reviews, children, parent] = await Promise.all([
+  const [versions, reviews, children, parent, requests] = await Promise.all([
     deps.getVersions(id),
     deps.getReviews(id),
     deps.getChildren(id),
     item.parent_id ? deps.getItem(item.parent_id) : Promise.resolve(null),
+    item.content_kind === 'roteiro' ? deps.getRequests(id) : Promise.resolve([] as RequestRow[]),
   ]);
 
   const paths = new Set<string>();
@@ -397,6 +482,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
       reviews: [...reviews].sort((a, b) => b.created_at.localeCompare(a.created_at)),
       parent: parent ? toCard(parent, null, 0) : null,
       children: children.map((c) => toCard(c, null, 0)),
+      derivatives: derivativesOf(item, children, requests),
       signed_url_ttl: SIGNED_URL_TTL_SECONDS,
     },
   };
@@ -410,6 +496,17 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
     return reviewErrorToResponse(error);
   }
   return { status: 200, body: { ok: true, item: toCard(saved, null, 0) } };
+}
+
+async function requestDerivative(deps: RoomDeps, input: DerivativeInput): Promise<RoomResponse> {
+  let saved: RequestRow & { created: boolean };
+  try {
+    saved = await deps.requestDerivative(input);
+  } catch (error) {
+    return reviewErrorToResponse(error, 'Erro interno ao gravar o pedido');
+  }
+  // Pedir de novo o mesmo tipo não é erro: devolve o pedido que já existe.
+  return { status: saved.created ? 201 : 200, body: { ok: true, created: saved.created, request: requestSummary(saved) } };
 }
 
 export async function handleRoom(input: { method: string; body: string }, deps: RoomDeps): Promise<RoomResponse> {
@@ -436,6 +533,10 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
     case 'review': {
       const { action: _action, ...rest } = req;
       return await review(deps, rest);
+    }
+    case 'request_derivative': {
+      const { action: _action, ...rest } = req;
+      return await requestDerivative(deps, rest);
     }
   }
 }

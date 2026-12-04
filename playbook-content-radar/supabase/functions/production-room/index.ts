@@ -4,7 +4,8 @@
 // Sem PIN e sem login (decisão do Felipe, 02/12): o revisor é o perfil logado
 // no app, conferido contra REVIEWERS. Regras e validação em
 // ../_shared/productionRoom.ts; a decisão é gravada pela RPC
-// public.review_content_item (migração da Fase 3).
+// public.review_content_item (migração da Fase 3) e o pedido a partir do
+// roteiro pela public.request_content_derivative (migração de pedidos).
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { adminClient, corsHeaders } from '../_shared/server.ts';
 import {
@@ -13,6 +14,7 @@ import {
   handleRoom,
   LIST_COLUMNS,
   type ItemRow,
+  type RequestRow,
   type RoomDeps,
 } from '../_shared/productionRoom.ts';
 
@@ -88,6 +90,24 @@ function deps(): RoomDeps {
       });
       if (error) throw error;
       return data as ItemRow;
+    },
+    async getRequests(sourceItemId) {
+      const { data, error } = await client.from('content_production_requests')
+        .select('id, source_item_id, target_kind, target_bot, comment, requested_by, created_at')
+        .eq('source_item_id', sourceItemId);
+      if (error) throw error;
+      return (data ?? []) as RequestRow[];
+    },
+    async requestDerivative(input) {
+      // A RPC devolve uma linha (returns table): .single() tira do array.
+      const { data, error } = await client.rpc('request_content_derivative', {
+        p_item_id: input.item_id,
+        p_target_kind: input.target_kind,
+        p_comment: input.comment,
+        p_requested_by: input.reviewer,
+      }).single();
+      if (error) throw error;
+      return data as RequestRow & { created: boolean };
     },
   };
 }
