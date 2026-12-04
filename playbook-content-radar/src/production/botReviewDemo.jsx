@@ -2,11 +2,12 @@
 // ?demo=bots (ver o fim de src/main.jsx); não entra no build de produção.
 // Dados falsos em memória, sem Supabase. As respostas passam pela MESMA lógica
 // da Edge Function (handleRoom em supabase/functions/_shared/productionRoom.ts);
-// só o banco é simulado, com as regras da RPC review_content_item.
+// só o banco é simulado, com as regras das RPCs review_content_item e
+// request_content_derivative.
 // Abre o app completo, já na view 'bot-review'. Parâmetros: ?demo=bots&user=Felipe (padrão Victor).
 import React from 'react';
 import { RoomApiError } from './productionRoomApi.js';
-import { handleRoom } from '../../supabase/functions/_shared/productionRoom.ts';
+import { DERIVATIVE_BOTS, handleRoom } from '../../supabase/functions/_shared/productionRoom.ts';
 import { TEAM_MEMBERS } from '../teamConfig.js';
 
 // Vídeo de exemplo público (MDN, licença CC0).
@@ -45,6 +46,7 @@ const ids = {
   video: '44444444-4444-4444-8444-444444444444',
   tweet: '55555555-5555-4555-8555-555555555555',
   avatar: '66666666-6666-4666-8666-666666666666',
+  r03carrossel: '77777777-7777-4777-8777-777777777777',
 };
 
 const ago = (h) => new Date(Date.now() - h * 3600_000).toISOString();
@@ -75,6 +77,14 @@ function seed() {
         { url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', platform: 'YouTube', posted_at: '2026-11-25', views: 1240000 },
       ],
       attachments: [],
+    },
+    // Pedido do Victor a partir do roteiro R03, já entregue pelo bot (mesmo code).
+    {
+      id: ids.r03carrossel, code: 'R03', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'R03 - Cursor 3 em 5 cards',
+      status: 'Aguardando Victor', platform: 'Instagram', version: 1, publish_date: '2026-12-11', created_at: ago(2), updated_at: ago(2),
+      parent_id: ids.roteiro, script: null, caption: 'O que muda no Cursor 3, em 5 cards. Salva para usar amanhã.',
+      source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }], inspiration: [],
+      attachments: Array.from({ length: 5 }, (_, i) => stored(`items/r03c/v1/${i + 1}.png`, slide(i, 5), { kind: 'image', mime: 'image/png', order: i, width: 1080, height: 1350 })),
     },
     {
       id: ids.carrossel, code: 'C12', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C12 - Cursor 3 em 7 slides',
@@ -122,7 +132,12 @@ function seed() {
     { id: 'rv-3', item_id: ids.avatar, version: 1, decision: 'adjust', comment: 'O avatar está falando rápido demais. Reduz 10% a velocidade.', reviewer: 'Felipe', created_at: ago(18) },
     { id: 'rv-4', item_id: ids.tweet, version: 1, decision: 'reject', comment: 'Frase batida, já postamos algo parecido em outubro.', reviewer: 'Victor', created_at: ago(60) },
   ];
-  return { items, versions, reviews };
+  // R03: carrossel pedido e entregue; Reels com avatar pedido e aguardando; post tweet livre.
+  const requests = [
+    { id: 'pd-1', source_item_id: ids.roteiro, target_kind: 'carrossel', target_bot: 'Carrossel Twitter', comment: 'Uns 5 cards, direto ao ponto.', requested_by: 'Victor', created_at: ago(8) },
+    { id: 'pd-2', source_item_id: ids.roteiro, target_kind: 'reels_avatar', target_bot: 'Reels Avatar', comment: 'Mesmo gancho, versão de 30 segundos.', requested_by: 'Victor', created_at: ago(1) },
+  ];
+  return { items, versions, reviews, requests };
 }
 
 const STATUS_AFTER = { approve: 'Aprovado', adjust: 'Ajustar', reject: 'Reprovado' };
@@ -171,6 +186,18 @@ export function createDemoRoomApi() {
       item.updated_at = new Date().toISOString();
       return item;
     },
+    async getRequests(sourceItemId) { return db.requests.filter((r) => r.source_item_id === sourceItemId); },
+    async requestDerivative({ item_id: itemId, target_kind: kind, comment, reviewer }) {
+      const src = db.items.find((i) => i.id === itemId);
+      if (!src) throw dbError('P0002', 'item não existe');
+      if (src.content_kind !== 'roteiro' || !src.code) throw dbError('22023', `só dá para pedir a partir de um roteiro (este item é ${src.content_kind})`);
+      const existing = db.requests.find((r) => r.source_item_id === itemId && r.target_kind === kind);
+      if (existing) return { ...existing, created: false };
+      const req = { id: `pd-${db.requests.length + 1}`, source_item_id: itemId, target_kind: kind, target_bot: DERIVATIVE_BOTS[kind],
+        comment, requested_by: reviewer, created_at: new Date().toISOString() };
+      db.requests.push(req);
+      return { ...req, created: true };
+    },
   };
 
   const call = async (body) => {
@@ -183,6 +210,7 @@ export function createDemoRoomApi() {
     list: (filters = {}) => call({ action: 'list', ...filters }),
     get: (id) => call({ action: 'get', id }),
     review: (payload) => call({ action: 'review', ...payload }),
+    requestDerivative: (payload) => call({ action: 'request_derivative', ...payload }),
   };
 }
 

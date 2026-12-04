@@ -60,6 +60,32 @@ export function reviewPayload(item, decision, comment, reviewer, cover = null) {
   return { id: item.id, version: item.version, decision, comment: text || null, reviewer, ...(cover ? { cover_path: cover } : {}) };
 }
 
+// ─── pedidos a partir do roteiro ────────────────────────────────────────────
+
+/** O que dá para pedir a partir de um roteiro, na ordem da tela (igual a DERIVATIVE_KINDS da função). */
+export const DERIVATIVE_KINDS = ['carrossel', 'reels_avatar', 'post_tweet'];
+
+/**
+ * Estado de um tipo no bloco "Criar a partir deste roteiro". A entrega vale
+ * mais que o pedido: se o bot já mandou, mostra o item, com ou sem pedido.
+ */
+export function derivativeState(entry) {
+  if (entry?.delivered) return 'delivered';
+  if (entry?.request) return 'requested';
+  return 'free';
+}
+
+/** Por que não dá para pedir (ou null). Mesma regra da decisão: só BOT_REVIEWERS. */
+export function requestBlock(user) {
+  return canReview(user) ? null : `Só ${BOT_REVIEWERS.join(' ou ')} pedem.`;
+}
+
+/** Monta o payload de `request_derivative` exatamente como a Edge Function espera. */
+export function derivativePayload(item, kind, note, reviewer) {
+  const text = String(note || '').trim();
+  return { item_id: item.id, target_kind: kind, comment: text || null, reviewer };
+}
+
 // ─── capas ──────────────────────────────────────────────────────────────────
 
 export const isCoverOption = (a) => a?.role === 'cover_option';
