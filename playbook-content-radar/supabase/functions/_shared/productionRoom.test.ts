@@ -498,7 +498,7 @@ describe('aviso ao bot (rotina de webhook)', () => {
   const assinado = async (init: any, secret: string) => {
     expect(Object.keys(init.headers).sort()).toEqual(['Content-Type', 'webhook-id', 'webhook-signature', 'webhook-timestamp']);
     expect(init.headers['Content-Type']).toBe('application/json');
-    expect(init.headers['webhook-id']).toMatch(/^[0-9a-f-]{36}$/);
+    expect(init.headers['webhook-id']).toMatch(/^msg_[0-9a-f-]{36}$/);
     expect(init.headers['webhook-timestamp']).toMatch(/^\d{10}$/);
     const esperado = await signWebhook(init.body, secret, Number(init.headers['webhook-timestamp']) * 1000, init.headers['webhook-id']);
     expect(init.headers['webhook-signature']).toBe(esperado['webhook-signature']);
@@ -595,7 +595,7 @@ describe('aviso ao bot (rotina de webhook)', () => {
       await assinado(init, KEY_TWEET);
       expect(init.signal).toBeInstanceOf(AbortSignal);
       expect(JSON.parse(init.body)).toEqual({
-        event: 'pedido_do_roteiro', request_id: REQ, code: 'R10', target_kind: 'post_tweet', title: 'R10 - Claude Code em 60s',
+        type: 'pedido_do_roteiro', timestamp: expect.any(String), event: 'pedido_do_roteiro', request_id: REQ, code: 'R10', target_kind: 'post_tweet', title: 'R10 - Claude Code em 60s',
         comment: 'Só o gancho', requested_by: 'Victor',
       });
       semSegredo(JSON.stringify(res));
@@ -714,7 +714,7 @@ describe('aviso ao bot (rotina de webhook)', () => {
       expect(url).toBe(URL_TWEET);
       await assinado(init, KEY_TWEET);
       expect(JSON.parse(init.body)).toEqual({
-        event: 'pedido_do_roteiro', request_id: REQ, code: 'R10', target_kind: 'post_tweet', title: 'R10 - Claude Code em 60s',
+        type: 'pedido_do_roteiro', timestamp: expect.any(String), event: 'pedido_do_roteiro', request_id: REQ, code: 'R10', target_kind: 'post_tweet', title: 'R10 - Claude Code em 60s',
         comment: 'Só o gancho', requested_by: 'Victor',
       });
     });
