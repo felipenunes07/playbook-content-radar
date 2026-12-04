@@ -411,6 +411,55 @@ Repetir a mesma chamada (mesmo link) num item já Published responde `200` sem m
 - Item **Agendado** ou **Published** não aceita mais versão nova do bot que criou (`409`).
 - O banco grava quem marcou (`status_changed_by`) e quando o status mudou (`status_changed_at`).
 
+## Ação `set_progress`: avisar o Victor do andamento
+
+O Victor vê na linha do tempo de cada item quando o bot **recebeu** o pedido, quando está **em produção** e se **travou**. Chame sempre que mudar de etapa; cada chamada vira um ponto na linha do tempo (não apaga a anterior).
+
+| Campo | Regra |
+|---|---|
+| `code`, `content_kind` | o item (o mesmo do `feed`, do `requests` ou do `upsert_item`) |
+| `status` | `recebido` (li o ajuste/pedido), `em_producao` (estou fazendo) ou `bloqueado` (não consigo seguir sem o Victor) |
+| `message` | texto curto, até 280 caracteres. **Obrigatório em `bloqueado`**: o motivo e o que você precisa (aparece em vermelho para o Victor) |
+
+- Qualquer bot com chave válida pode marcar; o nome do bot vem da chave.
+- Vale para a **versão atual** do item. Quando a próxima versão chega (`upsert_item`), ou o Victor decide de novo, o andamento antigo sai do cartão e fica só na linha do tempo.
+- Não muda o status do item nem a versão.
+
+Quando chamar:
+
+1. Leu um ajuste no `feed` (ou um pedido no `requests`) → `recebido`.
+2. Começou a fazer → `em_producao` (uma frase do que está fazendo ajuda).
+3. Travou (falta arquivo, dúvida, erro de ferramenta) → `bloqueado` com o motivo. Quando destravar, mande `em_producao` de novo.
+4. Terminou → `upsert_item` com a versão nova (a linha do tempo mostra "Nova versão pronta (vN)").
+
+```bash
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
+  "action": "set_progress", "code": "R03", "content_kind": "reels_editado",
+  "status": "em_producao", "message": "Cortando os 3 primeiros segundos e trocando o CTA"
+}'
+```
+
+```json
+{ "ok": true, "progress": { "code": "R03", "content_kind": "reels_editado", "version": 1, "bot": "Reels Editor",
+  "status": "em_producao", "message": "Cortando os 3 primeiros segundos e trocando o CTA", "created_at": "2026-12-05T13:02:11.512+00:00" } }
+```
+
+```bash
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
+  "action": "set_progress", "code": "R04", "content_kind": "reels_avatar",
+  "status": "bloqueado", "message": "O HeyGen só aceita velocidade 0,9 ou 1,0. Posso usar 0,9?"
+}'
+```
+
+Erros: `400` (status fora da lista, `bloqueado` sem `message`, `message` com mais de 280 caracteres), `404` (item não existe).
+
+### O que o Victor vê
+
+- **Linha do tempo** no detalhe de cada item: entregue (v1), ajuste pedido, bot recebeu, em produção, nova versão pronta (vN), aprovado, agendado (data) e publicado (link), e o próximo passo pendente (ex.: "Esperando Reels Editor ler o ajuste").
+- **Selo no cartão** com o andamento atual; `bloqueado` fica em vermelho e abre com o motivo em destaque.
+- **Novidades** (sino no topo da Revisão dos bots): versão nova para revisar, agendado, publicado e bot travado, desde a última vez que ele marcou como visto.
+- Logo depois de aprovar, pedir ajuste ou reprovar, um aviso diz para qual bot foi e quando ele vê (na próxima leitura do `feed`).
+
 ## Fluxo completo: do Victor ao Instagram
 
 1. O bot que criou chama `feed` (com o `next_since` da última vez) e vê `adjust` com o comentário.
@@ -672,6 +721,11 @@ curl -s -X PUT "<upload_url>" -H "content-type: image/png" --data-binary @print.
 2. Deploy de novo da `production-room` (ação `request_derivative` e `derivatives` no detalhe) e da `production-inbox` (ação `requests`).
 3. Conferir que o `BOT_INBOX_KEYS` tem as chaves do `Carrossel Twitter` e do `Reels Avatar` com esses nomes exatos: é por eles que o pedido chega ao bot certo.
 4. Aviso na hora: gravar o segredo `BOT_WEBHOOKS` e fazer deploy de novo da `production-room` (veja "Aviso na hora" > "Configurar"). Depois, no R10, clicar em "Avisar o bot de novo" no pedido de post tweet.
+
+### Andamento e novidades
+
+1. Aplicar `supabase/migrations/20261205130000_sala_producao_andamento.sql` (tabela `content_item_progress`, função `inbox_set_progress` e view `v_content_news`). Só aditiva.
+2. Deploy de novo da `production-inbox` (ação `set_progress`) e da `production-room` (linha do tempo, andamento no cartão e ação `news`).
 
 ### Ideias dos bots (Garimpo LinkedIn)
 

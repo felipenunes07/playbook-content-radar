@@ -17,6 +17,8 @@ import {
   LIST_COLUMNS,
   parseBotWebhooks,
   type ItemRow,
+  type NewsRow,
+  type ProgressRow,
   type RequestRow,
   type RoomDeps,
 } from '../_shared/productionRoom.ts';
@@ -49,7 +51,7 @@ function deps(): RoomDeps {
       return data ?? [];
     },
     async reviewItemIds(itemIds) {
-      const { data, error } = await client.from('content_reviews').select('item_id').in('item_id', itemIds);
+      const { data, error } = await client.from('content_reviews').select('item_id, version, created_at').in('item_id', itemIds);
       if (error) throw error;
       return data ?? [];
     },
@@ -75,6 +77,20 @@ function deps(): RoomDeps {
         .select('id, version, decision, comment, reviewer, created_at').eq('item_id', itemId);
       if (error) throw error;
       return data ?? [];
+    },
+    async getProgress(itemIds) {
+      const { data, error } = await client.from('content_item_progress')
+        .select('item_id, version, bot, status, message, created_at').in('item_id', itemIds)
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as ProgressRow[];
+    },
+    async news(since, limit) {
+      const { data, error } = await client.from('v_content_news')
+        .select('item_id, code, content_kind, origin_bot, title, kind, version, at, detail')
+        .gt('at', since).order('at', { ascending: false }).limit(limit);
+      if (error) throw error;
+      return (data ?? []) as NewsRow[];
     },
     async signUrls(paths, ttlSeconds) {
       const { data, error } = await client.storage.from(BUCKET).createSignedUrls(paths, ttlSeconds);

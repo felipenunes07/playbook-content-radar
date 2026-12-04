@@ -153,7 +153,7 @@ describe('BotReviewQueue', () => {
     await waitFor(() => expect(api.review).toHaveBeenCalledWith({
       id: REELS, version: 2, decision: 'adjust', comment: 'Troca o CTA', reviewer: 'Victor',
     }));
-    expect(await screen.findByRole('status')).toHaveTextContent('R03 · Reels editado: voltou para ajuste.');
+    expect(await screen.findByRole('status')).toHaveTextContent(/R03 · Ajuste enviado ao Reels Editor às \d\d:\d\d\. Ele vê na próxima vez que ler as decisões/);
   });
 
   it('aprovar manda o perfil logado como revisor (Felipe) e sem comentário', async () => {
@@ -378,7 +378,7 @@ describe('Revisão dos bots em grade', () => {
     fireEvent.click(await within(modal).findByRole('button', { name: /Aprovar/ }));
     await waitFor(() => expect(api.review).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(await screen.findByRole('status')).toHaveTextContent('R03 · Reels editado: aprovado.');
+    expect(await screen.findByRole('status')).toHaveTextContent(/R03 · Aprovado às \d\d:\d\d\. Vai para a lista de aprovados do Social Media/);
   });
 });
 
@@ -555,5 +555,74 @@ describe('Criar a partir deste roteiro', () => {
     render(<BotReviewQueue api={old} currentUser="Victor" />);
     const d2 = await openCard('R10 roteiro');
     expect(within(d2).queryByRole('region', { name: 'Criar a partir deste roteiro' })).toBeNull();
+  });
+});
+
+describe('Andamento dos bots e novidades', () => {
+  afterEach(() => localStorage.clear());
+
+  const blocked = { status: 'bloqueado', message: 'Falta o vídeo bruto', bot: 'Reels Editor', version: 2, created_at: '2026-12-02T15:00:00Z' };
+  const timeline = [
+    { kind: 'entregue', at: '2026-12-01T10:00:00Z', version: 1, by: 'Reels Editor' },
+    { kind: 'decisao', at: '2026-12-01T12:00:00Z', version: 1, by: 'Victor', decision: 'adjust', text: 'Corta os 3 primeiros segundos' },
+    { kind: 'andamento', at: '2026-12-01T12:30:00Z', version: 1, by: 'Reels Editor', status: 'recebido', text: null },
+    { kind: 'andamento', at: '2026-12-01T13:00:00Z', version: 1, by: 'Reels Editor', status: 'em_producao', text: 'cortando' },
+    { kind: 'entregue', at: '2026-12-02T10:00:00Z', version: 2, by: 'Reels Editor' },
+  ];
+
+  it('mostra a linha do tempo, o próximo passo e o bloqueio em destaque', async () => {
+    const api = fakeApi({
+      list: vi.fn(async () => ({ ...LIST, items: [{ ...LIST.items[0], progress: blocked }, ...LIST.items.slice(1)] })),
+      get: vi.fn(async (id) => (id === REELS
+        ? { ...DETAILS[REELS], item: { ...DETAILS[REELS].item, progress: null }, timeline }
+        : DETAILS[id])),
+    });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const rail = await screen.findByRole('button', { name: /R03 reels/ });
+    expect(within(rail).getByText(/Bot travou/)).toBeInTheDocument();
+    const article = await openCard('R03 reels');
+    const steps = within(article).getByText('Linha do tempo').closest('section');
+    expect([...steps.querySelectorAll('li strong')].map((n) => n.textContent)).toEqual([
+      'Entregue (v1)', 'Ajuste pedido (v1)', 'Bot recebeu', 'Em produção', 'Nova versão pronta (v2)', 'Esperando sua decisão',
+    ]);
+    expect(within(steps).getByText('Victor: Corta os 3 primeiros segundos')).toBeInTheDocument();
+    expect(within(article).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('item bloqueado abre com o motivo em destaque', async () => {
+    const api = fakeApi({ get: vi.fn(async (id) => ({ ...DETAILS[id], item: { ...DETAILS[id].item, progress: blocked }, timeline: [] })) });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const article = await openCard('R03 reels');
+    const alert = within(article).getByRole('alert');
+    expect(alert).toHaveTextContent('Reels Editor travou na v2');
+    expect(alert).toHaveTextContent('Falta o vídeo bruto');
+  });
+
+  it('o sino conta as novidades desde a última visita, abre o item e marca como visto', async () => {
+    localStorage.setItem('brq-news-seen:Victor', '2026-12-01T00:00:00.000Z');
+    const news = vi.fn(async () => ({
+      ok: true,
+      items: [
+        { item_id: CARROSSEL, code: 'C12', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C12 carrossel', kind: 'bloqueado', version: 1, at: '2026-12-02T15:00:00Z', detail: 'Sem a logo' },
+        { item_id: REELS, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R03 reels', kind: 'nova_versao', version: 2, at: '2026-12-02T10:00:00Z', detail: null },
+      ],
+    }));
+    const api = fakeApi({ news });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    expect(await screen.findByTestId('news-count')).toHaveTextContent('2');
+    expect(news).toHaveBeenCalledWith('2026-12-01T00:00:00.000Z');
+
+    fireEvent.click(screen.getByRole('button', { name: /Novidades/ }));
+    const panel = screen.getByRole('dialog', { name: 'Novidades' });
+    expect(within(panel).getByText('Carrossel Twitter: Sem a logo')).toBeInTheDocument();
+    expect(within(panel).getByText(/Nova versão para revisar \(v2\)/)).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: /C12 carrossel/ }));
+    const article = await screen.findByRole('article', { name: 'Detalhe do conteúdo' });
+    expect(await within(article).findByRole('heading', { name: 'C12 carrossel' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Novidades/ }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Novidades' })).getByRole('button', { name: 'Marcar como visto' }));
+    expect(Date.parse(localStorage.getItem('brq-news-seen:Victor'))).toBeGreaterThan(Date.parse('2026-12-02T15:00:00Z'));
+    await waitFor(() => expect(news).toHaveBeenCalledTimes(2));
   });
 });

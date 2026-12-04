@@ -148,7 +148,30 @@ function seed() {
     { id: 'aaaaaaaa-0001-4aaa-8aaa-aaaaaaaaaaaa', source_item_id: ids.roteiro, target_kind: 'post_tweet', target_bot: 'Carrossel Twitter', comment: 'Só a frase do gancho.', requested_by: 'Victor', created_at: ago(8) },
     { id: 'aaaaaaaa-0002-4aaa-8aaa-aaaaaaaaaaaa', source_item_id: ids.roteiro, target_kind: 'reels_avatar', target_bot: 'Reels Avatar', comment: 'Mesmo gancho, versão de 30 segundos.', requested_by: 'Victor', created_at: ago(1) },
   ];
-  return { items, versions, reviews, requests };
+  // Andamento que os bots marcaram (set_progress da production-inbox).
+  const progress = [
+    { item_id: ids.reels, version: 1, bot: 'Reels Editor', status: 'recebido', message: null, created_at: ago(21.5) },
+    { item_id: ids.reels, version: 1, bot: 'Reels Editor', status: 'em_producao', message: 'Cortando a tela preta e trocando o CTA.', created_at: ago(21) },
+    { item_id: ids.avatar, version: 1, bot: 'Reels Avatar', status: 'recebido', message: null, created_at: ago(17) },
+    { item_id: ids.avatar, version: 1, bot: 'Reels Avatar', status: 'bloqueado', message: 'O HeyGen só aceita velocidade 0,9 ou 1,0. Posso usar 0,9?', created_at: ago(3) },
+  ];
+  return { items, versions, reviews, requests, progress };
+}
+
+// Mesma regra da view v_content_news (migração 20261205130000).
+function newsRows(db, since) {
+  const byId = Object.fromEntries(db.items.map((i) => [i.id, i]));
+  const base = (i) => ({ item_id: i.id, code: i.code, content_kind: i.content_kind, origin_bot: i.origin_bot, title: i.title });
+  const rows = [
+    ...db.items.filter((i) => i.origin_bot).map((i) => ({ ...base(i), kind: 'nova_versao', version: 1, at: i.created_at, detail: null })),
+    ...db.versions.map((v) => ({ ...base(byId[v.item_id]), kind: 'nova_versao', version: v.version + 1, at: v.created_at, detail: null })),
+    ...db.items.filter((i) => i.origin_bot && ['Agendado', 'Published'].includes(i.status)).map((i) => ({
+      ...base(i), kind: i.status === 'Agendado' ? 'agendado' : 'publicado', version: i.version,
+      at: i.status_changed_at || i.updated_at, detail: i.status === 'Agendado' ? i.scheduled_at : i.published_url,
+    })),
+    ...db.progress.filter((p) => p.status === 'bloqueado').map((p) => ({ ...base(byId[p.item_id]), kind: 'bloqueado', version: p.version, at: p.created_at, detail: p.message })),
+  ];
+  return rows.filter((r) => r.at > since).sort((a, b) => b.at.localeCompare(a.at));
 }
 
 const STATUS_AFTER = { approve: 'Aprovado', adjust: 'Ajustar', reject: 'Reprovado' };
@@ -172,6 +195,8 @@ export function createDemoRoomApi() {
     async getChildren(parentId) { return db.items.filter((i) => i.parent_id === parentId); },
     async getVersions(itemId) { return db.versions.filter((v) => v.item_id === itemId); },
     async getReviews(itemId) { return db.reviews.filter((r) => r.item_id === itemId); },
+    async getProgress(itemIds) { return db.progress.filter((p) => itemIds.includes(p.item_id)); },
+    async news(since, limit) { return newsRows(db, since).slice(0, limit); },
     async signUrls(paths) { return Object.fromEntries(paths.filter((p) => FILES[p]).map((p) => [p, FILES[p]])); },
     async reviewItem({ id, version, decision, comment, reviewer, cover_path: coverPath }) {
       const item = db.items.find((i) => i.id === id);
@@ -227,6 +252,7 @@ export function createDemoRoomApi() {
     review: (payload) => call({ action: 'review', ...payload }),
     requestDerivative: (payload) => call({ action: 'request_derivative', ...payload }),
     notifyRequest: (payload) => call({ action: 'notify_request', ...payload }),
+    news: (since) => call({ action: 'news', since }),
   };
 }
 

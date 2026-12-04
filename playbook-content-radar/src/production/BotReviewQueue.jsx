@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  BellRing, Maximize2, RefreshCw, Send, Sparkles, X, XCircle,
+  Bell, BellRing, Maximize2, RefreshCw, Send, Sparkles, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
@@ -15,6 +15,7 @@ import {
   DECIDABLE_STATUSES, DECISION_LABELS, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, embedUrl, formatDateTime, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff,
+  PROGRESS_LABELS, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 
@@ -49,6 +50,16 @@ function mediaHint(card) {
   return 'Só texto';
 }
 
+// Andamento que o bot marcou na versão atual. Bloqueado chama atenção.
+function ProgressBadge({ progress }) {
+  if (!progress) return null;
+  return (
+    <span className={`brq-progress is-${progress.status}`} title={progress.message || undefined}>
+      {progress.status === 'bloqueado' && <AlertTriangle size={11} />} {PROGRESS_LABELS[progress.status] || progress.status}
+    </span>
+  );
+}
+
 function BotCard({ card, selected, onOpen }) {
   const Icon = KIND_ICON[card.content_kind] || FileText;
   return (
@@ -63,6 +74,7 @@ function BotCard({ card, selected, onOpen }) {
           {card.origin_bot} · {card.publish_date ? `para ${formatDay(card.publish_date)}` : 'sem data'} · v{card.version} · {mediaHint(card)}
           {card.review_count > 0 && ` · ${card.review_count} ${card.review_count === 1 ? 'revisão' : 'revisões'}`}
         </small>
+        <ProgressBadge progress={card.progress} />
       </span>
       <ChevronRight size={16} className="ipw-chevron" />
     </button>
@@ -87,6 +99,7 @@ function GridCard({ card, onOpen }) {
           <span className="brq-grid-meta">{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)} · v{card.version}</span>
           <strong>{card.title}</strong>
           <span className="brq-grid-foot"><span>{card.origin_bot}</span><StatusText status={card.status} /></span>
+          <ProgressBadge progress={card.progress} />
         </span>
       </button>
     </li>
@@ -473,20 +486,42 @@ export function DerivativeRequests({ derivatives, currentUser, busy, notice, onR
   );
 }
 
-function ReviewHistory({ reviews }) {
+// Linha do tempo: cada entrega, decisão, andamento do bot, agendamento e
+// publicação, da mais antiga para a mais nova, e o próximo passo pendente.
+function Timeline({ events, item }) {
+  const next = nextStep(item);
   return (
-    <Block title="Histórico de revisões" icon={History}>
-      {reviews?.length ? (
-        <ol className="brq-history">
-          {reviews.map((r) => (
-            <li key={r.id} className={`is-${r.decision}`}>
-              <div><strong>{r.reviewer} {DECISION_LABELS[r.decision]?.toLowerCase() || r.decision}</strong><small>versão {r.version} · {formatDateTime(r.created_at)}</small></div>
-              {r.comment && <p>{r.comment}</p>}
+    <Block title="Linha do tempo" icon={History}>
+      <ol className="brq-timeline">
+        {(events || []).map((e, i) => {
+          const label = timelineLabel(e);
+          return (
+            <li key={i} className={`is-${label.tone}`}>
+              <div>
+                <strong>{label.title}</strong>
+                <small>{e.at ? formatDateTime(e.at) : ''}</small>
+              </div>
+              {label.detail && <p>{label.detail}</p>}
+              {label.url && <a className="ipw-inline-link" href={label.url} target="_blank" rel="noreferrer noopener">Ver o post <ExternalLink size={12} /></a>}
             </li>
-          ))}
-        </ol>
-      ) : <p>Ainda sem decisão.</p>}
+          );
+        })}
+        {next && <li className="is-next"><div><strong>{next}</strong></div></li>}
+      </ol>
     </Block>
+  );
+}
+
+function BlockedBanner({ progress }) {
+  if (progress?.status !== 'bloqueado') return null;
+  return (
+    <div className="brq-blocked" role="alert">
+      <AlertTriangle size={16} />
+      <div>
+        <strong>{progress.bot} travou na v{progress.version} · {formatDateTime(progress.created_at)}</strong>
+        <p>{progress.message}</p>
+      </div>
+    </div>
   );
 }
 
@@ -678,6 +713,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
         </div>
       </header>
 
+      {item && <BlockedBanner progress={item.progress} />}
       {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
       {error && <Notice tone="error" onRetry={load}>{error}</Notice>}
       {loading && !item && <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando prévia…</strong></div>}
@@ -707,7 +743,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
               return <li key={i}>{href ? <a className="ipw-inline-link" href={href} target="_blank" rel="noreferrer noopener">{l.label || hostLabel(href)} <ExternalLink size={12} /></a> : <span>{l?.label || 'link inválido'}</span>}<small>{href && hostLabel(href)}</small></li>;
             }} />
             <Related parent={data.parent} childItems={data.children} onOpenItem={onOpenItem} />
-            <ReviewHistory reviews={data.reviews} />
+            <Timeline events={data.timeline} item={item} />
           </section>
         </div>
       )}
@@ -726,7 +762,79 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
 const EMPTY_FILTERS = { content_kind: '', origin_bot: '', platform: '' };
 const LAYOUT_KEY = 'pb_brq_layout';
 const readLayout = () => { try { return localStorage.getItem(LAYOUT_KEY) === 'grade' ? 'grade' : 'lista'; } catch { return 'lista'; } };
-const DONE_TEXT = { approve: 'aprovado', adjust: 'voltou para ajuste', reject: 'reprovado' };
+const TOAST_MS = 15_000;
+
+// Sino de novidades: o que mudou desde a última vez que o Victor marcou como
+// visto (guardado neste navegador). Clicar numa linha abre o item.
+function NewsBell({ api, currentUser, onOpenItem, refreshKey }) {
+  const [seen, setSeen] = useState(() => readNewsSeen(currentUser));
+  const [items, setItems] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState('');
+  const ref = useRef(null);
+
+  useEffect(() => { setSeen(readNewsSeen(currentUser)); }, [currentUser]);
+
+  useEffect(() => {
+    if (!api.news) return undefined;
+    let alive = true;
+    api.news(seen)
+      .then((res) => { if (alive) { setItems(res.items || []); setError(''); } })
+      .catch((err) => { if (alive) setError(err?.message || 'Não consegui ler as novidades.'); });
+    return () => { alive = false; };
+  }, [api, seen, refreshKey]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+
+  if (!api.news) return null;
+  const count = items.length;
+  const markSeen = () => {
+    const at = new Date().toISOString();
+    writeNewsSeen(currentUser, at);
+    setSeen(at);
+    setOpen(false);
+  };
+  const blocked = items.some((n) => n.kind === 'bloqueado');
+
+  return (
+    <div className="brq-news" ref={ref}>
+      <button type="button" className={`brq-news-button ${count ? 'has-news' : ''} ${blocked ? 'has-blocked' : ''}`}
+        aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((v) => !v)}>
+        <Bell size={15} /> Novidades {count > 0 && <strong data-testid="news-count">{count >= 50 ? '50+' : count}</strong>}
+      </button>
+      {open && (
+        <div className="brq-news-panel" role="dialog" aria-label="Novidades">
+          <header><strong>Desde {formatDateTime(seen)}</strong>{count > 0 && <button type="button" className="ipw-secondary-action" onClick={markSeen}>Marcar como visto</button>}</header>
+          {error && <p className="brq-news-empty">{error}</p>}
+          {!error && !count && <p className="brq-news-empty">Nada novo por enquanto.</p>}
+          {count > 0 && (
+            <ul>
+              {items.map((n, i) => {
+                const line = newsLine(n);
+                return (
+                  <li key={`${n.item_id}-${n.kind}-${n.at}-${i}`}>
+                    <button type="button" className={`is-${n.kind}`} onClick={() => { setOpen(false); onOpenItem(n.item_id); }}>
+                      <span className="brq-news-what">{n.kind === 'bloqueado' && <AlertTriangle size={12} />} {line.what}<small>{formatDateTime(n.at)}</small></span>
+                      <strong>{line.title}</strong>
+                      {line.detail && <small>{line.detail}</small>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function BotReviewQueue({ api, currentUser }) {
   const [status, setStatus] = useState(QUEUE_STATUS);
@@ -735,7 +843,8 @@ export default function BotReviewQueue({ api, currentUser }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedId, setSelectedId] = useState(null);
-  const [notice, setNotice] = useState('');
+  const [toast, setToast] = useState('');
+  const [newsKey, setNewsKey] = useState(0);
   const [layout, setLayoutState] = useState(readLayout);
   const [modalId, setModalId] = useState(null);
   const latest = useRef(0);
@@ -788,8 +897,21 @@ export default function BotReviewQueue({ api, currentUser }) {
 
   const onDecided = (decision, item) => {
     setModalId(null);
-    setNotice(`${item.code ? `${item.code} · ` : ''}${kindLabel(item.content_kind)}: ${DONE_TEXT[decision]}.`);
+    setToast(decisionToast(decision, item));
+    setNewsKey((k) => k + 1);
     load();
+  };
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(''), TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  // Abre o item vindo das novidades: na grade, no modal; na lista, no detalhe.
+  const openFromNews = (id) => {
+    if (layout === 'grade') setModalId(id);
+    else open(id);
   };
 
   const tabs = [...REVIEW_STATUSES.map((s) => ({ key: s, label: statusLabel(s), icon: STATUS_ICON[s], count: counts[s] || 0 })),
@@ -835,6 +957,7 @@ export default function BotReviewQueue({ api, currentUser }) {
           </p>
         </div>
         <div className="brq-header-side">
+          <NewsBell api={api} currentUser={currentUser} onOpenItem={openFromNews} refreshKey={newsKey} />
           <div className="brq-layout-toggle" role="group" aria-label="Visualização">
             <button type="button" aria-pressed={layout === 'lista'} className={layout === 'lista' ? 'active' : ''} onClick={() => setLayout('lista')}><List size={15} /> Lista</button>
             <button type="button" aria-pressed={layout === 'grade'} className={layout === 'grade' ? 'active' : ''} onClick={() => setLayout('grade')}><LayoutGrid size={15} /> Grade</button>
@@ -852,7 +975,12 @@ export default function BotReviewQueue({ api, currentUser }) {
         ))}
       </nav>
 
-      {notice && <Notice tone="ok" onClose={() => setNotice('')}>{notice}</Notice>}
+      {toast && (
+        <div className="brq-toast" role="status">
+          <Check size={16} /><span>{toast}</span>
+          <button type="button" className="brq-notice-close" onClick={() => setToast('')} aria-label="Fechar aviso"><X size={14} /></button>
+        </div>
+      )}
       {error && <Notice tone="error" onRetry={load}>Não consegui carregar os conteúdos dos bots: {error}</Notice>}
 
       {layout === 'grade' ? (

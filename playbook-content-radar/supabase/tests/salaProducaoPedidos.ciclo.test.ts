@@ -68,6 +68,8 @@ describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entr
       `select ${LIST_COLUMNS} from public.content_production_items where parent_id = $1 and origin_bot is not null order by created_at`, [parentId]),
     getVersions: async () => [],
     getReviews: async () => [],
+    getProgress: async () => [],
+    news: async () => [],
     signUrls: async () => ({}),
     reviewItem: unused,
     getRequests: (id) => rows(

@@ -248,14 +248,20 @@ export type InboxRequest =
   | { action: 'list_approved'; limit: number }
   | (ItemKey & { action: 'mark_scheduled'; scheduled_at: string })
   | (ItemKey & { action: 'mark_published'; published_url: string })
+  | (ItemKey & { action: 'set_progress'; status: ProgressStatus; message: string | null })
   | (ItemKey & { action: 'request_upload'; file_name: string; mime: string; size: number })
   | (ItemKey & { action: 'attach_file'; files: FileToAttach[]; replace: boolean })
   | (ItemKey & { action: 'add_link'; url: string; provider: 'youtube' | 'drive'; cover_url: string | null; order: number; replace: boolean });
 
 const ACTIONS = [
   'upsert_item', 'request_upload', 'attach_file', 'add_link',
-  'feed', 'list_approved', 'mark_scheduled', 'mark_published', 'requests',
+  'feed', 'list_approved', 'mark_scheduled', 'mark_published', 'requests', 'set_progress',
 ];
+
+/** Andamento que o bot marca no item (content_item_progress). */
+export const PROGRESS_STATUSES = ['recebido', 'em_producao', 'bloqueado'] as const;
+export type ProgressStatus = typeof PROGRESS_STATUSES[number];
+export const MAX_PROGRESS_MESSAGE = 280;
 
 const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 const HAS_ZONE = /[T ]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})$/;
@@ -421,6 +427,16 @@ export function parseInboxRequest(body: unknown): InboxRequest {
     return { action, ...key, published_url: httpsUrl(body.published_url, 'published_url') };
   }
 
+  if (action === 'set_progress') {
+    const status = body.status;
+    if (typeof status !== 'string' || !(PROGRESS_STATUSES as readonly string[]).includes(status)) {
+      throw new InboxError(`status deve ser um destes: ${PROGRESS_STATUSES.join(', ')}`);
+    }
+    const message = text(body, 'message', MAX_PROGRESS_MESSAGE, false) || null;
+    if (status === 'bloqueado' && !message) throw new InboxError('bloqueado precisa de message com o motivo (o Victor vê)');
+    return { action, ...key, status: status as ProgressStatus, message };
+  }
+
   // add_link
   const url = httpUrl(body.url, 'url');
   const provider = videoLinkProvider(url);
@@ -540,6 +556,16 @@ export type ApprovedItem = {
   cover_path?: string | null;
 };
 
+export type ProgressRow = {
+  id: string;
+  item_id: string;
+  version: number;
+  bot: string;
+  status: ProgressStatus;
+  message: string | null;
+  created_at: string;
+};
+
 export type MarkedItem = InboxItem & { scheduled_at: string | null; published_url: string | null };
 
 export type InboxDeps = {
@@ -561,6 +587,8 @@ export type InboxDeps = {
   /** public.inbox_mark_scheduled / inbox_mark_published. Erro do banco sobe com `code`. */
   markScheduled(bot: string, key: ItemKey, scheduledAt: string): Promise<MarkedItem>;
   markPublished(bot: string, key: ItemKey, publishedUrl: string): Promise<MarkedItem>;
+  /** public.inbox_set_progress. Erro do banco sobe com `code`. */
+  setProgress(bot: string, key: ItemKey, status: ProgressStatus, message: string | null): Promise<ProgressRow>;
   /** Ideias de post (tabela ideas): upsert_idea e request_idea_upload. */
   ideas?: IdeaDeps;
 };
@@ -858,6 +886,30 @@ export async function handleInbox(
         // Quem marcou também fica no banco (status_changed_by).
         console.log(`production-inbox: ${bot} ${req.action} ${req.code} (${req.content_kind}) → ${marked.status}`);
         return { status: 200, body: { ok: true, item: markedSummary(marked) } };
+      }
+
+      case 'set_progress': {
+        let row: ProgressRow;
+        try {
+          row = await deps.setProgress(bot, { code: req.code, content_kind: req.content_kind }, req.status, req.message);
+        } catch (error) {
+          return dbErrorToResponse(error);
+        }
+        return {
+          status: 201,
+          body: {
+            ok: true,
+            progress: {
+              code: req.code,
+              content_kind: req.content_kind,
+              version: row.version,
+              bot: row.bot,
+              status: row.status,
+              message: row.message,
+              created_at: row.created_at,
+            },
+          },
+        };
       }
 
       case 'add_link': {
