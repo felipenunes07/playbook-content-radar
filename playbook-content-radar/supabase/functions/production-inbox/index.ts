@@ -17,6 +17,7 @@ import {
   parseBotKeys,
   type RequestFeedRow,
 } from '../_shared/productionInbox.ts';
+import { IDEA_BUCKET } from '../_shared/ideaInbox.ts';
 
 const ITEM_COLUMNS = 'id, code, content_kind, origin_bot, version, status, updated_at, title, parent_id, attachments';
 
@@ -27,6 +28,7 @@ function respond(status: number, body: unknown) {
 function deps(keys: Array<[string, string]>): InboxDeps {
   const client = adminClient();
   const storage = client.storage.from(BUCKET);
+  const ideaStorage = client.storage.from(IDEA_BUCKET);
   return {
     keys,
     async findItem(code, kind) {
@@ -112,6 +114,25 @@ function deps(keys: Array<[string, string]>): InboxDeps {
       });
       if (error) throw error;
       return data as MarkedItem;
+    },
+    ideas: {
+      async upsertIdea(bot, idea) {
+        const { data, error } = await client.rpc('inbox_upsert_idea', { p_bot: bot, p_idea: idea });
+        if (error) throw error;
+        return data;
+      },
+      async createIdeaUploadUrl(path) {
+        const { data, error } = await ideaStorage.createSignedUploadUrl(path);
+        if (error || !data) throw new Error(`Não foi possível criar o link de upload: ${error?.message ?? 'sem resposta'}`);
+        return { signedUrl: data.signedUrl, token: data.token };
+      },
+      async statIdeaImage(path) {
+        const { data, error } = await ideaStorage.info(path);
+        if (error || !data) return null;
+        return { size: Number(data.size ?? 0), mime: data.contentType ?? null };
+      },
+      ideaImageUrl: (path) => ideaStorage.getPublicUrl(path).data.publicUrl,
+      uuid: () => crypto.randomUUID(),
     },
   };
 }

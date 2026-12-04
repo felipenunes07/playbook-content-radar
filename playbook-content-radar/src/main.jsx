@@ -125,6 +125,8 @@ const SendIcon = ({ size = 18, ...props }) => (
 
 const STORAGE_KEY = 'playbook-content-radar-v3';
 const TEAM_WORKSPACE_ROOT_ID = 'team-workspace-root';
+// Nome do bot (origin_bot) que grava ideias pela production-inbox (upsert_idea).
+const GARIMPO_BOT = 'Garimpo LinkedIn';
 
 // Avatares dos curadores agora vêm de arquivos locais (src/assets), e não mais de
 // URLs assinadas do LinkedIn (media.licdn.com), que expiram a cada ~30 dias e
@@ -974,7 +976,8 @@ function App({ roomApiOverride = null, initialUser = null }) {
         scheduledAt: item.scheduled_at,
         scheduledAssignee: item.scheduled_assignee,
         finalPostText: item.final_post_text,
-        finalImageUrl: item.final_post_text ? item.image_url : ''
+        finalImageUrl: item.final_post_text ? item.image_url : '',
+        originBot: item.origin_bot || null
       }));
 
       const mappedVotes = (dbVotes || []).map(item => ({
@@ -4080,6 +4083,9 @@ function IdeasListView({
   const [commentingIdea, setCommentingIdea] = useState(null);
   const [customComment, setCustomComment] = useState('');
   const [selectedQuickComment, setSelectedQuickComment] = useState('');
+  // Origem: todas ou só as ideias que o bot Garimpo LinkedIn trouxe.
+  const [originFilter, setOriginFilter] = useState('todas');
+  const garimpoCount = useMemo(() => ideas.filter(i => i.originBot === GARIMPO_BOT).length, [ideas]);
 
   function handleDirectVote(ideaId, voteType) {
     if (!isCurator(currentUser)) {
@@ -4187,11 +4193,14 @@ function IdeasListView({
         }
       }
 
-      // 3. Search query filter
+      // 3. Origem
+      if (originFilter === 'garimpo' && idea.originBot !== GARIMPO_BOT) return false;
+
+      // 4. Search query filter
       const searchStr = `${idea.title} ${idea.summary} ${idea.category} ${idea.contentType} ${idea.sourceAuthor}`.toLowerCase();
       return searchStr.includes(query.toLowerCase());
     });
-  }, [ideas, activeFilter, curatorFilter, query]);
+  }, [ideas, activeFilter, curatorFilter, originFilter, query]);
 
   function handleDelete(id) {
     if (!confirm('Deseja excluir permanentemente a referência do radar? Os votos associados também serão excluídos.')) return;
@@ -4302,6 +4311,25 @@ function IdeasListView({
                 onClick={() => handleCuratorTypeChange('victor')}
               >
                 Victor
+              </button>
+            </div>
+          </div>
+
+          <div className="curator-filter-segmented-container">
+            <div className="li-tabs-container" role="group" aria-label="Origem da ideia">
+              <button
+                type="button"
+                className={originFilter === 'todas' ? 'li-tab active' : 'li-tab'}
+                onClick={() => setOriginFilter('todas')}
+              >
+                Todas as origens
+              </button>
+              <button
+                type="button"
+                className={originFilter === 'garimpo' ? 'li-tab active' : 'li-tab'}
+                onClick={() => setOriginFilter('garimpo')}
+              >
+                Do Garimpo <span className="filter-chip-count">{garimpoCount}</span>
               </button>
             </div>
           </div>

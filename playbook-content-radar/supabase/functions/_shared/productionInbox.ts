@@ -2,6 +2,8 @@
 // Produção). Sem Deno nem rede aqui: o index.ts injeta o banco e o storage em
 // `InboxDeps`, e os testes do Vitest injetam versões falsas.
 
+import { handleIdea, IDEA_ACTIONS, type IdeaDeps, isIdeaAction } from './ideaInbox.ts';
+
 export const BUCKET = 'bot-deliveries';
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 export const MAX_BODY_CHARS = 512 * 1024;
@@ -346,7 +348,7 @@ export function parseInboxRequest(body: unknown): InboxRequest {
   if (!isObj(body)) throw new InboxError('O corpo precisa ser um objeto JSON');
   const action = body.action;
   if (typeof action !== 'string' || !ACTIONS.includes(action)) {
-    throw new InboxError(`Ação desconhecida. Use uma destas: ${ACTIONS.join(', ')}`);
+    throw new InboxError(`Ação desconhecida. Use uma destas: ${[...ACTIONS, ...IDEA_ACTIONS].join(', ')}`);
   }
 
   if (action === 'upsert_item') return { action, item: parseItem(body.item) };
@@ -559,6 +561,8 @@ export type InboxDeps = {
   /** public.inbox_mark_scheduled / inbox_mark_published. Erro do banco sobe com `code`. */
   markScheduled(bot: string, key: ItemKey, scheduledAt: string): Promise<MarkedItem>;
   markPublished(bot: string, key: ItemKey, publishedUrl: string): Promise<MarkedItem>;
+  /** Ideias de post (tabela ideas): upsert_idea e request_idea_upload. */
+  ideas?: IdeaDeps;
 };
 
 export type InboxResponse = { status: number; body: Record<string, unknown> };
@@ -686,6 +690,11 @@ export async function handleInbox(
       body = JSON.parse(input.body);
     } catch {
       throw new InboxError('O corpo não é um JSON válido');
+    }
+    // Ideias de post vão para a tabela ideas (votação do Victor), não para a Sala.
+    if (body && typeof body === 'object' && !Array.isArray(body) && isIdeaAction((body as Record<string, unknown>).action)) {
+      if (!deps.ideas) return fail(500, 'Entrada de ideias não configurada');
+      return await handleIdea(bot, body as Record<string, unknown>, deps.ideas);
     }
     req = parseInboxRequest(body);
   } catch (error) {
