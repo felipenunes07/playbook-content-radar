@@ -6,6 +6,8 @@
 // ../_shared/productionRoom.ts; a decisão é gravada pela RPC
 // public.review_content_item (migração da Fase 3) e o pedido a partir do
 // roteiro pela public.request_content_derivative (migração de pedidos).
+// Depois de gravar um pedido novo, avisa o bot pela rotina de webhook dele
+// (segredo BOT_WEBHOOKS); se o aviso falhar, o pedido continua gravado.
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { adminClient, corsHeaders } from '../_shared/server.ts';
 import {
@@ -13,6 +15,7 @@ import {
   DETAIL_COLUMNS,
   handleRoom,
   LIST_COLUMNS,
+  parseBotWebhooks,
   type ItemRow,
   type RequestRow,
   type RoomDeps,
@@ -21,6 +24,10 @@ import {
 function respond(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 }
+
+const warn = (message: string) => console.warn(message);
+// Lido uma vez por instância. Nunca logar o valor: tem as chaves dos bots.
+const webhooks = parseBotWebhooks(Deno.env.get('BOT_WEBHOOKS'), warn);
 
 function deps(): RoomDeps {
   const client = adminClient();
@@ -109,6 +116,20 @@ function deps(): RoomDeps {
       if (error) throw error;
       return data as RequestRow & { created: boolean };
     },
+    async getRequest(id) {
+      const { data, error } = await client.from('content_production_requests')
+        .select('id, source_item_id, target_kind, target_bot, comment, requested_by, created_at')
+        .eq('id', id).maybeSingle();
+      if (error) throw error;
+      return data as RequestRow | null;
+    },
+    webhooks,
+    async postWebhook(url, init) {
+      const res = await fetch(url, init);
+      await res.body?.cancel(); // só o status importa; libera a conexão
+      return { status: res.status };
+    },
+    warn,
   };
 }
 

@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  Maximize2, RefreshCw, Send, Sparkles, X, XCircle,
+  BellRing, Maximize2, RefreshCw, Send, Sparkles, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
@@ -403,10 +403,12 @@ function Related({ parent, childItems, onOpenItem }) {
   );
 }
 
-// Pedir carrossel, Reels com avatar ou post tweet a partir do roteiro. Pedir
-// não aprova nem muda o roteiro: só avisa o bot certo (ação `requests` da
-// production-inbox). A entrega chega como item novo, ligado pelo code.
-export function DerivativeRequests({ derivatives, currentUser, busy, notice, onRequest, onOpenItem }) {
+// Pedir post tweet ou Reels com avatar a partir do roteiro. Pedir não aprova
+// nem muda o roteiro: grava o pedido, a função acorda o bot certo pela rotina
+// de webhook e o bot lê o roteiro na ação `requests` da production-inbox. A
+// entrega chega como item novo, ligado pelo code. Pedido ainda aberto tem
+// "Avisar o bot de novo" (ex.: pedido de antes das rotinas, ou aviso que falhou).
+export function DerivativeRequests({ derivatives, currentUser, busy, notice, onRequest, onNotify, onOpenItem }) {
   const [note, setNote] = useState('');
   if (!derivatives?.length) return null;
   const blocked = requestBlock(currentUser);
@@ -446,6 +448,12 @@ export function DerivativeRequests({ derivatives, currentUser, busy, notice, onR
                   {busy === d.target_kind ? <Loader2 size={15} className="brq-spin" /> : <Send size={14} />} Pedir {label.toLowerCase()}
                 </button>
               )}
+              {state === 'requested' && onNotify && (
+                <button type="button" className="brq-btn is-nudge" disabled={Boolean(blocked || busy)} title={blocked || undefined}
+                  onClick={() => onNotify(d)}>
+                  {busy === d.target_kind ? <Loader2 size={14} className="brq-spin" /> : <BellRing size={13} />} Avisar o bot de novo
+                </button>
+              )}
             </li>
           );
         })}
@@ -454,10 +462,12 @@ export function DerivativeRequests({ derivatives, currentUser, busy, notice, onR
         <div className="brq-derivative-form">
           <label htmlFor="brq-derivative-note">Observação para o bot <small>(opcional, vai junto com o próximo pedido)</small></label>
           <textarea id="brq-derivative-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={5000}
-            disabled={Boolean(busy)} placeholder="Ex.: carrossel com 7 cards, foco no passo 2." />
+            disabled={Boolean(busy)} placeholder="Ex.: post tweet só com a frase do gancho; Reels de 30 segundos." />
         </div>
       )}
-      {anyFree && blocked && <div className="brq-decision-note">{blocked} Você está como {currentUser || 'visitante'}.</div>}
+      {blocked && derivatives.some((d) => derivativeState(d) !== 'delivered') && (
+        <div className="brq-decision-note">{blocked} Você está como {currentUser || 'visitante'}.</div>
+      )}
       {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
     </section>
   );
@@ -609,17 +619,34 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       const res = await api.requestDerivative(derivativePayload(data.item, kind, note, currentUser));
       const r = res?.request || {};
       const label = kindLabel(kind);
-      setRequestNotice({
-        tone: 'ok',
-        text: res?.created === false
-          ? `${label} já tinha sido pedido em ${formatDateTime(r.created_at)}. Nada mudou.`
-          : `Pedido de ${label.toLowerCase()} enviado para o ${r.target_bot}. A entrega aparece aqui quando o bot terminar.`,
-      });
+      let text;
+      if (res?.created === false) text = `${label} já tinha sido pedido em ${formatDateTime(r.created_at)}. Nada mudou.`;
+      else if (res?.notified) text = `Pedido de ${label.toLowerCase()} enviado e o ${r.target_bot} foi avisado.`;
+      else text = `Pedido de ${label.toLowerCase()} enviado. O ${r.target_bot} vai ver na próxima consulta.`;
+      setRequestNotice({ tone: 'ok', text });
       await load();
       return true;
     } catch (err) {
       setRequestNotice({ tone: 'error', text: err?.message || 'Não consegui enviar o pedido. Tente de novo.' });
       return false;
+    } finally {
+      setRequesting(null);
+    }
+  };
+
+  // Reenvia o aviso de um pedido aberto. Não recarrega: o pedido não muda.
+  const notifyRequest = async (entry) => {
+    if (!entry?.request || requesting) return;
+    setRequesting(entry.target_kind);
+    setRequestNotice(null);
+    try {
+      const res = await api.notifyRequest({ request_id: entry.request.id, reviewer: currentUser });
+      setRequestNotice(res?.notified
+        ? { tone: 'ok', text: 'Bot avisado.' }
+        : { tone: 'warn', text: 'Não consegui avisar o bot agora; ele vai ver o pedido na próxima consulta.' });
+    } catch (err) {
+      setRequestNotice({ tone: 'error', text: err?.message || 'Não consegui avisar o bot. Tente de novo.' });
+      if (err?.code === 'delivered') await load();
     } finally {
       setRequesting(null);
     }
@@ -673,7 +700,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             {item.caption && <Block title="Legenda"><p className="brq-pre">{item.caption}</p></Block>}
             {item.content_kind === 'roteiro' && (
               <DerivativeRequests derivatives={data.derivatives} currentUser={currentUser} busy={requesting}
-                notice={requestNotice} onRequest={requestDerivative} onOpenItem={onOpenItem} />
+                notice={requestNotice} onRequest={requestDerivative} onNotify={notifyRequest} onOpenItem={onOpenItem} />
             )}
             <LinkList title="Fontes" items={item.source_links} render={(l, i) => {
               const href = safeHref(l?.url);

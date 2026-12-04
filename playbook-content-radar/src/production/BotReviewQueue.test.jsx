@@ -384,46 +384,48 @@ describe('Revisão dos bots em grade', () => {
 
 describe('Criar a partir deste roteiro', () => {
   const R10 = '88888888-8888-4888-8888-888888888888';
-  const R10_CARROSSEL = '99999999-9999-4999-8999-999999999999';
+  const R10_TWEET = '99999999-9999-4999-8999-999999999999';
   const roteiroCard = card({ id: R10, code: 'R10', content_kind: 'roteiro', origin_bot: 'Showrunner', title: 'R10 roteiro', status: 'Aprovado', version: 1, media_kind: 'none', media_count: 0 });
-  const carrosselCard = card({ id: R10_CARROSSEL, code: 'R10', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'R10 carrossel', status: 'Aguardando Victor', version: 1, media_kind: 'carousel' });
-  const derivatives = (over = {}) => [
-    { target_kind: 'carrossel', target_bot: 'Carrossel Twitter',
-      request: { id: 'q1', target_kind: 'carrossel', target_bot: 'Carrossel Twitter', comment: null, requested_by: 'Victor', created_at: '2026-12-03T10:00:00Z' },
-      delivered: carrosselCard },
-    { target_kind: 'reels_avatar', target_bot: 'Reels Avatar',
-      request: { id: 'q2', target_kind: 'reels_avatar', target_bot: 'Reels Avatar', comment: 'Versão de 30 segundos', requested_by: 'Victor', created_at: '2026-12-04T09:30:00Z' },
-      delivered: null },
-    { target_kind: 'post_tweet', target_bot: 'Carrossel Twitter', request: null, delivered: null, ...over },
+  const tweetCard = card({ id: R10_TWEET, code: 'R10', content_kind: 'post_tweet', origin_bot: 'Carrossel Twitter', title: 'R10 post tweet', status: 'Aguardando Victor', version: 1, media_kind: 'image' });
+  const tweetRequest = { id: 'q1', target_kind: 'post_tweet', target_bot: 'Carrossel Twitter', comment: 'Só a frase do gancho', requested_by: 'Victor', created_at: '2026-12-04T11:00:00Z' };
+  const avatarRequest = { id: 'q2', target_kind: 'reels_avatar', target_bot: 'Reels Avatar', comment: 'Versão de 30 segundos', requested_by: 'Victor', created_at: '2026-12-04T09:30:00Z' };
+  // Post tweet no estado pedido ('free', 'requested', 'delivered'); Reels com avatar sempre pedido e aguardando.
+  const derivatives = (tweet = 'free') => [
+    { target_kind: 'post_tweet', target_bot: 'Carrossel Twitter',
+      request: tweet === 'free' ? null : tweetRequest, delivered: tweet === 'delivered' ? tweetCard : null },
+    { target_kind: 'reels_avatar', target_bot: 'Reels Avatar', request: avatarRequest, delivered: null },
   ];
-  const roteiroDetail = (extra = {}) => detail(
+  const roteiroDetail = (tweet = 'free') => detail(
     { ...roteiroCard, script: 'GANCHO: texto do roteiro', caption: 'Legenda do roteiro', source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }] },
-    { children: [carrosselCard], derivatives: derivatives(), ...extra },
+    { children: tweet === 'delivered' ? [tweetCard] : [], derivatives: derivatives(tweet) },
   );
-  const setup = (user = 'Victor', over = {}) => {
-    const get = vi.fn(async (id) => (id === R10_CARROSSEL ? detail(carrosselCard, { parent: roteiroCard }) : roteiroDetail()));
+  const setup = (user = 'Victor', over = {}, tweet = 'free') => {
+    const get = vi.fn(async (id) => (id === R10_TWEET ? detail(tweetCard, { parent: roteiroCard }) : roteiroDetail(tweet)));
     const api = fakeApi({ list: vi.fn(async () => ({ ...LIST, items: [roteiroCard] })), get, ...over });
     render(<BotReviewQueue api={api} currentUser={user} />);
     return api;
   };
+  const blockOf = (dialog) => within(dialog).getByRole('region', { name: 'Criar a partir deste roteiro' });
 
-  it('mostra os três estados: entregue (abre o item), pedido aguardando e livre com botão', async () => {
-    const api = setup();
+  it('só post tweet e Reels com avatar, nessa ordem; entregue abre o item e pedido aguardando tem "Avisar o bot de novo"', async () => {
+    const api = setup('Victor', {}, 'delivered');
     const dialog = await openCard('R10 roteiro');
-    const block = within(dialog).getByRole('region', { name: 'Criar a partir deste roteiro' });
+    const block = blockOf(dialog);
 
-    const carrossel = within(block).getByTestId('derivative-carrossel');
-    expect(within(carrossel).getByRole('button', { name: /Já criado: R10 · Carrossel · Aguardando Victor/ })).toBeInTheDocument();
-    expect(within(carrossel).queryByRole('button', { name: /^Pedir/ })).toBeNull();
+    expect(within(block).getAllByRole('listitem').map((li) => li.dataset.testid)).toEqual(['derivative-post_tweet', 'derivative-reels_avatar']);
+    expect(within(block).queryByTestId('derivative-carrossel')).toBeNull();
+
+    const tweet = within(block).getByTestId('derivative-post_tweet');
+    expect(within(tweet).getByRole('button', { name: /Já criado: R10 · Post tweet · Aguardando Victor/ })).toBeInTheDocument();
+    expect(within(tweet).queryByRole('button', { name: /^Pedir|Avisar/ })).toBeNull();
 
     const avatar = within(block).getByTestId('derivative-reels_avatar');
     expect(avatar).toHaveTextContent(/Pedido enviado em .* para Reels Avatar · aguardando/);
     expect(avatar).toHaveTextContent('Versão de 30 segundos');
-    expect(within(avatar).queryByRole('button')).toBeNull();
-
-    const tweet = within(block).getByTestId('derivative-post_tweet');
-    expect(within(tweet).getByRole('button', { name: 'Pedir post tweet' })).toBeEnabled();
-    expect(tweet).toHaveTextContent('Carrossel Twitter monta');
+    expect(within(avatar).getByRole('button', { name: 'Avisar o bot de novo' })).toBeEnabled();
+    expect(within(avatar).queryByRole('button', { name: /^Pedir/ })).toBeNull();
+    // Nada livre: sem campo de observação.
+    expect(within(block).queryByLabelText(/Observação para o bot/)).toBeNull();
 
     // Fica no Conteúdo depois do roteiro e antes das Fontes.
     const script = within(dialog).getByText('GANCHO: texto do roteiro');
@@ -431,64 +433,116 @@ describe('Criar a partir deste roteiro', () => {
     expect(script.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(block.compareDocumentPosition(fontes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    // "Já criado" abre o carrossel entregue no detalhe.
-    fireEvent.click(within(carrossel).getByRole('button', { name: /Já criado/ }));
-    await within(dialog.ownerDocument.body).findByRole('heading', { name: 'R10 carrossel' });
-    expect(api.get).toHaveBeenLastCalledWith(R10_CARROSSEL);
+    // "Já criado" abre o post tweet entregue no detalhe.
+    fireEvent.click(within(tweet).getByRole('button', { name: /Já criado/ }));
+    await within(dialog.ownerDocument.body).findByRole('heading', { name: 'R10 post tweet' });
+    expect(api.get).toHaveBeenLastCalledWith(R10_TWEET);
   });
 
-  it('pedir manda o payload certo com a observação, avisa, recarrega e não decide o roteiro', async () => {
+  it('pedir manda o payload certo com a observação, diz que o bot foi avisado, recarrega e não decide o roteiro', async () => {
     let requested = false;
     const requestDerivative = vi.fn(async () => {
       requested = true;
-      return { ok: true, created: true, request: { id: 'q3', target_kind: 'post_tweet', target_bot: 'Carrossel Twitter', comment: 'Só a frase do gancho', requested_by: 'Victor', created_at: '2026-12-04T11:00:00Z' } };
+      return { ok: true, created: true, notified: true, request: tweetRequest };
     });
-    const get = vi.fn(async () => roteiroDetail(requested ? {
-      derivatives: derivatives({ request: { id: 'q3', target_kind: 'post_tweet', target_bot: 'Carrossel Twitter', comment: 'Só a frase do gancho', requested_by: 'Victor', created_at: '2026-12-04T11:00:00Z' } }),
-    } : {}));
+    const get = vi.fn(async () => roteiroDetail(requested ? 'requested' : 'free'));
     const api = fakeApi({ list: vi.fn(async () => ({ ...LIST, items: [roteiroCard] })), get, requestDerivative });
     render(<BotReviewQueue api={api} currentUser="Victor" />);
     const dialog = await openCard('R10 roteiro');
-    const block = within(dialog).getByRole('region', { name: 'Criar a partir deste roteiro' });
+    const block = blockOf(dialog);
+    expect(within(block).getByLabelText(/Observação para o bot/)).toHaveAttribute('placeholder', expect.stringMatching(/post tweet/));
     fireEvent.change(within(block).getByLabelText(/Observação para o bot/), { target: { value: '  Só a frase do gancho ' } });
     fireEvent.click(within(block).getByRole('button', { name: 'Pedir post tweet' }));
 
     await waitFor(() => expect(requestDerivative).toHaveBeenCalledWith({ item_id: R10, target_kind: 'post_tweet', comment: 'Só a frase do gancho', reviewer: 'Victor' }));
-    expect(await within(block).findByRole('status')).toHaveTextContent('Pedido de post tweet enviado para o Carrossel Twitter.');
+    expect(await within(block).findByRole('status')).toHaveTextContent('Pedido de post tweet enviado e o Carrossel Twitter foi avisado.');
     await waitFor(() => expect(within(block).getByTestId('derivative-post_tweet')).toHaveTextContent(/Pedido enviado em .* para Carrossel Twitter · aguardando/));
     expect(within(block).queryByLabelText(/Observação para o bot/)).toBeNull(); // nada mais livre
     expect(api.review).not.toHaveBeenCalled();
     expect(within(dialog).getByRole('button', { name: /Aprovar/ })).toBeDisabled(); // o roteiro segue Aprovado
   });
 
+  it('pedido gravado sem conseguir avisar o bot: diz que ele vai ver na próxima consulta', async () => {
+    const requestDerivative = vi.fn(async () => ({ ok: true, created: true, notified: false, request: tweetRequest }));
+    setup('Victor', { requestDerivative });
+    const dialog = await openCard('R10 roteiro');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Pedir post tweet' }));
+    expect(await within(blockOf(dialog)).findByRole('status'))
+      .toHaveTextContent('Pedido de post tweet enviado. O Carrossel Twitter vai ver na próxima consulta.');
+  });
+
   it('pedido repetido (outra aba) não é erro: avisa que já existia', async () => {
-    const requestDerivative = vi.fn(async () => ({ ok: true, created: false, request: { id: 'q9', target_kind: 'post_tweet', target_bot: 'Carrossel Twitter', comment: null, requested_by: 'Felipe', created_at: '2026-12-04T08:00:00Z' } }));
+    const requestDerivative = vi.fn(async () => ({ ok: true, created: false, notified: false, request: { ...tweetRequest, id: 'q9', requested_by: 'Felipe', created_at: '2026-12-04T08:00:00Z' } }));
     setup('Victor', { requestDerivative });
     const dialog = await openCard('R10 roteiro');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Pedir post tweet' }));
     expect(await within(dialog).findByText(/Post tweet já tinha sido pedido em .*\. Nada mudou\./)).toBeInTheDocument();
   });
 
+  it('"Avisar o bot de novo" chama notify_request com o pedido e diz "Bot avisado."', async () => {
+    const notifyRequest = vi.fn(async () => ({ ok: true, notified: true }));
+    const api = setup('Felipe', { notifyRequest });
+    const dialog = await openCard('R10 roteiro');
+    const block = blockOf(dialog);
+    fireEvent.click(within(within(block).getByTestId('derivative-reels_avatar')).getByRole('button', { name: 'Avisar o bot de novo' }));
+    await waitFor(() => expect(notifyRequest).toHaveBeenCalledWith({ request_id: 'q2', reviewer: 'Felipe' }));
+    expect(await within(block).findByRole('status')).toHaveTextContent('Bot avisado.');
+    expect(api.requestDerivative).toBeUndefined();
+  });
+
+  it('"Avisar o bot de novo" sem conseguir avisar: diz que o bot vê na próxima consulta', async () => {
+    const notifyRequest = vi.fn(async () => ({ ok: true, notified: false }));
+    setup('Victor', { notifyRequest });
+    const dialog = await openCard('R10 roteiro');
+    const block = blockOf(dialog);
+    fireEvent.click(within(block).getByRole('button', { name: 'Avisar o bot de novo' }));
+    expect(await within(block).findByRole('alert'))
+      .toHaveTextContent('Não consegui avisar o bot agora; ele vai ver o pedido na próxima consulta.');
+  });
+
+  it('"Avisar o bot de novo" de pedido que acabou de ser entregue: mostra o erro e recarrega', async () => {
+    let delivered = false;
+    const notifyRequest = vi.fn(async () => {
+      delivered = true;
+      throw new RoomApiError('Este pedido já foi entregue; não precisa avisar o bot.', { status: 409, code: 'delivered' });
+    });
+    const get = vi.fn(async () => roteiroDetail(delivered ? 'delivered' : 'requested'));
+    const api = fakeApi({ list: vi.fn(async () => ({ ...LIST, items: [roteiroCard] })), get, notifyRequest });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const dialog = await openCard('R10 roteiro');
+    const block = blockOf(dialog);
+    fireEvent.click(within(within(block).getByTestId('derivative-post_tweet')).getByRole('button', { name: 'Avisar o bot de novo' }));
+    expect(await within(block).findByRole('alert')).toHaveTextContent('Este pedido já foi entregue');
+    await waitFor(() => expect(within(block).getByTestId('derivative-post_tweet')).toHaveTextContent(/Já criado/));
+  });
+
   it('erro da função aparece no bloco e a observação continua', async () => {
     const requestDerivative = vi.fn(async () => { throw new RoomApiError('só dá para pedir a partir de um roteiro', { status: 400, code: 'invalid' }); });
     setup('Victor', { requestDerivative });
     const dialog = await openCard('R10 roteiro');
-    const block = within(dialog).getByRole('region', { name: 'Criar a partir deste roteiro' });
+    const block = blockOf(dialog);
     fireEvent.change(within(block).getByLabelText(/Observação para o bot/), { target: { value: 'nota' } });
     fireEvent.click(within(block).getByRole('button', { name: 'Pedir post tweet' }));
     expect(await within(block).findByRole('alert')).toHaveTextContent('só dá para pedir a partir de um roteiro');
     expect(within(block).getByLabelText(/Observação para o bot/)).toHaveValue('nota');
   });
 
-  it('quem não decide vê os estados, mas não pede', async () => {
-    const api = setup('Junior', { requestDerivative: vi.fn() });
+  it('quem não decide vê os estados, mas não pede nem avisa', async () => {
+    const api = setup('Junior', { requestDerivative: vi.fn(), notifyRequest: vi.fn() });
     const dialog = await openCard('R10 roteiro');
-    const block = within(dialog).getByRole('region', { name: 'Criar a partir deste roteiro' });
+    const block = blockOf(dialog);
     expect(within(block).getByRole('button', { name: 'Pedir post tweet' })).toBeDisabled();
+    expect(within(block).getByRole('button', { name: 'Avisar o bot de novo' })).toBeDisabled();
     expect(within(block).getByText(/Só Victor ou Felipe pedem\. Você está como Junior\./)).toBeInTheDocument();
     expect(within(block).queryByLabelText(/Observação para o bot/)).toBeNull();
-    expect(within(block).getByRole('button', { name: /Já criado/ })).toBeEnabled();
     expect(api.requestDerivative).not.toHaveBeenCalled();
+    expect(api.notifyRequest).not.toHaveBeenCalled();
+  });
+
+  it('quem não decide ainda abre o que já foi entregue', async () => {
+    setup('Junior', {}, 'delivered');
+    const dialog = await openCard('R10 roteiro');
+    expect(within(blockOf(dialog)).getByRole('button', { name: /Já criado/ })).toBeEnabled();
   });
 
   it('fora de roteiro, ou sem derivatives (função antiga), o bloco não aparece', async () => {

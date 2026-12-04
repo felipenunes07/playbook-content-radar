@@ -3,7 +3,8 @@
 // Dados falsos em memória, sem Supabase. As respostas passam pela MESMA lógica
 // da Edge Function (handleRoom em supabase/functions/_shared/productionRoom.ts);
 // só o banco é simulado, com as regras das RPCs review_content_item e
-// request_content_derivative.
+// request_content_derivative. As rotinas de webhook dos bots também são falsas:
+// todo aviso "acorda" o bot (HTTP 200), sem rede.
 // Abre o app completo, já na view 'bot-review'. Parâmetros: ?demo=bots&user=Felipe (padrão Victor).
 import React from 'react';
 import { RoomApiError } from './productionRoomApi.js';
@@ -46,7 +47,8 @@ const ids = {
   video: '44444444-4444-4444-8444-444444444444',
   tweet: '55555555-5555-4555-8555-555555555555',
   avatar: '66666666-6666-4666-8666-666666666666',
-  r03carrossel: '77777777-7777-4777-8777-777777777777',
+  r03tweet: '77777777-7777-4777-8777-777777777777',
+  roteiro05: '88888888-8888-4888-8888-888888888888',
 };
 
 const ago = (h) => new Date(Date.now() - h * 3600_000).toISOString();
@@ -80,11 +82,20 @@ function seed() {
     },
     // Pedido do Victor a partir do roteiro R03, já entregue pelo bot (mesmo code).
     {
-      id: ids.r03carrossel, code: 'R03', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'R03 - Cursor 3 em 5 cards',
+      id: ids.r03tweet, code: 'R03', content_kind: 'post_tweet', origin_bot: 'Carrossel Twitter', title: 'R03 - post tweet do Cursor 3',
       status: 'Aguardando Victor', platform: 'Instagram', version: 1, publish_date: '2026-12-11', created_at: ago(2), updated_at: ago(2),
-      parent_id: ids.roteiro, script: null, caption: 'O que muda no Cursor 3, em 5 cards. Salva para usar amanhã.',
+      parent_id: ids.roteiro, script: null, caption: 'O Cursor 3 parou de ler um arquivo por vez. Agora ele lê o repositório inteiro.',
       source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }], inspiration: [],
-      attachments: Array.from({ length: 5 }, (_, i) => stored(`items/r03c/v1/${i + 1}.png`, slide(i, 5), { kind: 'image', mime: 'image/png', order: i, width: 1080, height: 1350 })),
+      attachments: [stored('items/r03t/v1/1.png', slide(0, 1, 'Tweet '), { kind: 'image', mime: 'image/png', order: 0, width: 1080, height: 1350 })],
+    },
+    // Roteiro novo, sem nada pedido ainda: dá para pedir post tweet e Reels com avatar.
+    {
+      id: ids.roteiro05, code: 'R05', content_kind: 'roteiro', origin_bot: 'Showrunner', title: 'R05 - 3 atalhos do Claude Code',
+      status: 'Aguardando Victor', platform: 'Instagram', version: 1, publish_date: '2026-12-14', created_at: ago(4), updated_at: ago(4), parent_id: null,
+      script: 'GANCHO (0-3s): "Três atalhos do Claude Code que eu uso todo dia."\n\n1. /clear entre tarefas.\n2. Esc duas vezes para voltar.\n3. # para salvar uma regra na memória.\n\nCTA: "Salva para testar amanhã."',
+      caption: '3 atalhos do Claude Code que economizam meu dia.',
+      source_links: [{ url: 'https://docs.claude.com/pt-BR/docs/claude-code/overview', label: 'Documentação' }], inspiration: [],
+      attachments: [],
     },
     {
       id: ids.carrossel, code: 'C12', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C12 - Cursor 3 em 7 slides',
@@ -132,10 +143,10 @@ function seed() {
     { id: 'rv-3', item_id: ids.avatar, version: 1, decision: 'adjust', comment: 'O avatar está falando rápido demais. Reduz 10% a velocidade.', reviewer: 'Felipe', created_at: ago(18) },
     { id: 'rv-4', item_id: ids.tweet, version: 1, decision: 'reject', comment: 'Frase batida, já postamos algo parecido em outubro.', reviewer: 'Victor', created_at: ago(60) },
   ];
-  // R03: carrossel pedido e entregue; Reels com avatar pedido e aguardando; post tweet livre.
+  // R03: post tweet pedido e entregue; Reels com avatar pedido e aguardando. R05: nada pedido.
   const requests = [
-    { id: 'pd-1', source_item_id: ids.roteiro, target_kind: 'carrossel', target_bot: 'Carrossel Twitter', comment: 'Uns 5 cards, direto ao ponto.', requested_by: 'Victor', created_at: ago(8) },
-    { id: 'pd-2', source_item_id: ids.roteiro, target_kind: 'reels_avatar', target_bot: 'Reels Avatar', comment: 'Mesmo gancho, versão de 30 segundos.', requested_by: 'Victor', created_at: ago(1) },
+    { id: 'aaaaaaaa-0001-4aaa-8aaa-aaaaaaaaaaaa', source_item_id: ids.roteiro, target_kind: 'post_tweet', target_bot: 'Carrossel Twitter', comment: 'Só a frase do gancho.', requested_by: 'Victor', created_at: ago(8) },
+    { id: 'aaaaaaaa-0002-4aaa-8aaa-aaaaaaaaaaaa', source_item_id: ids.roteiro, target_kind: 'reels_avatar', target_bot: 'Reels Avatar', comment: 'Mesmo gancho, versão de 30 segundos.', requested_by: 'Victor', created_at: ago(1) },
   ];
   return { items, versions, reviews, requests };
 }
@@ -193,11 +204,15 @@ export function createDemoRoomApi() {
       if (src.content_kind !== 'roteiro' || !src.code) throw dbError('22023', `só dá para pedir a partir de um roteiro (este item é ${src.content_kind})`);
       const existing = db.requests.find((r) => r.source_item_id === itemId && r.target_kind === kind);
       if (existing) return { ...existing, created: false };
-      const req = { id: `pd-${db.requests.length + 1}`, source_item_id: itemId, target_kind: kind, target_bot: DERIVATIVE_BOTS[kind],
+      const req = { id: crypto.randomUUID(), source_item_id: itemId, target_kind: kind, target_bot: DERIVATIVE_BOTS[kind],
         comment, requested_by: reviewer, created_at: new Date().toISOString() };
       db.requests.push(req);
       return { ...req, created: true };
     },
+    async getRequest(id) { return db.requests.find((r) => r.id === id) ?? null; },
+    webhooks: Object.fromEntries(Object.values(DERIVATIVE_BOTS).map((bot) => [bot, { url: 'https://demo.invalid/rotina', secret: 'demo' }])),
+    async postWebhook() { return { status: 200 }; },
+    warn() {},
   };
 
   const call = async (body) => {
@@ -211,6 +226,7 @@ export function createDemoRoomApi() {
     get: (id) => call({ action: 'get', id }),
     review: (payload) => call({ action: 'review', ...payload }),
     requestDerivative: (payload) => call({ action: 'request_derivative', ...payload }),
+    notifyRequest: (payload) => call({ action: 'notify_request', ...payload }),
   };
 }
 

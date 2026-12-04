@@ -91,7 +91,7 @@ describe('pedidos a partir do roteiro', () => {
 
   it('payload igual ao que a função espera; observação vazia vira null', () => {
     const item = { id: 'r', version: 3 };
-    expect(derivativePayload(item, 'carrossel', '  foco no passo 2 ', 'Victor')).toEqual({ item_id: 'r', target_kind: 'carrossel', comment: 'foco no passo 2', reviewer: 'Victor' });
+    expect(derivativePayload(item, 'reels_avatar', '  foco no passo 2 ', 'Victor')).toEqual({ item_id: 'r', target_kind: 'reels_avatar', comment: 'foco no passo 2', reviewer: 'Victor' });
     expect(derivativePayload(item, 'post_tweet', '   ', 'Felipe')).toEqual({ item_id: 'r', target_kind: 'post_tweet', comment: null, reviewer: 'Felipe' });
   });
 

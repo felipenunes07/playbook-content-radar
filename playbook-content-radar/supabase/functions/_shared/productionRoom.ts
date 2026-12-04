@@ -27,10 +27,11 @@ export type Decision = typeof DECISIONS[number];
  * (nomes do BOT_INBOX_KEYS). Espelho do CHECK e da RPC request_content_derivative
  * (migração 20261204120000); a prova em supabase/tests confere que batem.
  */
+// Sem carrossel (Felipe, 04/12): a partir do roteiro o Victor pede só post tweet e
+// Reels com avatar. O banco ainda aceita 'carrossel', mas nada oferece.
 export const DERIVATIVE_BOTS = {
-  carrossel: 'Carrossel Twitter',
-  reels_avatar: 'Reels Avatar',
   post_tweet: 'Carrossel Twitter',
+  reels_avatar: 'Reels Avatar',
 } as const;
 export type DerivativeKind = keyof typeof DERIVATIVE_BOTS;
 export const DERIVATIVE_KINDS = Object.keys(DERIVATIVE_BOTS) as DerivativeKind[];
@@ -75,18 +76,22 @@ export type DerivativeInput = {
   reviewer: string;
 };
 
+export type NotifyInput = { request_id: string; reviewer: string };
+
 export type RoomRequest =
   | { action: 'list'; filters: ListFilters }
   | { action: 'get'; id: string }
   | ({ action: 'review' } & ReviewInput)
-  | ({ action: 'request_derivative' } & DerivativeInput);
+  | ({ action: 'request_derivative' } & DerivativeInput)
+  | ({ action: 'notify_request' } & NotifyInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform'],
   get: ['id'],
   review: ['id', 'version', 'decision', 'comment', 'reviewer', 'cover_path'],
   request_derivative: ['item_id', 'target_kind', 'comment', 'reviewer'],
+  notify_request: ['request_id', 'reviewer'],
 };
 
 type Obj = Record<string, unknown>;
@@ -156,6 +161,10 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     }
     const comment = optionalComment(body);
     return { action, item_id: itemId, target_kind: kind as DerivativeKind, comment, reviewer: reviewerOf(body) };
+  }
+
+  if (action === 'notify_request') {
+    return { action, request_id: uuid(body.request_id, 'request_id'), reviewer: reviewerOf(body) };
   }
 
   // review
@@ -340,6 +349,166 @@ export function summarizeFacets(rows: FacetRow[]) {
   return { counts, total: rows.length, origin_bots: sort(bots), platforms: sort(platforms), content_kinds: sort(kinds) };
 }
 
+// ─── aviso ao bot (rotina de webhook) ───────────────────────────────────────
+
+/**
+ * Rotina de webhook de um bot: um POST nessa URL acorda o bot com o corpo JSON.
+ * O OpenBot recusa pedido sem assinatura válida: cada POST vai assinado com o
+ * segredo de assinatura da rotina (ver signWebhook). O segredo nunca é enviado
+ * e não sai daqui (nem na resposta, nem no log).
+ */
+export type BotWebhook = { url: string; secret: string };
+/** Nome do bot (o mesmo do BOT_INBOX_KEYS) -> rotina. */
+export type BotWebhooks = Record<string, BotWebhook>;
+
+/** A plataforma dos bots: até 8 s, uma tentativa, sem nova tentativa. */
+export const WEBHOOK_TIMEOUT_MS = 8_000;
+export const WEBHOOK_EVENT = 'pedido_do_roteiro';
+
+/** Corpo do aviso, pequeno de propósito: o roteiro inteiro o bot lê na ação `requests`. */
+export type WebhookPayload = {
+  event: typeof WEBHOOK_EVENT;
+  request_id: string;
+  code: string | null;
+  target_kind: string;
+  title: string;
+  comment: string | null;
+  requested_by: string;
+};
+
+const SECRET_PREFIX = 'whsec_';
+
+/** Bytes da chave HMAC: com prefixo whsec_, o resto em base64; sem prefixo, o texto UTF-8. */
+function signingKey(secret: string): Uint8Array {
+  if (!secret.startsWith(SECRET_PREFIX)) return new TextEncoder().encode(secret);
+  return Uint8Array.from(atob(secret.slice(SECRET_PREFIX.length)), (c) => c.charCodeAt(0));
+}
+
+function validSecret(secret: string): boolean {
+  try {
+    return signingKey(secret).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Cabeçalhos de assinatura do aviso. ÚNICO lugar que sabe o esquema: para
+ * trocar (outro cabeçalho, outro algoritmo), mude só esta função e o teste
+ * dela. Esquema atual: Standard Webhooks (o mais comum; ainda falta conferir
+ * na tela da rotina do OpenBot):
+ *   webhook-id: id único do envio
+ *   webhook-timestamp: segundos Unix
+ *   webhook-signature: v1,<base64 do HMAC-SHA256 de "{id}.{timestamp}.{corpo}">
+ * `rawBody` tem que ser exatamente o texto enviado no POST.
+ */
+export async function signWebhook(rawBody: string, secret: string, timestampMs: number, id: string): Promise<Record<string, string>> {
+  const timestamp = String(Math.floor(timestampMs / 1000));
+  const key = await crypto.subtle.importKey('raw', signingKey(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${id}.${timestamp}.${rawBody}`)));
+  return {
+    'webhook-id': id,
+    'webhook-timestamp': timestamp,
+    'webhook-signature': `v1,${btoa(String.fromCharCode(...mac))}`,
+  };
+}
+
+/**
+ * Lê o segredo BOT_WEBHOOKS ({"<bot>": {"url", "secret"}}). Ausente = nenhum
+ * bot é avisado na hora. JSON inválido, ou entrada sem url https e secret
+ * válido, = sem aviso para aquele bot, com um aviso no log (só o nome do bot).
+ * Nunca lança: o pedido não falha por isso.
+ */
+export function parseBotWebhooks(raw: string | undefined | null, warn: (message: string) => void): BotWebhooks {
+  if (!raw || !raw.trim()) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    warn('production-room: BOT_WEBHOOKS não é um JSON válido; nenhum bot será avisado na hora');
+    return {};
+  }
+  if (!isObj(parsed)) {
+    warn('production-room: BOT_WEBHOOKS precisa ser um objeto {"<bot>": {"url", "secret"}}; nenhum bot será avisado na hora');
+    return {};
+  }
+  const out: BotWebhooks = {};
+  for (const [bot, entry] of Object.entries(parsed)) {
+    const url = isObj(entry) ? entry.url : undefined;
+    const secret = isObj(entry) && typeof entry.secret === 'string' ? entry.secret.trim() : '';
+    if (typeof url !== 'string' || !/^https:\/\/\S+$/.test(url) || !secret || !validSecret(secret)) {
+      warn(`production-room: BOT_WEBHOOKS de "${bot}" precisa de url https e secret; esse bot não será avisado na hora`);
+      continue;
+    }
+    out[bot] = { url, secret };
+  }
+  return out;
+}
+
+export function webhookPayload(request: RequestRow, roteiro: Pick<ItemRow, 'code' | 'title'>): WebhookPayload {
+  return {
+    event: WEBHOOK_EVENT,
+    request_id: request.id,
+    code: roteiro.code,
+    target_kind: request.target_kind,
+    title: roteiro.title,
+    comment: request.comment,
+    requested_by: request.requested_by,
+  };
+}
+
+/**
+ * Acorda o bot pela rotina de webhook. true só com resposta 2xx. Sem rotina,
+ * resposta de erro, rede fora ou mais de 8 s: false, e o bot vê o pedido na
+ * próxima consulta de `requests`. Nunca lança.
+ */
+export async function notifyBot(deps: RoomDeps, bot: string, payload: WebhookPayload): Promise<boolean> {
+  const hook = deps.webhooks[bot];
+  if (!hook) {
+    deps.warn(`production-room: sem rotina de webhook para "${bot}" no BOT_WEBHOOKS; o bot vê o pedido na próxima consulta`);
+    return false;
+  }
+  // Assina exatamente o texto que vai no corpo.
+  const body = JSON.stringify(payload);
+  let signature: Record<string, string>;
+  try {
+    signature = await signWebhook(body, hook.secret, Date.now(), crypto.randomUUID());
+  } catch (error) {
+    deps.warn(`production-room: não consegui assinar o aviso para "${bot}" (${(error as Error)?.name || 'erro'}); o bot vê o pedido na próxima consulta`);
+    return false;
+  }
+  // Os 8 s contam só o POST.
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error('timeout'));
+    }, WEBHOOK_TIMEOUT_MS);
+  });
+  try {
+    const res = await Promise.race([
+      deps.postWebhook(hook.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...signature },
+        body,
+        signal: controller.signal,
+      }),
+      timeout,
+    ]);
+    if (res.status >= 200 && res.status < 300) return true;
+    deps.warn(`production-room: a rotina de "${bot}" respondeu HTTP ${res.status}; o bot vê o pedido na próxima consulta`);
+    return false;
+  } catch (error) {
+    // Só o tipo do erro: a mensagem do fetch pode trazer a URL da rotina.
+    const why = controller.signal.aborted ? `passou de ${WEBHOOK_TIMEOUT_MS / 1000} s` : `falhou (${(error as Error)?.name || 'erro'})`;
+    deps.warn(`production-room: o aviso para "${bot}" ${why}; o bot vê o pedido na próxima consulta`);
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // ─── execução ───────────────────────────────────────────────────────────────
 
 export type RoomDeps = {
@@ -361,6 +530,14 @@ export type RoomDeps = {
   getRequests(sourceItemId: string): Promise<RequestRow[]>;
   /** Chama public.request_content_derivative (idempotente). Erro do banco sobe com `code`. */
   requestDerivative(input: DerivativeInput): Promise<RequestRow & { created: boolean }>;
+  /** Um pedido pelo id (select simples em content_production_requests), ou null. */
+  getRequest(id: string): Promise<RequestRow | null>;
+  /** Rotinas de webhook dos bots (segredo BOT_WEBHOOKS, já lido). */
+  webhooks: BotWebhooks;
+  /** POST na rotina (o fetch, no index.ts). Só o status importa. */
+  postWebhook(url: string, init: { method: 'POST'; headers: Record<string, string>; body: string; signal: AbortSignal }): Promise<{ status: number }>;
+  /** Log de aviso. Nunca recebe o segredo nem a URL da rotina. */
+  warn(message: string): void;
 };
 
 export type RoomResponse = { status: number; body: Record<string, unknown> };
@@ -505,8 +682,38 @@ async function requestDerivative(deps: RoomDeps, input: DerivativeInput): Promis
   } catch (error) {
     return reviewErrorToResponse(error, 'Erro interno ao gravar o pedido');
   }
-  // Pedir de novo o mesmo tipo não é erro: devolve o pedido que já existe.
-  return { status: saved.created ? 201 : 200, body: { ok: true, created: saved.created, request: requestSummary(saved) } };
+  // Pedir de novo o mesmo tipo não é erro: devolve o pedido que já existe, sem avisar de novo.
+  let notified = false;
+  if (saved.created) {
+    try {
+      const roteiro = await deps.getItem(input.item_id);
+      if (roteiro) notified = await notifyBot(deps, saved.target_bot, webhookPayload(saved, roteiro));
+    } catch {
+      deps.warn('production-room: não consegui ler o roteiro para avisar o bot; o pedido ficou gravado');
+    }
+  }
+  return {
+    status: saved.created ? 201 : 200,
+    body: { ok: true, created: saved.created, notified, request: requestSummary(saved) },
+  };
+}
+
+/**
+ * Avisa o bot de novo sobre um pedido ainda não entregue (pedido de antes das
+ * rotinas de webhook, ou o aviso da hora falhou). Entregue = existe filho do
+ * roteiro com o mesmo code e o content_kind pedido, igual ao "Já criado" da tela.
+ */
+async function notifyRequest(deps: RoomDeps, input: NotifyInput): Promise<RoomResponse> {
+  const request = await deps.getRequest(input.request_id);
+  if (!request) return fail(404, 'Pedido não encontrado', 'not_found');
+  const roteiro = await deps.getItem(request.source_item_id);
+  if (!roteiro) return fail(404, 'Roteiro do pedido não encontrado', 'not_found');
+  const children = await deps.getChildren(roteiro.id);
+  if (children.some((c) => c.content_kind === request.target_kind && c.code === roteiro.code)) {
+    return fail(409, 'Este pedido já foi entregue; não precisa avisar o bot.', 'delivered');
+  }
+  const notified = await notifyBot(deps, request.target_bot, webhookPayload(request, roteiro));
+  return { status: 200, body: { ok: true, notified } };
 }
 
 export async function handleRoom(input: { method: string; body: string }, deps: RoomDeps): Promise<RoomResponse> {
@@ -537,6 +744,10 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
     case 'request_derivative': {
       const { action: _action, ...rest } = req;
       return await requestDerivative(deps, rest);
+    }
+    case 'notify_request': {
+      const { action: _action, ...rest } = req;
+      return await notifyRequest(deps, rest);
     }
   }
 }
