@@ -38,6 +38,8 @@ export const DERIVATIVE_KINDS = Object.keys(DERIVATIVE_BOTS) as DerivativeKind[]
 
 export const SIGNED_URL_TTL_SECONDS = 60 * 60;
 export const LIST_LIMIT = 200;
+/** Novidades: no máximo isto por leitura, mais novas primeiro. */
+export const NEWS_LIMIT = 50;
 export const MAX_BODY_CHARS = 32 * 1024;
 const MAX_COMMENT = 5_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -83,15 +85,17 @@ export type RoomRequest =
   | { action: 'get'; id: string }
   | ({ action: 'review' } & ReviewInput)
   | ({ action: 'request_derivative' } & DerivativeInput)
-  | ({ action: 'notify_request' } & NotifyInput);
+  | ({ action: 'notify_request' } & NotifyInput)
+  | { action: 'news'; since: string };
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'news'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform'],
   get: ['id'],
   review: ['id', 'version', 'decision', 'comment', 'reviewer', 'cover_path'],
   request_derivative: ['item_id', 'target_kind', 'comment', 'reviewer'],
   notify_request: ['request_id', 'reviewer'],
+  news: ['since'],
 };
 
 type Obj = Record<string, unknown>;
@@ -152,6 +156,14 @@ export function parseRoomRequest(body: unknown): RoomRequest {
   }
 
   if (action === 'get') return { action, id: uuid(body.id) };
+
+  if (action === 'news') {
+    const since = body.since;
+    if (typeof since !== 'string' || since.length > 40 || Number.isNaN(Date.parse(since))) {
+      throw new RoomError('since deve ser uma data ISO (ex.: 2026-12-05T10:00:00Z)');
+    }
+    return { action, since: new Date(since).toISOString() };
+  }
 
   if (action === 'request_derivative') {
     const itemId = uuid(body.item_id, 'item_id');
@@ -225,10 +237,32 @@ export type ItemRow = {
   inspiration?: unknown[] | null;
   scheduled_at?: string | null;
   published_url?: string | null;
+  status_changed_at?: string | null;
 };
 
 export type VersionRow = { version: number; snapshot: Record<string, unknown>; created_by: string | null; created_at: string };
 export type ReviewRow = { id: string; version: number; decision: string; comment: string | null; reviewer: string; created_at: string };
+/** Andamento que o bot marcou (content_item_progress, ação set_progress da inbox). */
+export type ProgressRow = {
+  item_id: string;
+  version: number;
+  bot: string;
+  status: 'recebido' | 'em_producao' | 'bloqueado';
+  message: string | null;
+  created_at: string;
+};
+/** Uma linha de v_content_news. */
+export type NewsRow = {
+  item_id: string;
+  code: string | null;
+  content_kind: string | null;
+  origin_bot: string | null;
+  title: string;
+  kind: 'nova_versao' | 'agendado' | 'publicado' | 'bloqueado';
+  version: number;
+  at: string;
+  detail: string | null;
+};
 /** Uma linha de content_production_requests (created só vem da RPC). */
 export type RequestRow = {
   id: string;
@@ -246,7 +280,7 @@ export type FacetRow = { status: string; content_kind: string | null; origin_bot
 export const LIST_COLUMNS =
   'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, created_at, updated_at, parent_id, attachments, cover_path, script, caption';
 export const DETAIL_COLUMNS =
-  `${LIST_COLUMNS}, source_links, inspiration, scheduled_at, published_url`;
+  `${LIST_COLUMNS}, source_links, inspiration, scheduled_at, published_url, status_changed_at`;
 
 const EXCERPT_MAX = 240;
 
@@ -301,6 +335,65 @@ export function mediaKind(atts: Attachment[]): 'video' | 'carousel' | 'image' | 
   if (images > 1) return 'carousel';
   if (images === 1) return 'image';
   return 'link';
+}
+
+const later = (a: string, b: string) => Date.parse(a) - Date.parse(b);
+
+/**
+ * Andamento que vale agora: o último que o bot marcou na versão atual, depois
+ * da última decisão do Victor nessa versão. Versão nova ou decisão nova zera.
+ */
+export function currentProgress(
+  item: Pick<ItemRow, 'version'>,
+  progress: ProgressRow[],
+  reviews: Array<Pick<ReviewRow, 'version' | 'created_at'>>,
+) {
+  const lastReview = reviews.filter((r) => r.version === item.version).map((r) => r.created_at).sort(later).at(-1);
+  const row = progress
+    .filter((p) => p.version === item.version && (!lastReview || later(p.created_at, lastReview) > 0))
+    .sort((a, b) => later(a.created_at, b.created_at))
+    .at(-1);
+  return row ? { status: row.status, message: row.message, bot: row.bot, version: row.version, created_at: row.created_at } : null;
+}
+
+export type TimelineEvent = {
+  kind: 'entregue' | 'decisao' | 'andamento' | 'agendado' | 'publicado';
+  at: string | null;
+  version: number;
+  by: string | null;
+  decision?: string;
+  status?: string;
+  text?: string | null;
+  url?: string | null;
+  scheduled_at?: string | null;
+};
+
+/**
+ * Linha do tempo do item, da mais antiga para a mais nova: cada versão
+ * entregue, cada decisão, cada andamento do bot e, no fim, agendado/publicado.
+ * A versão N chegou quando a foto da N-1 foi gravada (content_item_versions).
+ */
+export function timelineOf(item: ItemRow, versions: VersionRow[], reviews: ReviewRow[], progress: ProgressRow[]): TimelineEvent[] {
+  const dated: TimelineEvent[] = [
+    { kind: 'entregue', at: item.created_at, version: 1, by: item.origin_bot },
+    ...versions.map((v): TimelineEvent => ({ kind: 'entregue', at: v.created_at, version: v.version + 1, by: item.origin_bot })),
+    ...reviews.map((r): TimelineEvent => ({ kind: 'decisao', at: r.created_at, version: r.version, by: r.reviewer, decision: r.decision, text: r.comment })),
+    ...progress.map((p): TimelineEvent => ({ kind: 'andamento', at: p.created_at, version: p.version, by: p.bot, status: p.status, text: p.message })),
+  ];
+  dated.sort((a, b) => later(a.at!, b.at!));
+
+  // Agendado e publicado são o estado atual: vêm sempre por último.
+  const changedAt = item.status_changed_at ?? null;
+  if (item.status === 'Agendado' || (item.status === 'Published' && item.scheduled_at)) {
+    dated.push({
+      kind: 'agendado', at: item.status === 'Agendado' ? changedAt : null, version: item.version, by: null,
+      scheduled_at: item.scheduled_at ?? null,
+    });
+  }
+  if (item.status === 'Published') {
+    dated.push({ kind: 'publicado', at: changedAt, version: item.version, by: null, url: item.published_url ?? null });
+  }
+  return dated;
 }
 
 export function toCard(item: ItemRow, coverUrl: string | null, reviewCount: number) {
@@ -524,11 +617,15 @@ export type RoomDeps = {
   /** status/tipo/bot/plataforma de todos os itens de bot (para contagens e filtros). */
   facetRows(): Promise<FacetRow[]>;
   /** Uma linha por review dos itens pedidos. */
-  reviewItemIds(itemIds: string[]): Promise<Array<{ item_id: string }>>;
+  reviewItemIds(itemIds: string[]): Promise<Array<{ item_id: string; version: number; created_at: string }>>;
   getItem(id: string): Promise<ItemRow | null>;
   getChildren(parentId: string): Promise<ItemRow[]>;
   getVersions(itemId: string): Promise<VersionRow[]>;
   getReviews(itemId: string): Promise<ReviewRow[]>;
+  /** Andamento marcado pelos bots nestes itens (content_item_progress). */
+  getProgress(itemIds: string[]): Promise<ProgressRow[]>;
+  /** v_content_news com at > since, mais novas primeiro, até `limit`. */
+  news(since: string, limit: number): Promise<NewsRow[]>;
   /** path -> URL assinada (paths que falharem ficam de fora). */
   signUrls(paths: string[], ttlSeconds: number): Promise<Record<string, string>>;
   /** Chama public.review_content_item. Erro do banco sobe com `code` do Postgres. */
@@ -571,9 +668,12 @@ export function reviewErrorToResponse(error: unknown, fallback = 'Erro interno a
 async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse> {
   const [items, facets] = await Promise.all([deps.listItems(filters, LIST_LIMIT), deps.facetRows()]);
   const ids = items.map((i) => i.id);
-  const reviews = ids.length ? await deps.reviewItemIds(ids) : [];
+  const [reviews, progress] = ids.length
+    ? await Promise.all([deps.reviewItemIds(ids), deps.getProgress(ids)])
+    : [[], []];
   const reviewCount: Record<string, number> = {};
   for (const r of reviews) reviewCount[r.item_id] = (reviewCount[r.item_id] ?? 0) + 1;
+  const of = <T extends { item_id: string }>(rows: T[], id: string) => rows.filter((r) => r.item_id === id);
 
   const covers = items.map(coverSource);
   const paths = covers.flatMap((c) => (c && 'path' in c ? [c.path] : []));
@@ -586,7 +686,10 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
       items: items.map((item, i) => {
         const c = covers[i];
         const cover = !c ? null : 'path' in c ? signed[c.path] ?? null : c.url;
-        return toCard(item, cover, reviewCount[item.id] ?? 0);
+        return {
+          ...toCard(item, cover, reviewCount[item.id] ?? 0),
+          progress: currentProgress(item, of(progress, item.id), of(reviews, item.id)),
+        };
       }),
       facets: summarizeFacets(facets),
       limit: LIST_LIMIT,
@@ -626,9 +729,10 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
   const item = await deps.getItem(id);
   if (!item || !item.origin_bot) return fail(404, 'Conteúdo não encontrado', 'not_found');
 
-  const [versions, reviews, children, parent, requests] = await Promise.all([
+  const [versions, reviews, progress, children, parent, requests] = await Promise.all([
     deps.getVersions(id),
     deps.getReviews(id),
+    deps.getProgress([id]),
     deps.getChildren(id),
     item.parent_id ? deps.getItem(item.parent_id) : Promise.resolve(null),
     item.content_kind === 'roteiro' ? deps.getRequests(id) : Promise.resolve([] as RequestRow[]),
@@ -654,7 +758,9 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
         scheduled_at: item.scheduled_at ?? null,
         published_url: item.published_url ?? null,
         attachments: withSignedUrls(item.attachments, signed),
+        progress: currentProgress(item, progress, reviews),
       },
+      timeline: timelineOf(item, versions, reviews, progress),
       versions: [...versions]
         .sort((a, b) => b.version - a.version)
         .map((v) => ({
@@ -755,6 +861,10 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
     case 'notify_request': {
       const { action: _action, ...rest } = req;
       return await notifyRequest(deps, rest);
+    }
+    case 'news': {
+      const items = await deps.news(req.since, NEWS_LIMIT);
+      return { status: 200, body: { ok: true, items, limit: NEWS_LIMIT } };
     }
   }
 }

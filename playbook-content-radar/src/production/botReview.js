@@ -257,3 +257,107 @@ export function hostLabel(href) {
     return href;
   }
 }
+
+// ─── andamento, linha do tempo e novidades ──────────────────────────────────
+
+export const PROGRESS_LABELS = { recebido: 'Bot recebeu', em_producao: 'Em produção', bloqueado: 'Bot travou' };
+
+const hourOf = (value) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+};
+
+/** Título, detalhe e tom de um evento da linha do tempo (production-room, get). */
+export function timelineLabel(event) {
+  switch (event.kind) {
+    case 'entregue':
+      return { title: event.version === 1 ? 'Entregue (v1)' : `Nova versão pronta (v${event.version})`, detail: event.by, tone: 'info' };
+    case 'decisao': {
+      const title = { approve: 'Aprovado', adjust: 'Ajuste pedido', reject: 'Reprovado' }[event.decision] || event.decision;
+      const tone = { approve: 'ok', adjust: 'warn', reject: 'bad' }[event.decision] || 'info';
+      return { title: `${title} (v${event.version})`, detail: [event.by, event.text].filter(Boolean).join(': '), tone };
+    }
+    case 'andamento':
+      return {
+        title: PROGRESS_LABELS[event.status] || event.status,
+        detail: [event.by, event.text].filter(Boolean).join(': '),
+        tone: event.status === 'bloqueado' ? 'bad' : 'info',
+      };
+    case 'agendado':
+      return { title: 'Agendado', detail: event.scheduled_at ? `para ${formatDateTime(event.scheduled_at)}` : null, tone: 'ok' };
+    case 'publicado':
+      return { title: 'Publicado', detail: null, url: safeHref(event.url), tone: 'ok' };
+    default:
+      return { title: event.kind, detail: null, tone: 'info' };
+  }
+}
+
+/** O próximo passo que ainda não aconteceu, para o Victor saber com quem está. */
+export function nextStep(item) {
+  if (!item) return null;
+  const bot = item.origin_bot || 'o bot';
+  const progress = item.progress;
+  if (progress?.status === 'bloqueado') return null; // o aviso de bloqueio já diz
+  switch (item.status) {
+    case 'Aguardando Victor': return 'Esperando sua decisão';
+    case 'Ajustar':
+      if (progress?.status === 'em_producao') return `${bot} está fazendo a v${item.version + 1}`;
+      if (progress?.status === 'recebido') return `${bot} recebeu; falta começar a v${item.version + 1}`;
+      return `Esperando ${bot} ler o ajuste`;
+    case 'Aprovado': return item.content_kind === 'roteiro' ? null : 'Esperando o Social Media agendar';
+    case 'Agendado': return 'Esperando publicar';
+    default: return null;
+  }
+}
+
+/** Aviso logo depois de aprovar, pedir ajuste ou reprovar: para quem foi e quando o bot vê. */
+export function decisionToast(decision, item, when = new Date()) {
+  const code = item.code ? `${item.code} · ` : '';
+  const bot = item.origin_bot || 'o bot';
+  const at = hourOf(when);
+  if (decision === 'adjust') {
+    return `${code}Ajuste enviado ao ${bot} às ${at}. Ele vê na próxima vez que ler as decisões; quando abrir, a linha do tempo mostra "Bot recebeu".`;
+  }
+  if (decision === 'reject') {
+    return `${code}Reprovado às ${at}. O ${bot} vê na próxima vez que ler as decisões.`;
+  }
+  if (item.content_kind === 'roteiro') {
+    return `${code}Roteiro aprovado às ${at}. O ${bot} vê na próxima leitura das decisões. Para virar Reels ou carrossel, peça no próprio roteiro.`;
+  }
+  return `${code}Aprovado às ${at}. Vai para a lista de aprovados do Social Media agendar; o ${bot} também vê na próxima leitura.`;
+}
+
+export const NEWS_LABELS = {
+  nova_versao: 'Nova versão para revisar',
+  agendado: 'Agendado',
+  publicado: 'Publicado',
+  bloqueado: 'Bot travou',
+};
+
+/** Uma linha do sino de novidades. */
+export function newsLine(row) {
+  const what = row.kind !== 'nova_versao' ? NEWS_LABELS[row.kind] || row.kind
+    : row.version > 1 ? `${NEWS_LABELS.nova_versao} (v${row.version})` : 'Novo para revisar';
+  let detail = row.origin_bot || '';
+  if (row.kind === 'agendado' && row.detail) detail = `para ${formatDateTime(row.detail)}`;
+  if (row.kind === 'bloqueado' && row.detail) detail = `${row.origin_bot}: ${row.detail}`;
+  // Os bots costumam pôr o code no título ("R03 - ..."): não repete.
+  const prefix = row.code && !String(row.title || '').startsWith(row.code) ? `${row.code} · ` : '';
+  return { what, detail, title: `${prefix}${row.title}` };
+}
+
+const NEWS_WINDOW_MS = 7 * 24 * 3600_000;
+export const newsSeenKey = (user) => `brq-news-seen:${user || 'visitante'}`;
+
+/** Última visita às novidades. Na primeira vez, mostra os últimos 7 dias. */
+export function readNewsSeen(user, now = Date.now()) {
+  try {
+    const saved = localStorage.getItem(newsSeenKey(user));
+    if (saved && !Number.isNaN(Date.parse(saved))) return saved;
+  } catch { /* sem storage */ }
+  return new Date(now - NEWS_WINDOW_MS).toISOString();
+}
+
+export function writeNewsSeen(user, at) {
+  try { localStorage.setItem(newsSeenKey(user), at); } catch { /* sem storage: vale só nesta aba */ }
+}

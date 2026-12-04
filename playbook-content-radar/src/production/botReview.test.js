@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
-  versionDiff, youtubeId,
+  versionDiff, youtubeId, decisionToast, newsLine, nextStep, timelineLabel,
 } from './botReview.js';
 
 describe('links e embeds', () => {
@@ -98,5 +98,36 @@ describe('pedidos a partir do roteiro', () => {
   it('os tipos da tela são os mesmos da Edge Function', async () => {
     const { DERIVATIVE_KINDS: room } = await import('../../supabase/functions/_shared/productionRoom.ts');
     expect(DERIVATIVE_KINDS).toEqual(room);
+  });
+});
+
+describe('andamento e novidades', () => {
+  const item = (over) => ({ code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', status: 'Ajustar', version: 1, progress: null, ...over });
+
+  it('nextStep diz com quem está o item', () => {
+    expect(nextStep(item())).toBe('Esperando Reels Editor ler o ajuste');
+    expect(nextStep(item({ progress: { status: 'recebido' } }))).toBe('Reels Editor recebeu; falta começar a v2');
+    expect(nextStep(item({ progress: { status: 'em_producao' } }))).toBe('Reels Editor está fazendo a v2');
+    expect(nextStep(item({ progress: { status: 'bloqueado' } }))).toBeNull();
+    expect(nextStep(item({ status: 'Aprovado' }))).toBe('Esperando o Social Media agendar');
+    expect(nextStep(item({ status: 'Aprovado', content_kind: 'roteiro' }))).toBeNull();
+    expect(nextStep(item({ status: 'Published' }))).toBeNull();
+  });
+
+  it('decisionToast diz para quem foi e quando o bot vê', () => {
+    const at = new Date(2026, 11, 5, 14, 32);
+    expect(decisionToast('adjust', item(), at)).toMatch(/^R03 · Ajuste enviado ao Reels Editor às 14:32\./);
+    expect(decisionToast('reject', item(), at)).toMatch(/^R03 · Reprovado às 14:32\. O Reels Editor vê/);
+    expect(decisionToast('approve', item({ content_kind: 'roteiro', origin_bot: 'Showrunner' }), at)).toMatch(/Roteiro aprovado às 14:32\. O Showrunner/);
+  });
+
+  it('timelineLabel e newsLine', () => {
+    expect(timelineLabel({ kind: 'andamento', status: 'bloqueado', by: 'Reels Avatar', text: 'sem roteiro' }))
+      .toEqual({ title: 'Bot travou', detail: 'Reels Avatar: sem roteiro', tone: 'bad' });
+    expect(timelineLabel({ kind: 'publicado', url: 'javascript:alert(1)' }).url).toBeNull();
+    expect(newsLine({ kind: 'nova_versao', version: 3, code: 'C1', title: 'T', origin_bot: 'Carrossel Twitter' }))
+      .toEqual({ what: 'Nova versão para revisar (v3)', detail: 'Carrossel Twitter', title: 'C1 · T' });
+    expect(newsLine({ kind: 'nova_versao', version: 1, code: 'R03', title: 'R03 - post', origin_bot: 'X' }))
+      .toMatchObject({ what: 'Novo para revisar', title: 'R03 - post' });
   });
 });

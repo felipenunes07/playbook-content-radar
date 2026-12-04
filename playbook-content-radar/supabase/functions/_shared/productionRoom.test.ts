@@ -5,6 +5,9 @@ import {
   DERIVATIVE_KINDS,
   coverSource,
   chosenCoverPath,
+  currentProgress,
+  type ProgressRow,
+  timelineOf,
   toCard,
   excerpt,
   handleRoom,
@@ -54,6 +57,8 @@ function fakeDeps(over: Partial<RoomDeps> = {}): RoomDeps {
     getChildren: vi.fn(async () => []),
     getVersions: vi.fn(async () => []),
     getReviews: vi.fn(async () => []),
+    getProgress: vi.fn(async () => []),
+    news: vi.fn(async () => []),
     signUrls: vi.fn(async (paths: string[]) => Object.fromEntries(paths.map((p) => [p, `https://signed/${p}`]))),
     reviewItem: vi.fn(async () => row({ status: 'Aprovado' })),
     getRequests: vi.fn(async () => []),
@@ -726,5 +731,82 @@ describe('aviso ao bot (rotina de webhook)', () => {
       expect(await avisar(comErro)).toEqual({ status: 200, body: { ok: true, notified: false } });
       semSegredo(logged(comErro));
     });
+  });
+});
+
+describe('andamento, linha do tempo e novidades', () => {
+  const progress = (over: Partial<ProgressRow> = {}): ProgressRow => ({
+    item_id: ID, version: 2, bot: 'Reels Editor', status: 'em_producao', message: null, created_at: '2026-12-02T12:00:00Z', ...over,
+  });
+
+  it('currentProgress: só a versão atual e depois da última decisão dela', () => {
+    const reviews = [{ version: 2, created_at: '2026-12-02T13:00:00Z' }];
+    expect(currentProgress({ version: 2 }, [progress()], reviews)).toBeNull();
+    expect(currentProgress({ version: 2 }, [progress({ version: 1, created_at: '2026-12-03T00:00:00Z' })], [])).toBeNull();
+    const rows = [
+      progress({ status: 'recebido', created_at: '2026-12-02T14:00:00Z' }),
+      progress({ status: 'bloqueado', message: 'Falta o vídeo bruto', created_at: '2026-12-02T15:00:00Z' }),
+    ];
+    expect(currentProgress({ version: 2 }, rows, reviews)).toEqual({
+      status: 'bloqueado', message: 'Falta o vídeo bruto', bot: 'Reels Editor', version: 2, created_at: '2026-12-02T15:00:00Z',
+    });
+  });
+
+  it('timelineOf: entregas, decisões e andamento em ordem; agendado e publicado no fim', () => {
+    const item = row({
+      status: 'Published', version: 2, created_at: '2026-12-01T10:00:00Z', scheduled_at: '2026-12-10T15:00:00Z',
+      published_url: 'https://instagram.com/p/x', status_changed_at: '2026-12-10T15:01:00Z',
+    });
+    const versions = [{ version: 1, snapshot: {}, created_by: 'Reels Editor', created_at: '2026-12-01T16:00:00Z' }];
+    const reviews = [
+      { id: 'r2', version: 2, decision: 'approve', comment: null, reviewer: 'Victor', created_at: '2026-12-01T17:00:00Z' },
+      { id: 'r1', version: 1, decision: 'adjust', comment: 'Corta o início', reviewer: 'Victor', created_at: '2026-12-01T11:00:00Z' },
+    ];
+    const prog = [
+      progress({ version: 1, status: 'recebido', created_at: '2026-12-01T11:30:00Z' }),
+      progress({ version: 1, status: 'em_producao', message: 'cortando', created_at: '2026-12-01T12:00:00Z' }),
+    ];
+    const timeline = timelineOf(item, versions, reviews, prog);
+    expect(timeline.map((e) => [e.kind, e.version, e.decision ?? e.status ?? null])).toEqual([
+      ['entregue', 1, null],
+      ['decisao', 1, 'adjust'],
+      ['andamento', 1, 'recebido'],
+      ['andamento', 1, 'em_producao'],
+      ['entregue', 2, null],
+      ['decisao', 2, 'approve'],
+      ['agendado', 2, null],
+      ['publicado', 2, null],
+    ]);
+    expect(timeline[1]).toMatchObject({ by: 'Victor', text: 'Corta o início' });
+    expect(timeline[2]).toMatchObject({ by: 'Reels Editor', at: '2026-12-01T11:30:00Z' });
+    expect(timeline.at(-2)).toMatchObject({ at: null, scheduled_at: '2026-12-10T15:00:00Z' });
+    expect(timeline.at(-1)).toMatchObject({ at: '2026-12-10T15:01:00Z', url: 'https://instagram.com/p/x' });
+  });
+
+  it('get devolve timeline e o andamento atual; list põe o andamento no cartão', async () => {
+    const blocked = progress({ status: 'bloqueado', message: 'Falta o vídeo bruto' });
+    const deps = fakeDeps({
+      getItem: vi.fn(async () => row({ parent_id: null })),
+      listItems: vi.fn(async () => [row()]),
+      reviewItemIds: vi.fn(async () => [{ item_id: ID, version: 1, created_at: '2026-12-01T00:00:00Z' }]),
+      getProgress: vi.fn(async () => [blocked]),
+    });
+    const got = (await call({ action: 'get', id: ID }, deps)).body as any;
+    expect(deps.getProgress).toHaveBeenCalledWith([ID]);
+    expect(got.item.progress).toMatchObject({ status: 'bloqueado', message: 'Falta o vídeo bruto' });
+    expect(got.timeline.at(-1)).toMatchObject({ kind: 'andamento', status: 'bloqueado' });
+    const listed = (await call({ action: 'list' }, deps)).body as any;
+    expect(listed.items[0].progress).toMatchObject({ status: 'bloqueado', bot: 'Reels Editor' });
+  });
+
+  it('news: valida since e devolve as novidades', async () => {
+    const news = [{ item_id: ID, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R03', kind: 'nova_versao' as const, version: 2, at: '2026-12-02T10:00:00Z', detail: null }];
+    const deps = fakeDeps({ news: vi.fn(async () => news) });
+    const res = await call({ action: 'news', since: '2026-12-01T00:00:00-03:00' }, deps);
+    expect(deps.news).toHaveBeenCalledWith('2026-12-01T03:00:00.000Z', 50);
+    expect(res).toEqual({ status: 200, body: { ok: true, items: news, limit: 50 } });
+    rejects({ action: 'news' }, /since deve ser uma data ISO/);
+    rejects({ action: 'news', since: 'ontem' }, /since deve ser uma data ISO/);
+    rejects({ action: 'news', since: '2026-12-01', extra: 1 }, /Campo não aceito/);
   });
 });

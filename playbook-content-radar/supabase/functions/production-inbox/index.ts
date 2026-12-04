@@ -14,6 +14,7 @@ import {
   type InboxDeps,
   type InboxItem,
   type MarkedItem,
+  type ProgressRow,
   parseBotKeys,
   type RequestFeedRow,
 } from '../_shared/productionInbox.ts';
@@ -114,6 +115,13 @@ function deps(keys: Array<[string, string]>): InboxDeps {
       });
       if (error) throw error;
       return data as MarkedItem;
+    },
+    async setProgress(bot, key, status, message) {
+      const { data, error } = await client.rpc('inbox_set_progress', {
+        p_bot: bot, p_code: key.code, p_content_kind: key.content_kind, p_status: status, p_message: message,
+      });
+      if (error) throw error;
+      return data as ProgressRow;
     },
     ideas: {
       async upsertIdea(bot, idea) {
