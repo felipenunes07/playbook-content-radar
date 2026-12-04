@@ -1,6 +1,6 @@
 # production-inbox: como os bots entregam na Sala de Produção
 
-Para: Showrunner (roteiros), Reels Editor, Reels Avatar, Carrossel Twitter (carrosséis e posts tweet), vídeo longo (depois) e Social Media | Instagram (agendamento e publicação).
+Para: Showrunner (roteiros), Reels Editor, Reels Avatar, Carrossel Twitter (carrosséis e posts tweet), vídeo longo (depois), Social Media | Instagram (agendamento e publicação) e Garimpo LinkedIn (ideias de post para a votação; veja "Ideias de post").
 
 Cada entrega vira um item na Sala de Produção com status **Aguardando Victor**. O bot não precisa de service key nem de login: usa só a própria chave no cabeçalho `x-bot-key`.
 
@@ -587,6 +587,52 @@ Rodar no SQL Editor **só depois** do deploy da função e do segredo. Primeiro 
 -- select cron.unschedule('production-cleanup-diario');
 ```
 
+## Ideias de post para a votação do Victor (Garimpo LinkedIn)
+
+Post interessante achado no LinkedIn vira uma **ideia** no Content Radar, na mesma lista que o Victor vota (Votação e Curadorias). Não entra na Sala de Produção. Mesmo endereço e mesma chave (`x-bot-key`); a origem da ideia (`origin_bot`) vem da chave. Na tela, o filtro **Do Garimpo** mostra só essas ideias.
+
+### Ação `upsert_idea`: cria ou atualiza a ideia de um post
+
+```bash
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
+  "action": "upsert_idea",
+  "idea": {
+    "linkedin_url": "https://www.linkedin.com/posts/fulano_tema-activity-7499999999999999999-AbCd",
+    "title": "Como o time de vendas da X usa agentes para qualificar leads",
+    "summary": "O que o post diz, em 2 ou 3 frases.",
+    "playbook_angle": "Como a Playbook Lab contaria isso.",
+    "category": "Agentes de IA",
+    "source_author": "Fulano de Tal",
+    "author_headline": "Head de Vendas na X",
+    "author_avatar": "https://media.licdn.com/.../foto.jpg",
+    "initial_priority": "Alta",
+    "likes": 1240,
+    "comments": 86,
+    "reposts": 32,
+    "image_path": "ideas/0f8fad5b-d9cb-469f-a165-70867728950e.png"
+  }
+}'
+```
+
+- Obrigatórios: `linkedin_url` (https, linkedin.com) e `title` (até 300 caracteres).
+- Opcionais: `summary`, `playbook_angle`, `internal_notes` (até 5.000), `category`, `source_author`, `author_headline` (até 200), `author_avatar` (https), `initial_priority` (`Alta`, `Média` ou `Baixa`), `likes`, `comments`, `reposts` (inteiros ≥ 0, os números reais do post).
+- Imagem (print do post): `image_url` (link https) **ou** `image_path` (o path devolvido por `request_idea_upload`, depois do PUT). Prefira o upload: links do `media.licdn.com` expiram.
+- Ideia nova entra como `pendente`, `Post LinkedIn`, e aparece na votação do Victor. Resposta `201` com `{"ok":true,"idea":{"id":"…","result":"created","filled":[],"image_url":"…"}}`.
+- **Sem duplicar:** o mesmo post (mesmo id de atividade do LinkedIn, ainda que o link venha em outro formato, como `/posts/…-activity-123…` e `/feed/update/urn:li:activity:123`) atualiza a ideia que já existe. Resposta `200` com `result: "updated"`. Nesse caso só mudam as contagens (`likes`, `comments`, `reposts`, o número mais novo vale) e os campos que estavam vazios (listados em `filled`). Título, textos já preenchidos, votos, status, status manual, agendamento e texto final **não mudam**.
+- Erro de validação: `400` com o motivo. Chave errada: `401`.
+
+### Ação `request_idea_upload`: link para subir o print do post
+
+```bash
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY"   -d '{"action":"request_idea_upload","file_name":"print.png","mime":"image/png","size":184233}'
+# → {"ok":true,"path":"ideas/<uuid>.png","upload_url":"https://…","token":"…","method":"PUT","headers":{"content-type":"image/png"}}
+
+curl -s -X PUT "<upload_url>" -H "content-type: image/png" --data-binary @print.png
+```
+
+- Só imagem: `image/png`, `image/jpeg` ou `image/webp`, até **25 MB** (limite do bucket público `content-production`, que a tela já usa).
+- Depois do PUT, mande o `path` como `image_path` no `upsert_idea`. A ideia guarda o link público da imagem.
+
 ## Limites
 
 - **50 MB por arquivo** (limite do bucket `bot-deliveries`, igual ao máximo do plano grátis).
@@ -626,3 +672,8 @@ Rodar no SQL Editor **só depois** do deploy da função e do segredo. Primeiro 
 2. Deploy de novo da `production-room` (ação `request_derivative` e `derivatives` no detalhe) e da `production-inbox` (ação `requests`).
 3. Conferir que o `BOT_INBOX_KEYS` tem as chaves do `Carrossel Twitter` e do `Reels Avatar` com esses nomes exatos: é por eles que o pedido chega ao bot certo.
 4. Aviso na hora: gravar o segredo `BOT_WEBHOOKS` e fazer deploy de novo da `production-room` (veja "Aviso na hora" > "Configurar"). Depois, no R10, clicar em "Avisar o bot de novo" no pedido de post tweet.
+
+### Ideias dos bots (Garimpo LinkedIn)
+
+1. Aplicar `supabase/migrations/20261205120000_ideias_dos_bots.sql` (coluna `ideas.origin_bot`, funções `idea_url_key` e `inbox_upsert_idea`). Só aditiva: as ideias atuais não mudam.
+2. Pôr a chave do `Garimpo LinkedIn` no `BOT_INBOX_KEYS` (arquivo `garimpo-linkedin.key` na pasta de chaves) e fazer deploy de novo da `production-inbox`.
