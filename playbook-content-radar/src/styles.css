@@ -259,6 +259,10 @@ button:active {
   top: 0;
   height: 100vh;
   z-index: 100;
+  /* Tela baixa: o menu e "Suas decisões" não cabem; a sidebar rola sozinha. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .brand-block {
@@ -2100,6 +2104,7 @@ button:active {
   
   .sidebar {
     height: 56px;
+    overflow: visible;
     position: sticky;
     top: 0;
     padding: 0 16px;
