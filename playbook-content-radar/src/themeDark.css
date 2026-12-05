@@ -45,6 +45,7 @@
 .app-shell.theme-dark .sidebar {
   background: var(--cl-panel);
   border-right-color: var(--cl-line);
+  scrollbar-color: var(--cl-panel-3) transparent;
 }
 .app-shell.theme-dark .brand-logo-circle { background: var(--cl-panel-3); color: var(--cl-text); border: 1px solid var(--cl-line-strong); }
 .app-shell.theme-dark .brand-text h1 { color: var(--cl-text); letter-spacing: .02em; }
