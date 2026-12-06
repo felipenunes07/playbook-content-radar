@@ -131,3 +131,30 @@ describe('andamento e novidades', () => {
       .toMatchObject({ what: 'Novo para revisar', title: 'R03 - post' });
   });
 });
+
+describe('edição de texto', () => {
+  it('payload aparado, vazio vira null; detecta mudança ignorando espaço', async () => {
+    const { editPayload, draftChanged, editBlock } = await import('./botReview.js');
+    const item = { id: 'x', version: 4, status: 'Ajustar', script: 'a', caption: null };
+    expect(editPayload(item, { script: ' b ', caption: '  ' }, 'Victor')).toEqual({ id: 'x', version: 4, script: 'b', caption: null, editor: 'Victor' });
+    expect(draftChanged(item, { script: ' a ', caption: '' })).toBe(false);
+    expect(draftChanged(item, { script: 'a', caption: 'nova' })).toBe(true);
+    expect(editBlock(item, 'Victor')).toBeNull();
+    expect(editBlock({ ...item, status: 'Published' }, 'Victor')).toMatch(/não aceita edição/);
+    expect(editBlock(item, 'Junior')).toMatch(/editam/);
+  });
+
+  it('o que mudou: versão feita pelo Victor mostra quem editou e não o pedido do bot', async () => {
+    const { versionDiff } = await import('./botReview.js');
+    const item = { version: 3, script: 'meu texto', caption: 'c' };
+    const versions = [{ version: 2, created_by: 'Victor', snapshot: { script: 'texto do bot', caption: 'c' } }];
+    const reviews = [{ version: 2, decision: 'adjust', comment: 'x', created_at: '2026-12-01' }];
+    const diff = versionDiff(item, versions, reviews);
+    expect(diff.editedBy).toBe('Victor');
+    expect(diff.trigger).toBeNull();
+    expect(diff.fields.map((f) => f.key)).toEqual(['script']);
+    const bot = versionDiff(item, [{ ...versions[0], created_by: 'Showrunner' }], reviews);
+    expect(bot.editedBy).toBeNull();
+    expect(bot.trigger.comment).toBe('x');
+  });
+});

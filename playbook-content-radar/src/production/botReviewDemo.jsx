@@ -2,7 +2,8 @@
 // ?demo=bots (ver o fim de src/main.jsx); não entra no build de produção.
 // Dados falsos em memória, sem Supabase. As respostas passam pela MESMA lógica
 // da Edge Function (handleRoom em supabase/functions/_shared/productionRoom.ts);
-// só o banco é simulado, com as regras das RPCs review_content_item e
+// só o banco é simulado, com as regras das RPCs review_content_item,
+// edit_content_text e
 // request_content_derivative. As rotinas de webhook dos bots também são falsas:
 // todo aviso "acorda" o bot (HTTP 200), sem rede.
 // Abre o app completo, já na view 'bot-review'. Parâmetros: ?demo=bots&user=Felipe (padrão Victor).
@@ -238,6 +239,17 @@ export function createDemoRoomApi() {
     webhooks: Object.fromEntries(Object.values(DERIVATIVE_BOTS).map((bot) => [bot, { url: 'https://demo.invalid/rotina', secret: 'demo' }])),
     async postWebhook() { return { status: 200 }; },
     warn() {},
+    // Mesmas regras de edit_content_text.
+    async editText({ id, version, script, caption, editor }) {
+      const item = db.items.find((i) => i.id === id);
+      if (!item) throw dbError('P0002', 'item não existe');
+      if (item.version !== version) throw dbError('PV409', `versão desatualizada: você editou a versão ${version}, a atual é a ${item.version}`);
+      if (!['Aguardando Victor', 'Ajustar', 'Aprovado'].includes(item.status)) throw dbError('55000', `item está ${item.status}; não aceita edição`);
+      if ((item.script ?? null) === script && (item.caption ?? null) === caption) return item;
+      db.versions.push({ item_id: item.id, version: item.version, created_by: editor, created_at: new Date().toISOString(), snapshot: { ...item } });
+      Object.assign(item, { script, caption, version: item.version + 1, edited_by: editor, updated_at: new Date().toISOString() });
+      return item;
+    },
   };
 
   const call = async (body) => {
@@ -253,6 +265,7 @@ export function createDemoRoomApi() {
     requestDerivative: (payload) => call({ action: 'request_derivative', ...payload }),
     notifyRequest: (payload) => call({ action: 'notify_request', ...payload }),
     news: (since) => call({ action: 'news', since }),
+    edit: (payload) => call({ action: 'edit', ...payload }),
   };
 }
 

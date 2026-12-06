@@ -54,6 +54,25 @@ export function decisionBlock(item, decision, comment, user, cover = chosenCover
   return null;
 }
 
+/** Por que o texto não pode ser editado (ou null). Espelha edit_content_text. */
+export function editBlock(item, user) {
+  if (!canReview(user)) return `Só ${BOT_REVIEWERS.join(' ou ')} editam.`;
+  if (!item || !DECIDABLE_STATUSES.includes(item.status)) return `Item ${statusLabel(item?.status)} não aceita edição.`;
+  return null;
+}
+
+/** Monta o payload de `edit`: os dois campos sempre vão; vazio vira null. */
+export function editPayload(item, draft, editor) {
+  const clean = (v) => String(v ?? '').trim() || null;
+  return { id: item.id, version: item.version, script: clean(draft.script), caption: clean(draft.caption), editor };
+}
+
+/** O rascunho mudou algo em relação ao que está salvo? */
+export function draftChanged(item, draft) {
+  const norm = (v) => String(v ?? '').trim();
+  return norm(draft.script) !== norm(item?.script) || norm(draft.caption) !== norm(item?.caption);
+}
+
 /** Monta o payload de `review` exatamente como a Edge Function espera. */
 export function reviewPayload(item, decision, comment, reviewer, cover = null) {
   const text = String(comment || '').trim();
@@ -227,7 +246,9 @@ export function versionDiff(item, versions, reviews) {
   const trigger = (reviews || [])
     .filter((r) => r.version === previous.version && r.decision !== 'approve')
     .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
-  return { previousVersion: previous.version, currentVersion: item.version, fields, trigger };
+  // Quem fez a versão atual: o snapshot da anterior guarda quem a substituiu.
+  const editedBy = BOT_REVIEWERS.includes(previous.created_by) ? previous.created_by : null;
+  return { previousVersion: previous.version, currentVersion: item.version, fields, trigger: editedBy ? null : trigger, editedBy };
 }
 
 // ─── formatos ───────────────────────────────────────────────────────────────

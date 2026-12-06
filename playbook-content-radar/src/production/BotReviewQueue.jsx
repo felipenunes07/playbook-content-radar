@@ -7,13 +7,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  Bell, BellRing, Maximize2, RefreshCw, Send, Sparkles, X, XCircle,
+  Bell, BellRing, Maximize2, RefreshCw, Save, Send, Sparkles, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
 import {
   DECIDABLE_STATUSES, DECISION_LABELS, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
-  canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, embedUrl, formatDateTime, formatDay, formatViews, groupMedia, hostLabel,
+  canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff,
   PROGRESS_LABELS, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
 } from './botReview.js';
@@ -286,6 +286,7 @@ function WhatChanged({ diff }) {
   return (
     <section className="ipw-angle-block brq-diff" aria-label="O que mudou">
       <span><GitCompare size={12} /> O que mudou da versão {diff.previousVersion} para a {diff.currentVersion}</span>
+      {diff.editedBy && <p className="brq-edited-by"><PenLine size={12} /> {diff.editedBy} reescreveu o texto da versão {diff.previousVersion}.</p>}
       {diff.trigger && (
         <blockquote className="brq-trigger">
           <small>{diff.trigger.reviewer} {DECISION_LABELS[diff.trigger.decision]?.toLowerCase()} na versão {diff.previousVersion}:</small>
@@ -300,7 +301,7 @@ function WhatChanged({ diff }) {
             <div className="is-after"><small>Versão {diff.currentVersion} (atual)</small><DiffValue field={f.key} value={f.after} /></div>
           </div>
         </div>
-      )) : <p className="brq-muted">O bot reenviou sem mudar texto nem mídia.</p>}
+      )) : <p className="brq-muted">{diff.editedBy ? 'Sem mudança de texto.' : 'O bot reenviou sem mudar texto nem mídia.'}</p>}
     </section>
   );
 }
@@ -530,14 +531,53 @@ function LinkList({ title, items, render }) {
   return <Block title={title}><ul className="brq-links">{items.map(render)}</ul></Block>;
 }
 
-function DecisionPanel({ item, currentUser, comment, setComment, busy, onDecide, cover }) {
+function TextBlocks({ item, currentUser, draft, setDraft, saving, onStart, onCancel, onSave }) {
+  const blocked = editBlock(item, currentUser);
+  if (draft) {
+    const field = (key, label, rows) => (
+      <label className="brq-edit-field">
+        <span>{label}</span>
+        <textarea rows={rows} value={draft[key]} maxLength={12000} disabled={saving}
+          onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))} />
+      </label>
+    );
+    return (
+      <Block title="Editando o texto" icon={PenLine}>
+        <div className="brq-edit">
+          {field('script', 'Roteiro', 10)}
+          {field('caption', 'Legenda', 5)}
+          <div className="brq-edit-buttons">
+            <button type="button" className="ipw-secondary-action" onClick={onCancel} disabled={saving}><X size={14} /> Cancelar</button>
+            <button type="button" className="brq-btn is-approve" onClick={onSave} disabled={saving || !draftChanged(item, draft)}>
+              {saving ? <Loader2 size={15} className="brq-spin" /> : <Save size={15} />} Salvar texto
+            </button>
+          </div>
+          <small className="brq-muted">Salvar cria a versão {item.version + 1}. O status não muda: aprove depois, se estiver pronto.</small>
+        </div>
+      </Block>
+    );
+  }
+  const editButton = !blocked && (
+    <button type="button" className="ipw-secondary-action brq-edit-start" onClick={onStart}><PenLine size={13} /> Editar texto</button>
+  );
+  if (!item.script && !item.caption) return editButton ? <div className="brq-edit-empty">{editButton}</div> : null;
+  return (
+    <>
+      {editButton && <div className="brq-edit-empty">{editButton}</div>}
+      {item.script && <Block title="Roteiro" icon={FileText}><p className="brq-pre">{item.script}</p></Block>}
+      {item.caption && <Block title="Legenda"><p className="brq-pre">{item.caption}</p></Block>}
+    </>
+  );
+}
+
+function DecisionPanel({ item, currentUser, comment, setComment, busy, editing, onDecide, cover }) {
   if (!canReview(currentUser)) {
     return <div className="brq-decision-note">Só {BOT_REVIEWERS.join(' ou ')} decidem. Você está como {currentUser || 'visitante'}.</div>;
   }
   if (!DECIDABLE_STATUSES.includes(item.status)) {
     return <div className="brq-decision-note">Este conteúdo está <strong>{statusLabel(item.status)}</strong> e não aceita mais decisão.</div>;
   }
-  const blocked = (d) => busy || Boolean(decisionBlock(item, d, comment, currentUser, cover));
+  const blocked = (d) => Boolean(busy) || editing || Boolean(decisionBlock(item, d, comment, currentUser, cover));
   const hint = (d) => decisionBlock(item, d, comment, currentUser, cover) || undefined;
   const icon = (d, Icon) => (busy === d ? <Loader2 size={15} className="brq-spin" /> : <Icon size={15} />);
   const needsCover = coverOptions(item.attachments).length > 0 && !cover;
@@ -545,7 +585,7 @@ function DecisionPanel({ item, currentUser, comment, setComment, busy, onDecide,
     <div className="brq-decision">
       <div className="brq-decision-label">
         <label htmlFor="brq-comment">Comentário para o bot</label>
-        <small>Decidindo como <strong>{currentUser}</strong> · versão {item.version}</small>
+        <small>{editing ? 'Salve ou cancele a edição do texto antes de decidir' : <>Decidindo como <strong>{currentUser}</strong> · versão {item.version}</>}</small>
         {needsCover && <p className="brq-cover-hint" data-testid="cover-hint"><ImageIcon size={13} /> Escolha a capa para aprovar.</p>}
       </div>
       <textarea id="brq-comment" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={5000}
@@ -590,6 +630,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const [cover, setCover] = useState(null);
   const [requesting, setRequesting] = useState(null);
   const [requestNotice, setRequestNotice] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [saving, setSaving] = useState(false);
   const latest = useRef(0);
 
   const load = useCallback(async () => {
@@ -687,6 +729,39 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     }
   };
 
+  const startEdit = () => {
+    setNotice(null);
+    setDraft({ script: data?.item?.script ?? '', caption: data?.item?.caption ?? '' });
+  };
+
+  const saveText = async () => {
+    if (!data?.item || saving || !draft) return;
+    setSaving(true);
+    setNotice(null);
+    try {
+      await api.edit(editPayload(data.item, draft, currentUser));
+      setDraft(null);
+      await load();
+      setNotice({ tone: 'ok', text: 'Texto salvo como versão nova.' });
+      onChanged();
+    } catch (err) {
+      if (err?.code === 'version_conflict') {
+        const fresh = await load();
+        setNotice({ tone: 'warn', text: `O bot mandou a versão ${fresh?.item?.version ?? '?'} enquanto você editava. Seu texto continua aberto: compare com o novo e salve de novo.` });
+        onChanged();
+      } else if (err?.code === 'status_locked') {
+        await load();
+        setDraft(null);
+        setNotice({ tone: 'warn', text: `${err.message}. Recarreguei o conteúdo.` });
+        onChanged();
+      } else {
+        setNotice({ tone: 'error', text: err?.message || 'Não consegui salvar o texto. Tente de novo.' });
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const item = data?.item;
   const diff = useMemo(() => (data ? versionDiff(data.item, data.versions, data.reviews) : null), [data]);
   // Sem mídia (roteiro, ou entrega que ainda não subiu o arquivo), a coluna de
@@ -732,8 +807,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             {!hasMedia && item.content_kind !== 'roteiro' && <Notice tone="warn">O bot ainda não enviou a mídia.</Notice>}
             <WhatChanged diff={diff} />
             <ReferenceVideos items={item.inspiration} />
-            {item.script && <Block title="Roteiro" icon={FileText}><p className="brq-pre">{item.script}</p></Block>}
-            {item.caption && <Block title="Legenda"><p className="brq-pre">{item.caption}</p></Block>}
+            <TextBlocks item={item} currentUser={currentUser} draft={draft} setDraft={setDraft} saving={saving}
+              onStart={startEdit} onCancel={() => setDraft(null)} onSave={saveText} />
             {item.content_kind === 'roteiro' && (
               <DerivativeRequests derivatives={data.derivatives} currentUser={currentUser} busy={requesting}
                 notice={requestNotice} onRequest={requestDerivative} onNotify={notifyRequest} onOpenItem={onOpenItem} />
@@ -750,7 +825,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
 
       {item && (
         <footer className="ipw-inspector-actions brq-actions">
-          <DecisionPanel item={item} currentUser={currentUser} comment={comment} setComment={setComment} busy={busy} onDecide={decide} cover={cover} />
+          <DecisionPanel item={item} currentUser={currentUser} comment={comment} setComment={setComment} busy={busy || (saving && 'save')} editing={Boolean(draft)} onDecide={decide} cover={cover} />
         </footer>
       )}
     </article>

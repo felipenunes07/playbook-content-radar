@@ -8,6 +8,8 @@
 // roteiro pela public.request_content_derivative (migração de pedidos).
 // Depois de gravar um pedido novo, avisa o bot pela rotina de webhook dele
 // (segredo BOT_WEBHOOKS); se o aviso falhar, o pedido continua gravado.
+// A edição de texto do Victor vai pela public.edit_content_text
+// (20261206120000_revisao_editar_texto.sql).
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { adminClient, corsHeaders } from '../_shared/server.ts';
 import {
@@ -150,6 +152,17 @@ function deps(): RoomDeps {
       return { status: res.status, detail };
     },
     warn,
+    async editText(input) {
+      const { data, error } = await client.rpc('edit_content_text', {
+        p_item_id: input.id,
+        p_version: input.version,
+        p_script: input.script,
+        p_caption: input.caption,
+        p_editor: input.editor,
+      });
+      if (error) throw error;
+      return data as ItemRow;
+    },
   };
 }
 

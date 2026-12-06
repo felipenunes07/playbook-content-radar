@@ -230,6 +230,76 @@ describe('BotReviewQueue', () => {
     expect(within(dialog).getByText(/Decidindo como/, { selector: 'small' })).toHaveTextContent('Decidindo como Victor · versão 3');
   });
 
+  it('editar texto: abre com o texto atual, trava a decisão e salva roteiro e legenda', async () => {
+    const api = fakeApi({ edit: vi.fn(async () => ({ ok: true, item: { version: 3 } })) });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const dialog = await openCard('R03 reels');
+    fireEvent.click(await within(dialog).findByRole('button', { name: /Editar texto/ }));
+
+    const script = within(dialog).getByLabelText('Roteiro');
+    const caption = within(dialog).getByLabelText('Legenda');
+    expect(script).toHaveValue('');
+    expect(caption).toHaveValue('Legenda nova');
+    const save = within(dialog).getByRole('button', { name: /Salvar texto/ });
+    expect(save).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: /Aprovar/ })).toBeDisabled();
+    expect(within(dialog).getByText(/Salve ou cancele a edição/)).toBeInTheDocument();
+
+    fireEvent.change(script, { target: { value: '  Gancho com as minhas palavras  ' } });
+    fireEvent.change(caption, { target: { value: 'Comente GITHUB' } });
+    fireEvent.click(save);
+
+    await waitFor(() => expect(api.edit).toHaveBeenCalledWith({
+      id: REELS, version: 2, script: 'Gancho com as minhas palavras', caption: 'Comente GITHUB', editor: 'Victor',
+    }));
+    expect(await within(dialog).findByText('Texto salvo como versão nova.')).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('Roteiro')).not.toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancelar a edição volta ao texto sem chamar a função', async () => {
+    const api = fakeApi({ edit: vi.fn() });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const dialog = await openCard('R03 reels');
+    fireEvent.click(await within(dialog).findByRole('button', { name: /Editar texto/ }));
+    fireEvent.change(within(dialog).getByLabelText('Legenda'), { target: { value: 'outra' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Cancelar/ }));
+    expect(within(dialog).getAllByText('Legenda nova').length).toBeGreaterThan(0);
+    expect(within(dialog).getByRole('button', { name: /Aprovar/ })).toBeEnabled();
+    expect(api.edit).not.toHaveBeenCalled();
+  });
+
+  it('conflito ao salvar: avisa, recarrega e mantém o texto digitado', async () => {
+    let version = 2;
+    const api = fakeApi({
+      get: vi.fn(async (id) => ({ ...DETAILS[id], item: { ...DETAILS[id].item, version } })),
+      edit: vi.fn(async () => {
+        version = 3;
+        throw new RoomApiError('versão desatualizada', { status: 409, code: 'version_conflict' });
+      }),
+    });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const dialog = await openCard('R03 reels');
+    fireEvent.click(await within(dialog).findByRole('button', { name: /Editar texto/ }));
+    fireEvent.change(within(dialog).getByLabelText('Legenda'), { target: { value: 'Minha legenda' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Salvar texto/ }));
+    expect(await within(dialog).findByText(/O bot mandou a versão 3 enquanto você editava/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Legenda')).toHaveValue('Minha legenda');
+  });
+
+  it('item agendado e quem não revisa não veem "Editar texto"', async () => {
+    const agendado = fakeApi({ get: vi.fn(async (id) => ({ ...DETAILS[id], item: { ...DETAILS[id].item, status: 'Agendado' } })) });
+    render(<BotReviewQueue api={agendado} currentUser="Victor" />);
+    let dialog = await openCard('R03 reels');
+    await within(dialog).findAllByText('Legenda nova');
+    expect(within(dialog).queryByRole('button', { name: /Editar texto/ })).not.toBeInTheDocument();
+    cleanup();
+    render(<BotReviewQueue api={fakeApi()} currentUser="Junior" />);
+    dialog = await openCard('R03 reels');
+    await within(dialog).findAllByText('Legenda nova');
+    expect(within(dialog).queryByRole('button', { name: /Editar texto/ })).not.toBeInTheDocument();
+  });
+
   it('erro da função aparece com "Tentar de novo"', async () => {
     const api = fakeApi({ list: vi.fn().mockRejectedValueOnce(new Error('função fora do ar')).mockResolvedValue(LIST) });
     render(<BotReviewQueue api={api} currentUser="Victor" />);
