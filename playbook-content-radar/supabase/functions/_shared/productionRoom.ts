@@ -6,6 +6,13 @@
 // logado no app como `reviewer`, e ele precisa estar em REVIEWERS.
 
 import { BUCKET, CONTENT_KINDS } from './productionInbox.ts';
+import {
+  handleIdeaRequest,
+  IDEA_REQUEST_ACTIONS,
+  type IdeaRequestDeps,
+  type IdeaWebhookPayload,
+  isIdeaRequestAction,
+} from './ideaRequests.ts';
 
 export { BUCKET };
 
@@ -163,7 +170,7 @@ export function parseRoomRequest(body: unknown): RoomRequest {
   if (!isObj(body)) throw new RoomError('O corpo precisa ser um objeto JSON');
   const action = body.action;
   if (typeof action !== 'string' || !ACTIONS.includes(action)) {
-    throw new RoomError(`Ação desconhecida. Use uma destas: ${ACTIONS.join(', ')}`);
+    throw new RoomError(`Ação desconhecida. Use uma destas: ${[...ACTIONS, ...IDEA_REQUEST_ACTIONS].join(', ')}`);
   }
   const extra = Object.keys(body).filter((k) => k !== 'action' && !FIELDS[action].includes(k));
   if (extra.length) throw new RoomError(`Campo não aceito em ${action}: ${extra.join(', ')}`);
@@ -592,7 +599,7 @@ export function webhookPayload(request: RequestRow, roteiro: Pick<ItemRow, 'code
  * resposta de erro, rede fora ou mais de 8 s: false, e o bot vê o pedido na
  * próxima consulta de `requests`. Nunca lança.
  */
-export async function notifyBot(deps: RoomDeps, bot: string, payload: WebhookPayload): Promise<boolean> {
+export async function notifyBot(deps: RoomDeps, bot: string, payload: WebhookPayload | IdeaWebhookPayload): Promise<boolean> {
   const hook = deps.webhooks[bot];
   if (!hook) {
     deps.warn(`production-room: sem rotina de webhook para "${bot}" no BOT_WEBHOOKS; o bot vê o pedido na próxima consulta`);
@@ -676,6 +683,8 @@ export type RoomDeps = {
   warn(message: string): void;
   /** Chama public.edit_content_text. Erro do banco sobe com `code` do Postgres. */
   editText(input: EditInput): Promise<ItemRow>;
+  /** Pedidos a partir de uma ideia curtida (quadro Lead Magnet): ideaRequests.ts. */
+  ideaRequests?: IdeaRequestDeps;
 };
 
 export type RoomResponse = { status: number; body: Record<string, unknown> };
@@ -874,6 +883,14 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       body = JSON.parse(input.body);
     } catch {
       throw new RoomError('O corpo não é um JSON válido');
+    }
+    // Pedido a partir de uma ideia (quadro Lead Magnet): à parte, em ideaRequests.ts.
+    if (isObj(body) && isIdeaRequestAction(body.action)) {
+      return await handleIdeaRequest(body, deps.ideaRequests, {
+        reviewers: REVIEWERS,
+        notify: (bot, payload) => notifyBot(deps, bot, payload),
+        warn: deps.warn,
+      });
     }
     req = parseRoomRequest(body);
   } catch (error) {
