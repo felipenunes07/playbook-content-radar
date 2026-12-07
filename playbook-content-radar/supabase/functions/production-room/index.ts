@@ -22,6 +22,7 @@ import {
   type RequestRow,
   type RoomDeps,
 } from '../_shared/productionRoom.ts';
+import { IDEA_FEED_COLUMNS, type IdeaFeedRow, type SavedIdeaRequest } from '../_shared/ideaRequests.ts';
 
 function respond(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -150,6 +151,27 @@ function deps(): RoomDeps {
       return { status: res.status, detail };
     },
     warn,
+    // Pedido a partir de uma ideia curtida (quadro Lead Magnet): public.request_idea_content
+    // e v_idea_request_feed (20261206180000_pedidos_de_ideia.sql).
+    ideaRequests: {
+      async request(input) {
+        // A RPC devolve uma linha (returns table): .single() tira do array.
+        const { data, error } = await client.rpc('request_idea_content', {
+          p_idea_id: input.idea_id,
+          p_target_kind: input.target_kind,
+          p_comment: input.comment,
+          p_requested_by: input.reviewer,
+        }).single();
+        if (error) throw error;
+        return data as SavedIdeaRequest;
+      },
+      async list(limit) {
+        const { data, error } = await client.from('v_idea_request_feed').select(IDEA_FEED_COLUMNS)
+          .order('created_at', { ascending: false }).order('request_id', { ascending: true }).limit(limit);
+        if (error) throw error;
+        return (data ?? []) as IdeaFeedRow[];
+      },
+    },
   };
 }
 

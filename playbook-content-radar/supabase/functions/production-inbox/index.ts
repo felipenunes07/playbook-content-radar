@@ -19,6 +19,7 @@ import {
   type RequestFeedRow,
 } from '../_shared/productionInbox.ts';
 import { IDEA_BUCKET } from '../_shared/ideaInbox.ts';
+import { IDEA_FEED_COLUMNS, type IdeaFeedRow } from '../_shared/ideaRequests.ts';
 
 const ITEM_COLUMNS = 'id, code, content_kind, origin_bot, version, status, updated_at, title, parent_id, attachments';
 
@@ -82,6 +83,18 @@ function deps(keys: Array<[string, string]>): InboxDeps {
         .limit(limit);
       if (error) throw error;
       return (data ?? []) as RequestFeedRow[];
+    },
+    async ideaRequests(since, targetBot, limit) {
+      const { data, error } = await client
+        .from('v_idea_request_feed')
+        .select(IDEA_FEED_COLUMNS)
+        .eq('target_bot', targetBot)
+        .gt('created_at', since)
+        .order('created_at', { ascending: true })
+        .order('request_id', { ascending: true })
+        .limit(limit);
+      if (error) throw error;
+      return (data ?? []) as IdeaFeedRow[];
     },
     async listApproved(limit) {
       const { data, error } = await client
