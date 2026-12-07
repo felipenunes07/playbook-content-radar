@@ -783,6 +783,9 @@ Regra aprovada pelo Felipe: **30 dias** depois de o item ficar **Published** ou 
 - Um mp4 enviado **depois** de o item entrar em Published/Reprovado não é apagado (um bot pode estar refazendo um item reprovado).
 - Os 30 dias contam de `status_changed_at`. Para os itens que já existiam antes da Fase 4, conta a partir do dia em que a migração for aplicada.
 - O histórico de versões (`content_item_versions`) guarda o `path` dos mp4 antigos; depois da limpeza esses arquivos não abrem mais.
+- **Vídeo gravado pelo Victor** (`recordings/<roteiro>/`, mp4 ou mov): sai 30 dias depois de o **Reels editado** daquele roteiro (mesmo `code`) ficar Published ou Reprovado. Se houver mais de um Reels editado com o code, espera todos. Enquanto não houver Reels editado entregue, ou ele estiver em revisão, o vídeo fica. A tela já mostra "Já criado" nessa hora, então não sobra link quebrado. No `requests` do bot, o pedido continua com `recording.path` e `recording.url: null`.
+- **Sobra de envio** em `recordings/<roteiro>/` (arquivo que não é o vídeo do pedido, por exemplo um envio que caiu antes de virar pedido) sai depois de **24 horas**. O link de envio vale 2 horas, então nada que ainda vai virar pedido é apagado.
+- A varredura de `recordings/` não usa o `limit` do corpo: passa por todas as pastas de roteiro a cada rodada. Pasta com nome que não é id de roteiro não é tocada.
 
 Teste manual (só lista, não apaga):
 
@@ -797,7 +800,9 @@ curl -s -X POST "https://xcihctupmfawtawbzwvm.supabase.co/functions/v1/productio
     "status_changed_at": "2026-12-01T18:00:00+00:00",
     "files": [ { "path": "items/…/v1/….mp4", "size": 20000000 } ],
     "attachments_to_mark": [ "items/…/v1/….mp4" ] } ],
-  "files_count": 1, "bytes": 20000000 }
+  "recordings": [ { "roteiro_id": "…", "code": "R03",
+    "files": [ { "path": "recordings/…/….mov", "size": 45000000, "reason": "entregue" } ] } ],
+  "files_count": 2, "bytes": 65000000 }
 ```
 
 ### Agendamento diário (ativar depois do deploy)
@@ -883,7 +888,7 @@ curl -s -X PUT "<upload_url>" -H "content-type: image/png" --data-binary @print.
 - **50 MB por arquivo** (limite do bucket `bot-deliveries`, igual ao máximo do plano grátis).
 - **1 GB no total** no plano grátis do Supabase. Um Reel de 45 s tem de 10 a 30 MB, então cabem uns 40 a 80 vídeos. Por isso os mp4 são apagados 30 dias depois de o item ficar Published ou Reprovado (veja "Limpeza dos mp4").
 - **Vídeo longo só por link** (`add_link`), nunca por upload.
-- **Gravações do Victor** (`recordings/<roteiro>/…`) também contam no 1 GB e, por enquanto, a limpeza dos mp4 não apaga essas pastas. Cada gravação ocupa até 50 MB.
+- **Gravações do Victor** (`recordings/<roteiro>/…`) também contam no 1 GB. Cada uma ocupa até 50 MB e sai 30 dias depois de o Reels editado do roteiro ficar Published ou Reprovado (veja "Limpeza dos mp4").
 - Tipos aceitos: mp4, jpeg, png e webp.
 - Até 10 arquivos por `attach_file`. Até 20 links em `source_links` e em `inspiration`.
 

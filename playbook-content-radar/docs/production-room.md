@@ -55,6 +55,8 @@ O Victor grava o roteiro e sobe o vídeo na própria tela, em "Criar a partir de
 
 Um roteiro tem um vídeo só. Para trocar o vídeo depois de enviado, por enquanto, fale com o Felipe.
 
+O vídeo sai do bucket 30 dias depois de o Reels editado ficar Published ou Reprovado, pela limpeza diária (`production-cleanup`). Envio que não virou pedido sai em 24 horas. Regras em `docs/production-inbox.md`, "Limpeza dos mp4".
+
 Migração: `supabase/migrations/20261207130000_gravacao_do_victor.sql` (coluna `recording_path`, função `request_recording_edit`, `video/quicktime` no bucket). Prova: `supabase/tests/sql/90_prova_gravacao.sql`.
 
 ## Prévia na tela

@@ -71,6 +71,9 @@ describe('ciclo completo: criado → ajustar → feed → nova versão → aprov
     listFolder: async (prefix) => [...bucket.entries()]
       .filter(([p]) => p.startsWith(`${prefix}/`) && !p.slice(prefix.length + 1).includes('/'))
       .map(([p, f]) => ({ name: p.slice(prefix.length + 1), mime: f.mime, size: f.size, created_at: f.created_at })),
+    // Este ciclo não tem vídeo gravado pelo Victor (recordings/).
+    listSubfolders: async () => [],
+    recordingOwners: async () => [],
     removeObjects: async (paths) => { for (const p of paths) bucket.delete(p); },
     markDeleted: (itemId, paths, status, at) => asService(
       `select public.production_mark_media_deleted($1, $2::text[], $3, $4::timestamptz) as j`, [itemId, paths, status, at]),
