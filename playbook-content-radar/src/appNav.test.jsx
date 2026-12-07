@@ -25,7 +25,7 @@ const outline = (sections) => sections.map((section) => [section.title, section.
 describe('menu em blocos', () => {
   it('curador vê o Content Studio no topo, começando pela votação, e depois Comercial e Time', () => {
     expect(outline(navSectionsFor(VICTOR))).toEqual([
-      ['Content Studio', ['Votar ideias', 'Minhas Curadorias', 'Desenvolvimento', 'Produção', 'Revisão dos bots', 'Calendário Editorial', 'Métricas', 'Metas']],
+      ['Content Studio', ['Votar ideias', 'Minhas Curadorias', 'Desenvolvimento', 'Lead Magnet', 'Revisão dos bots', 'Calendário Editorial', 'Métricas', 'Metas']],
       ['Comercial', ['Prospecção', 'Leads ICP', 'Kanban']],
       ['Time', ['Tarefas & Notas']],
     ]);
@@ -33,7 +33,7 @@ describe('menu em blocos', () => {
 
   it('admin vê as telas dele no mesmo bloco e não vê a votação', () => {
     expect(outline(navSectionsFor(FELIPE))).toEqual([
-      ['Content Studio', ['Dashboard', 'Nova ideia', 'Listagem de Ideias', 'Desenvolvimento', 'Produção', 'Revisão dos bots', 'Calendário Editorial', 'Métricas', 'Metas']],
+      ['Content Studio', ['Dashboard', 'Nova ideia', 'Listagem de Ideias', 'Desenvolvimento', 'Lead Magnet', 'Revisão dos bots', 'Calendário Editorial', 'Métricas', 'Metas']],
       ['Comercial', ['Prospecção', 'Leads ICP', 'Kanban']],
       ['Time', ['Tarefas & Notas', 'Dados / Exportar']],
     ]);
@@ -76,7 +76,7 @@ describe('menu lateral', () => {
     expect(within(commercial).getByRole('button', { name: 'Kanban' })).toBeInTheDocument();
     expect(within(studio).queryByRole('button', { name: 'Kanban' })).not.toBeInTheDocument();
 
-    expect(screen.getByRole('button', { name: 'Produção' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'Lead Magnet' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('button', { name: 'Métricas' })).not.toHaveAttribute('aria-current');
 
     fireEvent.click(screen.getByRole('button', { name: 'Leads ICP' }));
@@ -107,7 +107,7 @@ describe('blocos recolhíveis', () => {
 
     render(<Sidebar />);
     expect(screen.getByRole('button', { name: 'Content Studio' })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('button', { name: 'Produção' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Lead Magnet' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Kanban' })).toBeInTheDocument();
   });
 });
@@ -119,7 +119,7 @@ describe('barra de baixo do celular', () => {
 
     const buttons = screen.getAllByRole('button');
     expect(buttons.map((button) => button.textContent)).toEqual([
-      'Votar', 'Curadorias', 'Dev', 'Produção', 'Revisão bots', 'Agenda', 'Métricas', 'Metas',
+      'Votar', 'Curadorias', 'Dev', 'Lead Magnet', 'Revisão bots', 'Agenda', 'Métricas', 'Metas',
       'Prospecção', 'Leads', 'Kanban',
       'Tarefas',
       'Trocar',

@@ -242,7 +242,7 @@ export default function IdeaProductionWorkspace({ ideas, currentUser, updateStat
     <section className="idea-production-workspace pqb-workspace">
       <header className="ipw-command-header">
         <div>
-          <span className="ipw-eyebrow">Sala de produção</span>
+          <span className="ipw-eyebrow">Lead Magnet</span>
           <h1>Do radar ao post publicado</h1>
           <p>{nextMessage}. Clique num card para ver a referência; o × descarta o que você não quer mais.</p>
         </div>

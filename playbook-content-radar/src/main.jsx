@@ -5133,7 +5133,7 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
 
   const removeFromCalendar = (idea, event) => {
     event?.stopPropagation();
-    if (!confirm(`Remover “${idea.title}” do calendário?\n\nO conteúdo continuará salvo na área de Produção.`)) return;
+    if (!confirm(`Remover “${idea.title}” do calendário?\n\nO conteúdo continuará salvo em Lead Magnet.`)) return;
     updateState(prev => ({
       ...prev,
       ideas: prev.ideas.map(item => item.id === idea.id ? {
@@ -5142,7 +5142,7 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
         scheduledAssignee: null
       } : item)
     }));
-    addToast('Post removido do calendário. O conteúdo continua salvo em Produção.', 'success');
+    addToast('Post removido do calendário. O conteúdo continua salvo em Lead Magnet.', 'success');
   };
 
   return (
