@@ -4,6 +4,7 @@
 
 import { handleIdea, IDEA_ACTIONS, type IdeaDeps, isIdeaAction } from './ideaInbox.ts';
 import { handleLessons, type LessonDeps, LESSONS_ACTION } from './botLessons.ts';
+import { type IdeaFeedRow, ideaRequestForBot } from './ideaRequests.ts';
 
 export const BUCKET = 'bot-deliveries';
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -581,6 +582,8 @@ export type InboxDeps = {
   feed(since: string, originBot: string | null, limit: number): Promise<FeedRow[]>;
   /** v_content_request_feed do bot com created_at > since, em ordem crescente. */
   requests(since: string, targetBot: string, limit: number): Promise<RequestFeedRow[]>;
+  /** v_idea_request_feed do bot com created_at > since, em ordem crescente (pedidos a partir de ideia). */
+  ideaRequests?(since: string, targetBot: string, limit: number): Promise<IdeaFeedRow[]>;
   /** Itens com status Aprovado e code, menos roteiro, por data sugerida. */
   listApproved(limit: number): Promise<ApprovedItem[]>;
   /** Links assinados de leitura. Path sem link fica fora do mapa. */
@@ -705,6 +708,32 @@ async function upsert(deps: InboxDeps, bot: string, payload: Record<string, unkn
   return { status: before ? 200 : 201, body: { ok: true, item: itemSummary(saved, result) } };
 }
 
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Como o bot vê um pedido a partir de roteiro em `requests`. */
+function roteiroRequestForBot(r: RequestFeedRow) {
+  return {
+    request_id: r.request_id,
+    created_at: r.created_at,
+    target_kind: r.target_kind,
+    comment: r.comment,
+    requested_by: r.requested_by,
+    // true: já existe item com o code do roteiro e este target_kind
+    // (o bot pode ter entregue antes); não precisa montar de novo.
+    delivered: r.delivered,
+    roteiro: {
+      code: r.code,
+      title: r.title,
+      script: r.script,
+      caption: r.caption,
+      source_links: r.source_links ?? [],
+      inspiration: r.inspiration ?? [],
+      version: r.version,
+      status: r.status,
+    },
+  };
+}
+
 export async function handleInbox(
   input: { method: string; botKey: string | null; body: string },
   deps: InboxDeps,
@@ -824,33 +853,24 @@ export async function handleInbox(
       }
 
       case 'requests': {
-        const rows = await deps.requests(req.since, bot, req.limit);
+        // Pedidos a partir de roteiro e a partir de ideia (bot Lead Magnet), na
+        // ordem de chegada. Cada fonte vem limitada; juntas, cortadas no limite.
+        const [rows, ideaRows] = await Promise.all([
+          deps.requests(req.since, bot, req.limit),
+          deps.ideaRequests ? deps.ideaRequests(req.since, bot, req.limit) : Promise.resolve([] as IdeaFeedRow[]),
+        ]);
+        const merged = [
+          ...rows.map((r) => ({ at: r.created_at, id: r.request_id, item: roteiroRequestForBot(r) })),
+          ...ideaRows.map((r) => ({ at: r.created_at, id: r.request_id, item: ideaRequestForBot(r) })),
+        ].sort((a, b) => cmp(a.at, b.at) || cmp(a.id, b.id));
+        const page = merged.slice(0, req.limit);
         return {
           status: 200,
           body: {
             ok: true,
-            items: rows.map((r) => ({
-              request_id: r.request_id,
-              created_at: r.created_at,
-              target_kind: r.target_kind,
-              comment: r.comment,
-              requested_by: r.requested_by,
-              // true: já existe item com o code do roteiro e este target_kind
-              // (o bot pode ter entregue antes); não precisa montar de novo.
-              delivered: r.delivered,
-              roteiro: {
-                code: r.code,
-                title: r.title,
-                script: r.script,
-                caption: r.caption,
-                source_links: r.source_links ?? [],
-                inspiration: r.inspiration ?? [],
-                version: r.version,
-                status: r.status,
-              },
-            })),
-            next_since: rows.length ? rows[rows.length - 1].created_at : req.since,
-            has_more: rows.length === req.limit,
+            items: page.map((p) => p.item),
+            next_since: page.length ? page[page.length - 1].at : req.since,
+            has_more: merged.length > req.limit || rows.length === req.limit || ideaRows.length === req.limit,
           },
         };
       }

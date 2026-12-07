@@ -351,36 +351,27 @@ describe('Capas e vídeo de referência', () => {
   });
   const api = () => fakeApi({ list: vi.fn(async () => capasList), get: vi.fn(async () => capasDetail) });
 
-  it('capa no card grande: setas passam pelas opções no mesmo lugar; Usar esta capa vira o card 1 e libera o Aprovar', async () => {
+  it('capa embaixo do conteúdo: o carrossel vem primeiro com a opção 1 de sugestão; clicar numa miniatura escolhe', async () => {
     const a = api();
     render(<BotReviewQueue api={a} currentUser="Victor" />);
     const dialog = await openCard('C20 capas');
-    const picker = within(dialog).getByRole('region', { name: 'Escolha a capa' });
-    // Em cima do carrossel, uma opção por vez, em tamanho real.
+    const picker = within(dialog).getByRole('region', { name: 'Capa do post' });
     const carousel = within(dialog).getByLabelText(/Carrossel com/);
-    expect(picker.compareDocumentPosition(carousel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(picker).getByText('Opção 1 de 3')).toBeInTheDocument();
-    expect(within(picker).getByAltText('Opção de capa 1')).toHaveAttribute('src', 'https://signed/capa1.png');
-    // As 3 já baixam ao abrir, para a seta trocar sem esperar download; só a atual aparece.
-    const frame = within(picker).getByRole('button', { name: /em tela cheia/ });
-    expect([...frame.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['https://signed/capa1.png', 'https://signed/capa2.png', 'https://signed/capa3.png']);
-    expect(within(picker).getAllByRole('img')).toHaveLength(1);
-    expect(within(picker).getByRole('button', { name: 'Opção de capa anterior' })).toBeDisabled();
-    // Antes de escolher: carrossel só com os 2 cards, e Aprovar travado.
-    expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/2');
+    expect(carousel.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Antes de escolher: a opção 1 aparece como card 1, marcada como sugestão, e Aprovar fica travado.
+    expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/3');
+    expect(within(dialog).getByAltText('Imagem 1 de 3')).toHaveAttribute('src', 'https://signed/capa1.png');
+    expect(within(dialog).getByTestId('cover-tag')).toHaveTextContent('Sugestão');
     const approve = within(dialog).getByRole('button', { name: /Aprovar/ });
     expect(approve).toBeDisabled();
     expect(within(dialog).getByTestId('cover-hint')).toBeInTheDocument();
+    const thumbs = within(picker).getAllByRole('button', { name: /Usar a opção \d como capa/ });
+    expect(thumbs.map((t) => t.querySelector('img').getAttribute('src'))).toEqual(['https://signed/capa1.png', 'https://signed/capa2.png', 'https://signed/capa3.png']);
+    expect(thumbs.every((t) => t.getAttribute('aria-pressed') === 'false')).toBe(true);
 
-    fireEvent.click(within(picker).getByRole('button', { name: 'Próxima opção de capa' }));
-    expect(within(picker).getByText('Opção 2 de 3')).toBeInTheDocument();
-    expect(within(picker).getByAltText('Opção de capa 2')).toHaveAttribute('src', 'https://signed/capa2.png');
-    fireEvent.click(within(picker).getByRole('button', { name: /Usar esta capa/ }));
-
-    const done = within(dialog).getByRole('region', { name: 'Escolha a capa' });
-    expect(done).toHaveTextContent('Capa: opção 2 de 3');
-    expect(within(done).queryByRole('img')).toBeNull();
-    expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/3');
+    fireEvent.click(thumbs[1]);
+    expect(thumbs[1]).toHaveAttribute('aria-pressed', 'true');
+    expect(picker).toHaveTextContent('Opção 2 de 3');
     expect(within(dialog).getByAltText('Imagem 1 de 3')).toHaveAttribute('src', 'https://signed/capa2.png');
     expect(within(dialog).getByTestId('cover-tag')).toHaveTextContent('Capa');
     expect(approve).toBeEnabled();
@@ -390,40 +381,56 @@ describe('Capas e vídeo de referência', () => {
     }));
   });
 
-  it('Ver todas abre as opções lado a lado e um clique escolhe; Trocar capa reabre; Desfazer volta ao carrossel sem capa', async () => {
+  it('Ver todas abre as opções lado a lado e um clique escolhe; Desfazer volta à sugestão e trava o Aprovar', async () => {
     render(<BotReviewQueue api={api()} currentUser="Victor" />);
     const dialog = await openCard('C20 capas');
-    const picker = within(dialog).getByRole('region', { name: 'Escolha a capa' });
+    const picker = within(dialog).getByRole('region', { name: 'Capa do post' });
     fireEvent.click(within(picker).getByRole('button', { name: /Ver todas/ }));
     const compare = screen.getByRole('dialog', { name: 'Comparar capas' });
     const cards = within(compare).getAllByRole('button', { name: /Usar a opção \d como capa/ });
     expect(cards).toHaveLength(3);
     fireEvent.click(cards[2]);
     expect(screen.queryByRole('dialog', { name: 'Comparar capas' })).not.toBeInTheDocument();
-    expect(within(dialog).getByRole('region', { name: 'Escolha a capa' })).toHaveTextContent('Capa: opção 3 de 3');
+    expect(within(picker).getByRole('button', { name: 'Usar a opção 3 como capa' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(dialog).getByAltText('Imagem 1 de 3')).toHaveAttribute('src', 'https://signed/capa3.png');
-
-    fireEvent.click(within(dialog).getByRole('button', { name: /Trocar capa/ }));
-    const open = within(dialog).getByRole('region', { name: 'Escolha a capa' });
-    expect(within(open).getByText('Opção 3 de 3')).toBeInTheDocument();
-    expect(within(open).getByText('Capa escolhida')).toBeInTheDocument();
     // Esc fecha só a comparação, não o card aberto.
-    fireEvent.click(within(open).getByRole('button', { name: /Ver todas/ }));
+    fireEvent.click(within(picker).getByRole('button', { name: /Ver todas/ }));
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Comparar capas' })).not.toBeInTheDocument();
-    fireEvent.click(within(open).getByRole('button', { name: 'Desfazer escolha' }));
-    expect(within(open).getByRole('button', { name: /Usar esta capa/ })).toBeInTheDocument();
-    expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/2');
+    fireEvent.click(within(picker).getByRole('button', { name: 'Desfazer escolha' }));
+    expect(within(picker).queryByRole('button', { pressed: true })).toBeNull();
+    expect(within(dialog).getByAltText('Imagem 1 de 3')).toHaveAttribute('src', 'https://signed/capa1.png');
+    expect(within(dialog).getByTestId('cover-tag')).toHaveTextContent('Sugestão');
     expect(within(dialog).getByRole('button', { name: /Aprovar/ })).toBeDisabled();
+  });
+
+  it('Reels: o vídeo vem primeiro e mostra a capa antes do play; a capa não aparece solta como imagem', async () => {
+    const REELS_CAPA = '77777777-7777-4777-8777-777777777777';
+    const reelsCard = card({ id: REELS_CAPA, code: 'R30', content_kind: 'reels_avatar', origin_bot: 'Reels Avatar', title: 'R30 reels com capa', version: 1, media_kind: 'video' });
+    const reelsDetail = detail({
+      ...reelsCard,
+      attachments: [
+        { kind: 'video', provider: 'storage', path: 'items/r/v1/reel.mp4', order: 1, signed_url: 'https://signed/reel.mp4' },
+        ...[1, 2].map((n) => ({ kind: 'image', provider: 'storage', path: `items/r/v1/capa${n}.png`, order: n, role: 'cover_option', signed_url: `https://signed/rcapa${n}.png` })),
+      ],
+    });
+    render(<BotReviewQueue api={fakeApi({ list: vi.fn(async () => ({ ...LIST, items: [reelsCard] })), get: vi.fn(async () => reelsDetail) })} currentUser="Victor" />);
+    const dialog = await openCard('R30 reels com capa');
+    const video = within(dialog).getByTestId('bot-video');
+    const picker = within(dialog).getByRole('region', { name: 'Capa do post' });
+    expect(video.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(video).toHaveAttribute('poster', 'https://signed/rcapa1.png');
+    expect(within(dialog).queryByLabelText(/Carrossel com/)).toBeNull();
+    fireEvent.click(within(picker).getByRole('button', { name: 'Usar a opção 2 como capa' }));
+    expect(video).toHaveAttribute('poster', 'https://signed/rcapa2.png');
   });
 
   it('pedir ajuste com capa escolhida manda a capa junto; sem opções, payload não leva cover_path', async () => {
     const a = api();
     render(<BotReviewQueue api={a} currentUser="Victor" />);
     const dialog = await openCard('C20 capas');
-    const picker = within(dialog).getByRole('region', { name: 'Escolha a capa' });
-    fireEvent.click(within(picker).getByRole('button', { name: 'Ver opção de capa 3' }));
-    fireEvent.click(within(picker).getByRole('button', { name: /Usar esta capa/ }));
+    const picker = within(dialog).getByRole('region', { name: 'Capa do post' });
+    fireEvent.click(within(picker).getByRole('button', { name: 'Usar a opção 3 como capa' }));
     fireEvent.change(within(dialog).getByLabelText('Comentário para o bot'), { target: { value: 'Card 2 mais curto' } });
     fireEvent.click(within(dialog).getByRole('button', { name: /Pedir ajuste/ }));
     await waitFor(() => expect(a.review).toHaveBeenCalledWith(expect.objectContaining({ decision: 'adjust', cover_path: 'items/c/v1/capa3.png' })));
@@ -432,7 +439,7 @@ describe('Capas e vídeo de referência', () => {
     const b = fakeApi();
     render(<BotReviewQueue api={b} currentUser="Victor" />);
     const reels = await openCard('R03 reels');
-    expect(within(reels).queryByRole('region', { name: 'Escolha a capa' })).toBeNull();
+    expect(within(reels).queryByRole('region', { name: 'Capa do post' })).toBeNull();
     fireEvent.change(within(reels).getByLabelText('Comentário para o bot'), { target: { value: 'ok' } });
     fireEvent.click(within(reels).getByRole('button', { name: /Pedir ajuste/ }));
     await waitFor(() => expect(b.review).toHaveBeenCalled());

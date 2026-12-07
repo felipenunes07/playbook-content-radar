@@ -18,9 +18,10 @@ import {
   parseBotKeys,
   type RequestFeedRow,
 } from '../_shared/productionInbox.ts';
-import { IDEA_BUCKET, parsePublicPost } from '../_shared/ideaInbox.ts';
+import { IDEA_BUCKET } from '../_shared/ideaInbox.ts';
 import type { IdeaVoteRow, LessonDecisionRow, RewriteRow } from '../_shared/botLessons.ts';
 import { REVIEWERS } from '../_shared/productionRoom.ts';
+import { IDEA_FEED_COLUMNS, type IdeaFeedRow } from '../_shared/ideaRequests.ts';
 
 const ITEM_COLUMNS = 'id, code, content_kind, origin_bot, version, status, updated_at, title, parent_id, attachments';
 
@@ -85,6 +86,18 @@ function deps(keys: Array<[string, string]>): InboxDeps {
       if (error) throw error;
       return (data ?? []) as RequestFeedRow[];
     },
+    async ideaRequests(since, targetBot, limit) {
+      const { data, error } = await client
+        .from('v_idea_request_feed')
+        .select(IDEA_FEED_COLUMNS)
+        .eq('target_bot', targetBot)
+        .gt('created_at', since)
+        .order('created_at', { ascending: true })
+        .order('request_id', { ascending: true })
+        .limit(limit);
+      if (error) throw error;
+      return (data ?? []) as IdeaFeedRow[];
+    },
     async listApproved(limit) {
       const { data, error } = await client
         .from('content_production_items')
@@ -144,7 +157,6 @@ function deps(keys: Array<[string, string]>): InboxDeps {
       },
       ideaImageUrl: (path) => ideaStorage.getPublicUrl(path).data.publicUrl,
       uuid: () => crypto.randomUUID(),
-      lookupPublicPost,
     },
     lessons: {
       async decisions(since, originBot, limit) {
@@ -222,19 +234,3 @@ Deno.serve(async (request) => {
     return respond(500, { ok: false, error: 'Erro interno' });
   }
 });
-
-const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36';
-
-// Página pública do post (sem login). Curto de propósito: não pode segurar a gravação da ideia.
-async function lookupPublicPost(url: string) {
-  const page = await fetch(url, { headers: { 'User-Agent': BROWSER_UA, 'Accept-Language': 'pt-BR' }, signal: AbortSignal.timeout(6000) });
-  if (!page.ok) return null;
-  const found = parsePublicPost(await page.text());
-  if (!found) return null;
-  let gifUrl: string | undefined;
-  if (found.imageUrl) {
-    const head = await fetch(found.imageUrl, { method: 'HEAD', headers: { 'User-Agent': BROWSER_UA }, signal: AbortSignal.timeout(4000) }).catch(() => null);
-    if (head?.headers.get('content-type')?.includes('image/gif')) gifUrl = found.imageUrl;
-  }
-  return { authorAvatar: found.authorAvatar, gifUrl };
-}

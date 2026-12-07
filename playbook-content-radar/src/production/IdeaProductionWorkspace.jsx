@@ -1,11 +1,23 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight, CalendarDays, Check, CheckCircle2, ChevronRight, Clock3,
-  ExternalLink, FilePenLine, Image, Search, Sparkles, ThumbsUp, UserRound,
+  Archive, ArrowLeft, Bot, CalendarDays, CheckCircle2, ExternalLink, FilePenLine, Search, Sparkles, X,
 } from 'lucide-react';
+import { BOT_REVIEWERS } from '../teamConfig.js';
 import './ideaProduction.css';
-import victorPhoto from '../assets/victor.png';
+import './productionBoard.css';
+
+// Sala de produção em colunas (pedido do Felipe, 06/12/2026): uma coluna por
+// etapa, cards pequenos com a ação principal e o descartar no próprio card, e o
+// detalhe da referência só quando clica. Descartar arquiva a pauta
+// (manualStatus 'arquivada'): some daqui e da votação, fica em Listagem >
+// Arquivadas, e o "Desfazer" devolve o status que ela tinha.
+//
+// Pedir ao bot (fase 2): quem revisa os bots (BOT_REVIEWERS) pede ao bot Lead
+// Magnet a nossa versão da pauta. A pauta vai para "Em produção" e o card mostra
+// o bot fazendo; quando o bot entrega, o card leva para a Revisão dos bots.
+// Sem `ideaApi` (modo demonstração) o quadro funciona como antes.
+
+const BOT_NAME = 'Lead Magnet';
 
 const dateLabel = (value) => {
   if (!value) return 'Sem data';
@@ -14,6 +26,7 @@ const dateLabel = (value) => {
 };
 
 const isLiked = (idea) => idea.victorVote === 'like';
+const isArchived = (idea) => idea.manualStatus === 'arquivada';
 const hasMaterial = (idea) => Boolean(idea.finalPostText || idea.finalImageUrl);
 const inProduction = (idea) => idea.computedStatus === 'em_producao' || hasMaterial(idea) || idea.scheduledAt;
 
@@ -28,12 +41,17 @@ export const stageOf = (idea) => {
   return 'queue';
 };
 
-const stageMeta = {
-  queue: { label: 'Fila priorizada', short: 'Fila', icon: Sparkles },
-  production: { label: 'Em desenvolvimento', short: 'Produzindo', icon: FilePenLine },
-  review: { label: 'Pronto para revisão', short: 'Revisão', icon: CheckCircle2 },
-  scheduled: { label: 'Programados', short: 'Agenda', icon: CalendarDays },
-};
+const STAGES = [
+  { id: 'queue', label: 'Fila', icon: Sparkles, empty: 'As ideias que o Victor curtir aparecem aqui.' },
+  { id: 'production', label: 'Em produção', icon: FilePenLine, empty: 'Nada sendo produzido agora.' },
+  { id: 'review', label: 'Revisão', icon: CheckCircle2, empty: 'Nada esperando revisão.' },
+  { id: 'scheduled', label: 'Programado', icon: CalendarDays, empty: 'Nada programado.' },
+];
+const STAGE_BY_ID = Object.fromEntries(STAGES.map((stage) => [stage.id, stage]));
+
+// Pautas programadas não se descartam por aqui: sairiam do quadro e
+// continuariam no calendário.
+const canArchive = (stage) => stage !== 'scheduled';
 
 function priorityOf(idea) {
   const consensus = idea.victorVote === 'like' ? 40 : 20;
@@ -42,239 +60,358 @@ function priorityOf(idea) {
   return consensus + priority + detail;
 }
 
-function voteText(idea) {
-  return 'Victor gostou';
+const requestDate = (value) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
+};
+
+function cardNote(idea, stage, request) {
+  if (request?.delivered) return 'Bot entregou · esperando revisão';
+  if (request) return `Com o bot ${BOT_NAME}`;
+  if (stage === 'queue') return idea.sourceAuthor ? `Victor gostou · ${idea.sourceAuthor}` : 'Victor gostou';
+  if (stage === 'production') return hasMaterial(idea) ? 'Material em andamento' : 'No estúdio';
+  if (stage === 'review') return 'Pronto para revisar';
+  return dateLabel(idea.scheduledAt);
 }
 
-function WorkListItem({ idea, selected, onSelect }) {
-  const stage = stageOf(idea);
-  const StageIcon = stageMeta[stage].icon;
+function BoardCard({ idea, stage, request, primary, onOpen, onArchive }) {
+  const titleId = `pqb-card-title-${idea.id}`;
+  const PrimaryIcon = primary?.icon;
   return (
-    <button type="button" className={`ipw-work-item ${selected ? 'is-selected' : ''}`} onClick={onSelect}>
-      <span className="ipw-work-thumb">
-        {idea.imageUrl ? <img src={idea.imageUrl} alt="" /> : <span>{(idea.category || 'P').slice(0, 1)}</span>}
-      </span>
-      <span className="ipw-work-copy">
-        <span className="ipw-work-meta"><span>{idea.category || 'Conteúdo'}</span><span className={`ipw-stage-text ${stage}`}><StageIcon size={11} /> {stageMeta[stage].short}</span></span>
-        <strong>{idea.title}</strong>
-        <small>{stage === 'queue' ? voteText(idea) : idea.sourceAuthor || 'Referência salva'}</small>
-      </span>
-      <ChevronRight size={16} className="ipw-chevron" />
-    </button>
+    <article className="pqb-card" aria-labelledby={titleId}>
+      <button type="button" className="pqb-card-open" onClick={() => onOpen(idea)}>
+        <span className="pqb-thumb">
+          {idea.imageUrl ? <img src={idea.imageUrl} alt="" /> : <span>{(idea.category || 'P').slice(0, 1)}</span>}
+        </span>
+        <span className="pqb-card-text">
+          {idea.category && <span className="pqb-card-eyebrow">{idea.category}</span>}
+          <strong id={titleId}>{idea.title}</strong>
+          <small className={request ? 'pqb-card-bot' : undefined}>{cardNote(idea, stage, request)}</small>
+        </span>
+      </button>
+      {(primary || canArchive(stage)) && (
+        <div className="pqb-card-actions">
+          {primary && (
+            <button type="button" className="pqb-card-primary" disabled={primary.busy} onClick={() => primary.run(idea)}>
+              <PrimaryIcon size={13} /> {primary.busy ? 'Pedindo…' : primary.label}
+            </button>
+          )}
+          {canArchive(stage) && (
+            <button type="button" className="pqb-card-discard" aria-label="Descartar" title="Descartar (vai para Arquivadas)" onClick={() => onArchive(idea)}>
+              <X size={15} />
+            </button>
+          )}
+        </div>
+      )}
+    </article>
   );
 }
 
-function VoteProof({ idea }) {
-  return (
-    <div className="ipw-vote-proof">
-      <span className={idea.victorVote === 'like' ? 'liked' : ''}><UserRound size={13} /> Victor {idea.victorVote === 'like' && <Check size={11} />}</span>
-    </div>
-  );
-}
-
-function ReviewDesk({ idea, currentUser, onOpenStudio }) {
-  const copy = idea.finalPostText || 'A copy ainda não foi concluída.';
-  const creative = idea.finalImageUrl || idea.imageUrl;
-  return (
-    <div className="ipw-review-desk">
-      <section className="ipw-review-post">
-        <header><span>O que será publicado</span><strong>Preview do post do Victor</strong><small>Leia o post como ele aparecerá no LinkedIn.</small></header>
-        <button type="button" className="ipw-linkedin-review" onClick={() => onOpenStudio(idea)}>
-          <div className="ipw-linkedin-head"><img src={victorPhoto} alt="Victor Baggio" /><span><strong>Victor Baggio</strong><small>Founder da Playbook Lab · Agora</small></span><b>•••</b></div>
-          <p>{copy}</p>
-          {creative && <img className="ipw-review-creative" src={creative} alt="Criativo selecionado para o post" />}
-          <footer><span>♡ Reagir</span><span>◯ Comentar</span><span>↗ Compartilhar</span></footer>
-        </button>
+function BotBlock({ request, canAsk, busy, onAsk, onOpenBotReview }) {
+  const [note, setNote] = useState('');
+  if (request) {
+    const delivered = request.delivered;
+    return (
+      <section className="pqb-detail-block pqb-bot-block">
+        <span><Bot size={12} /> Bot {BOT_NAME}</span>
+        {delivered ? (
+          <>
+            <p>O bot entregou <strong>{delivered.title || 'o material'}</strong>. Está na Revisão dos bots{delivered.status ? ` (${delivered.status})` : ''}.</p>
+            {onOpenBotReview && (
+              <button type="button" className="pqb-btn pqb-btn-primary" onClick={onOpenBotReview}>
+                <CheckCircle2 size={14} /> Revisar entrega
+              </button>
+            )}
+          </>
+        ) : (
+          <p>Pedido ao bot {BOT_NAME} por <strong>{request.requested_by}</strong>{request.created_at ? ` em ${requestDate(request.created_at)}` : ''}. A entrega aparece na Revisão dos bots.</p>
+        )}
+        {request.comment && <p className="pqb-bot-note">“{request.comment}”</p>}
       </section>
+    );
+  }
+  if (!canAsk) return null;
+  return (
+    <section className="pqb-detail-block pqb-bot-block">
+      <span><Bot size={12} /> Bot {BOT_NAME}</span>
+      <p>O bot faz a nossa versão deste lead magnet e entrega na Revisão dos bots.</p>
+      <label className="pqb-bot-field">
+        Observação para o bot
+        <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={3} placeholder="Opcional: o que mudar, para quem, qual formato" />
+      </label>
+      <button type="button" className="pqb-btn pqb-btn-primary" disabled={busy} onClick={() => onAsk(note)}>
+        <Bot size={14} /> {busy ? 'Pedindo…' : `Pedir ao bot ${BOT_NAME}`}
+      </button>
+    </section>
+  );
+}
 
-      <aside className="ipw-review-decision">
-        <span>Decisão do Victor</span>
-        <h3>Revise, ajuste ou aprove</h3>
-        <p>Este é o pacote final. Clique em qualquer item para abrir o estúdio exatamente no material que precisa analisar.</p>
-        <button type="button" className="ipw-review-item" onClick={() => onOpenStudio(idea)}><CheckCircle2 size={17} /><span><strong>Copy final</strong><small>{copy.length} caracteres prontos para leitura</small></span><ArrowRight size={15} /></button>
-        <button type="button" className="ipw-review-item" onClick={() => onOpenStudio(idea)}><CheckCircle2 size={17} /><span><strong>Criativo selecionado</strong><small>{creative ? 'Imagem incluída no post' : 'Post somente em texto'}</small></span><ArrowRight size={15} /></button>
-        <button type="button" className="ipw-review-open" onClick={() => onOpenStudio(idea)}><FilePenLine size={16} /> Abrir revisão completa</button>
-        {idea.linkedinUrl && <a className="ipw-review-reference" href={idea.linkedinUrl} target="_blank" rel="noreferrer">Ver referência original <ExternalLink size={13} /></a>}
-        <small className="ipw-review-hint">{currentUser === 'Victor' ? 'Escolha a combinação no estúdio para aprovar ou pedir ajuste.' : 'Victor pode abrir este pacote e registrar a decisão.'}</small>
+function IdeaDetail({ idea, stage, actions, onClose, onArchive, bot }) {
+  const closeRef = useRef(null);
+  const meta = STAGE_BY_ID[stage];
+  const StageIcon = meta.icon;
+
+  useEffect(() => { closeRef.current?.focus(); }, [idea.id]);
+  useEffect(() => {
+    const onKey = (event) => { if (event.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div className="pqb-detail-layer" onMouseDown={onClose}>
+      <aside className="pqb-detail" role="dialog" aria-modal="true" aria-labelledby="pqb-detail-title" onMouseDown={(event) => event.stopPropagation()}>
+        <header className="pqb-detail-head">
+          <span className={`pqb-stage ${stage}`}><StageIcon size={12} /> {meta.label}</span>
+          <button ref={closeRef} type="button" className="pqb-icon-btn" aria-label="Fechar" onClick={onClose}><X size={17} /></button>
+        </header>
+
+        <div className="pqb-detail-body">
+          <h2 id="pqb-detail-title">{idea.title}</h2>
+          <p className="pqb-source">
+            Referência de <strong>{idea.sourceAuthor || 'autor não identificado'}</strong>
+            {idea.linkedinUrl && <a href={idea.linkedinUrl} target="_blank" rel="noreferrer">Ver original <ExternalLink size={12} /></a>}
+          </p>
+          {idea.imageUrl && <img className="pqb-detail-image" src={idea.imageUrl} alt="Imagem do post original" />}
+          <p className="pqb-detail-summary">{idea.summary || 'Esta referência ainda não tem resumo. Abra o original para ler o post inteiro.'}</p>
+
+          {idea.playbookAngle && (
+            <section className="pqb-detail-block">
+              <span>Ângulo editorial</span>
+              <p>{idea.playbookAngle}</p>
+            </section>
+          )}
+          {hasMaterial(idea) && (
+            <section className="pqb-detail-block">
+              <span>Material produzido</span>
+              {idea.finalPostText && <p>{idea.finalPostText}</p>}
+              {idea.finalImageUrl && <img src={idea.finalImageUrl} alt="Criativo do post" />}
+            </section>
+          )}
+          {stage !== 'scheduled' && <BotBlock {...bot} />}
+        </div>
+
+        <footer className="pqb-detail-actions">
+          {actions.map((action) => {
+            const Icon = action.icon;
+            return (
+              <button key={action.label} type="button" className={action.primary ? 'pqb-btn pqb-btn-primary' : 'pqb-btn'} onClick={() => action.run(idea)}>
+                <Icon size={14} /> {action.label}
+              </button>
+            );
+          })}
+          {canArchive(stage) && (
+            <button type="button" className="pqb-btn pqb-btn-discard" onClick={() => onArchive(idea)}>
+              <Archive size={14} /> Descartar
+            </button>
+          )}
+        </footer>
       </aside>
     </div>
   );
 }
 
-function EditorialInspector({ idea, currentUser, onBring, onReturnToQueue, onOpenStudio, onSchedule, onSendToReview }) {
-  if (!idea) return null;
-  const stage = stageOf(idea);
-  const StageIcon = stageMeta[stage].icon;
-  const material = hasMaterial(idea);
-
-  return (
-    <AnimatePresence mode="wait">
-      <motion.article
-        key={idea.id}
-        className="ipw-inspector"
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -6 }}
-        transition={{ duration: .18 }}
-      >
-        <header className="ipw-inspector-header">
-          <div className="ipw-inspector-title">
-            <span className={`ipw-stage-badge ${stage}`}><StageIcon size={13} /> {stageMeta[stage].label}</span>
-            <h2>{idea.title}</h2>
-            <div className="ipw-source-line">
-              <span>Referência de <strong>{idea.sourceAuthor || 'autor não identificado'}</strong></span>
-              {idea.linkedinUrl && <a href={idea.linkedinUrl} target="_blank" rel="noreferrer">Ver original <ExternalLink size={12} /></a>}
-            </div>
-          </div>
-          <VoteProof idea={idea} />
-        </header>
-
-        {stage === 'review' ? <ReviewDesk idea={idea} currentUser={currentUser} onOpenStudio={onOpenStudio} /> : <div className="ipw-editorial-grid">
-          <section className="ipw-original-pane">
-            <div className="ipw-pane-label"><span>01</span><div><strong>O que chamou atenção</strong><small>Referência original</small></div></div>
-            {idea.imageUrl && <div className="ipw-original-image"><img src={idea.imageUrl} alt="Imagem do post original" /></div>}
-            <div className="ipw-original-copy">{idea.summary || 'O conteúdo original ainda não tem resumo. Abra a referência para analisar a estrutura e a mensagem.'}</div>
-            {idea.linkedinUrl && <a className="ipw-inline-link" href={idea.linkedinUrl} target="_blank" rel="noreferrer">Ler o post completo <ArrowRight size={13} /></a>}
-          </section>
-
-          <section className="ipw-playbook-pane">
-            <div className="ipw-pane-label"><span>02</span><div><strong>Como vira conteúdo Playbook</strong><small>Direção e material produzido</small></div></div>
-            <div className="ipw-angle-block">
-              <span>Ângulo editorial</span>
-              <p>{idea.playbookAngle || 'O ângulo ainda não foi definido. Use o estúdio para transformar a referência em uma opinião própria, com exemplo e CTA.'}</p>
-            </div>
-            {material ? (
-              <div className="ipw-draft-preview">
-                <div><CheckCircle2 size={15} /><span>Material disponível para {currentUser === 'Victor' ? 'sua revisão' : 'revisão do Victor'}</span></div>
-                <p>{idea.finalPostText || 'A imagem final foi preparada. A copy ainda precisa ser concluída.'}</p>
-                {idea.finalImageUrl && <img src={idea.finalImageUrl} alt="Material final" />}
-              </div>
-            ) : (
-              <button type="button" className="ipw-empty-draft" onClick={() => stage === 'queue' ? onBring(idea, true) : onOpenStudio(idea)}>
-                <Sparkles size={20} />
-                <strong>{stage === 'production' ? 'Continuar desenvolvimento' : 'Começar a adaptação'}</strong>
-                <span>{stage === 'production' ? 'Organize o material, prepare os criativos e deixe a copy para o fechamento.' : 'Abra o estúdio com a referência ao lado e monte o pacote Playbook.'}</span>
-                {stage === 'production' && <div className="ipw-production-steps"><span><b>1</b> Material</span><span><b>2</b> Criativos</span><span><b>3</b> Copy final</span></div>}
-              </button>
-            )}
-          </section>
-        </div>}
-
-        <footer className="ipw-inspector-actions">
-          <div>
-            <span>Próxima ação</span>
-            <strong>{stage === 'queue' ? 'Transformar a referência em pauta própria' : stage === 'production' ? 'Fechar material e criativos; gerar a copy por último' : stage === 'review' ? 'Revisar e escolher uma data' : `Publicação em ${dateLabel(idea.scheduledAt)}`}</strong>
-          </div>
-          <div className="ipw-action-buttons">
-            {stage === 'queue' ? (
-              <button type="button" className="ipw-primary-action" onClick={() => onBring(idea, true)}><Sparkles size={15} /> Desenvolver esta ideia</button>
-            ) : (
-              <button type="button" className="ipw-primary-action" onClick={() => onOpenStudio(idea)}><FilePenLine size={15} /> {material ? 'Abrir material' : 'Continuar adaptação'}</button>
-            )}
-            {stage !== 'queue' && stage !== 'scheduled' && <button type="button" className="ipw-secondary-action" onClick={() => onSchedule(idea)}><CalendarDays size={15} /> Programar</button>}
-            {stage === 'production' && material && <button type="button" className="ipw-review-action" onClick={() => onSendToReview(idea)}><CheckCircle2 size={15} /> Enviar para revisão</button>}
-            {stage !== 'queue' && stage !== 'scheduled' && <button type="button" className="ipw-return-action" onClick={() => onReturnToQueue(idea)}><ArrowRight size={15} /> Voltar para fila de ideias</button>}
-          </div>
-        </footer>
-      </motion.article>
-    </AnimatePresence>
-  );
-}
-
-export default function IdeaProductionWorkspace({ ideas, currentUser, updateState, onOpenStudio, onSchedule }) {
-  const [activeStage, setActiveStage] = useState('queue');
-  const [selectedId, setSelectedId] = useState(null);
+export default function IdeaProductionWorkspace({ ideas, currentUser, updateState, onOpenStudio, onSchedule, ideaApi = null, onOpenBotReview = null }) {
   const [query, setQuery] = useState('');
-
-  const likedIdeas = useMemo(() => ideas.filter(isLiked).sort((a, b) => priorityOf(b) - priorityOf(a)), [ideas]);
-  const grouped = useMemo(() => ({
-    queue: likedIdeas.filter((idea) => stageOf(idea) === 'queue'),
-    production: likedIdeas.filter((idea) => stageOf(idea) === 'production'),
-    review: likedIdeas.filter((idea) => stageOf(idea) === 'review'),
-    scheduled: likedIdeas.filter((idea) => stageOf(idea) === 'scheduled'),
-  }), [likedIdeas]);
-
-  const visibleIdeas = useMemo(() => grouped[activeStage].filter((idea) => {
-    const haystack = `${idea.title} ${idea.sourceAuthor} ${idea.category}`.toLowerCase();
-    return haystack.includes(query.toLowerCase().trim());
-  }), [activeStage, grouped, query]);
-
-  const selectedIdea = visibleIdeas.find((idea) => idea.id === selectedId) || visibleIdeas[0] || null;
+  const [detailId, setDetailId] = useState(null);
+  const [archived, setArchived] = useState(null);
+  // Pedidos ao bot por id da ideia (com a entrega, quando houver).
+  const [requests, setRequests] = useState({});
+  const [asking, setAsking] = useState(null);
+  const [requestError, setRequestError] = useState(null);
+  const canAskBot = Boolean(ideaApi) && BOT_REVIEWERS.includes(currentUser);
 
   useEffect(() => {
-    if (selectedIdea && selectedIdea.id !== selectedId) setSelectedId(selectedIdea.id);
-  }, [selectedIdea, selectedId]);
+    if (!ideaApi) return undefined;
+    let alive = true;
+    ideaApi.list()
+      .then((data) => { if (alive) setRequests(Object.fromEntries((data?.items || []).map((r) => [r.idea_id, r]))); })
+      // Sem a lista de pedidos o quadro continua funcionando; só não mostra o bot.
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [ideaApi]);
 
-  const bringToProduction = (idea, openAfter = false) => {
-    updateState((previous) => ({
-      ...previous,
-      ideas: previous.ideas.map((item) => item.id === idea.id ? { ...item, manualStatus: 'em_producao' } : item),
-    }));
-    if (openAfter) onOpenStudio({ ...idea, manualStatus: 'em_producao', computedStatus: 'em_producao' });
+  const likedIdeas = useMemo(
+    () => ideas.filter((idea) => isLiked(idea) && !isArchived(idea)).sort((a, b) => priorityOf(b) - priorityOf(a)),
+    [ideas],
+  );
+  const grouped = useMemo(() => {
+    const needle = query.toLowerCase().trim();
+    const groups = Object.fromEntries(STAGES.map((stage) => [stage.id, []]));
+    for (const idea of likedIdeas) {
+      const haystack = `${idea.title} ${idea.sourceAuthor} ${idea.category}`.toLowerCase();
+      if (!needle || haystack.includes(needle)) groups[stageOf(idea)].push(idea);
+    }
+    return groups;
+  }, [likedIdeas, query]);
+
+  // O aviso de desfazer some sozinho depois de alguns segundos.
+  useEffect(() => {
+    if (!archived) return undefined;
+    const timer = setTimeout(() => setArchived(null), 6000);
+    return () => clearTimeout(timer);
+  }, [archived]);
+
+  const setManualStatus = (id, manualStatus) => updateState((previous) => ({
+    ...previous,
+    ideas: previous.ideas.map((item) => item.id === id ? { ...item, manualStatus } : item),
+  }));
+
+  const closeDetail = () => setDetailId(null);
+
+  const archive = (idea) => {
+    // null (e não undefined): o sync com o Supabase ignora campo undefined.
+    setArchived({ id: idea.id, previous: idea.manualStatus ?? null });
+    setManualStatus(idea.id, 'arquivada');
+    if (detailId === idea.id) closeDetail();
   };
 
-  const returnToQueue = (idea) => {
-    updateState((previous) => ({
-      ...previous,
-      ideas: previous.ideas.map((item) => item.id === idea.id ? { ...item, manualStatus: 'fila' } : item),
-    }));
-    setActiveStage('queue');
-    setSelectedId(idea.id);
+  const undoArchive = () => {
+    setManualStatus(archived.id, archived.previous);
+    setArchived(null);
   };
 
-  const sendToReview = (idea) => {
-    updateState((previous) => ({
-      ...previous,
-      ideas: previous.ideas.map((item) => item.id === idea.id ? { ...item, manualStatus: 'aprovado' } : item),
-    }));
-    setActiveStage('review');
-    setSelectedId(idea.id);
+  const produce = (idea) => {
+    setManualStatus(idea.id, 'em_producao');
+    closeDetail();
+    onOpenStudio({ ...idea, manualStatus: 'em_producao', computedStatus: 'em_producao' });
+  };
+  const askBot = async (idea, note = null) => {
+    if (asking) return;
+    setAsking(idea.id);
+    setRequestError(null);
+    try {
+      const data = await ideaApi.request({ ideaId: idea.id, comment: note?.trim() || null, reviewer: currentUser });
+      setRequests((previous) => ({ ...previous, [idea.id]: data.request }));
+      if (stageOf(idea) === 'queue') setManualStatus(idea.id, 'em_producao');
+    } catch (error) {
+      setRequestError(error?.message || 'Não consegui pedir ao bot. Tente de novo.');
+    } finally {
+      setAsking(null);
+    }
+  };
+  const openBotReview = onOpenBotReview ? () => { closeDetail(); onOpenBotReview(); } : null;
+  const openStudio = (idea) => { closeDetail(); onOpenStudio(idea); };
+  const sendToReview = (idea) => { setManualStatus(idea.id, 'aprovado'); closeDetail(); };
+  const returnToQueue = (idea) => { setManualStatus(idea.id, 'fila'); closeDetail(); };
+  const schedule = (idea) => { closeDetail(); onSchedule(idea); };
+
+  const primaryFor = (stage, idea) => {
+    const request = idea ? requests[idea.id] : null;
+    if (stage !== 'scheduled' && request?.delivered && openBotReview) {
+      return { label: 'Revisar entrega', icon: CheckCircle2, run: openBotReview };
+    }
+    if (stage === 'queue' && canAskBot && !request) {
+      return { label: 'Pedir ao bot', icon: Bot, run: (item) => askBot(item), busy: asking === idea?.id };
+    }
+    return ({
+      queue: { label: 'Produzir', icon: Sparkles, run: produce },
+      production: { label: 'Abrir estúdio', icon: FilePenLine, run: openStudio },
+      review: { label: 'Revisar', icon: CheckCircle2, run: openStudio },
+    })[stage] || null;
   };
 
-  const nextMessage = grouped.review.length
-    ? `${grouped.review.length} ${grouped.review.length === 1 ? 'material espera' : 'materiais esperam'} a revisão do Victor`
-    : grouped.production.length
-      ? `${grouped.production.length} ${grouped.production.length === 1 ? 'pauta está' : 'pautas estão'} em desenvolvimento`
-      : `${grouped.queue.length} ideias curtidas aguardam seleção`;
+  const detailActionsFor = (idea, stage) => {
+    if (stage === 'queue') {
+      return canAskBot
+        ? [{ label: 'Produzir eu mesmo', icon: Sparkles, run: produce }]
+        : [{ label: 'Produzir', icon: Sparkles, run: produce, primary: true }];
+    }
+    if (stage === 'scheduled') return [{ label: 'Abrir material', icon: FilePenLine, run: openStudio, primary: true }];
+    return [
+      { ...primaryFor(stage), primary: true },
+      ...(stage === 'production' && hasMaterial(idea) ? [{ label: 'Enviar para revisão', icon: CheckCircle2, run: sendToReview }] : []),
+      { label: 'Programar', icon: CalendarDays, run: schedule },
+      { label: 'Voltar para a fila', icon: ArrowLeft, run: returnToQueue },
+    ];
+  };
+
+  const detailIdea = likedIdeas.find((idea) => idea.id === detailId) || null;
+  const detailStage = detailIdea ? stageOf(detailIdea) : null;
+
+  const counts = Object.fromEntries(STAGES.map((stage) => [stage.id, likedIdeas.filter((idea) => stageOf(idea) === stage.id).length]));
+  const nextMessage = counts.review
+    ? `${counts.review} ${counts.review === 1 ? 'material espera' : 'materiais esperam'} a revisão do Victor`
+    : counts.production
+      ? `${counts.production} ${counts.production === 1 ? 'pauta está' : 'pautas estão'} em produção`
+      : `${counts.queue} ideias curtidas aguardam seleção`;
 
   return (
-    <section className={`idea-production-workspace is-${activeStage}`}>
+    <section className="idea-production-workspace pqb-workspace">
       <header className="ipw-command-header">
         <div>
-          <span className="ipw-eyebrow">Sala de produção</span>
+          <span className="ipw-eyebrow">Lead Magnet</span>
           <h1>Do radar ao post publicado</h1>
-          <p>{nextMessage}. Selecione uma pauta para ver a referência e desenvolver a versão Playbook.</p>
+          <p>{nextMessage}. Clique num card para ver a referência; o × descarta o que você não quer mais.</p>
         </div>
         <div className="ipw-user-mode"><span>{currentUser === 'Victor' ? 'Revisando como' : 'Produzindo como'}</span><strong>{currentUser}</strong></div>
       </header>
 
-      <nav className="ipw-stage-nav" aria-label="Etapas da produção">
-        {Object.entries(stageMeta).map(([key, meta]) => {
-          const Icon = meta.icon;
-          return <button type="button" key={key} className={activeStage === key ? 'active' : ''} onClick={() => { setActiveStage(key); setSelectedId(null); setQuery(''); }}><Icon size={15} /><span>{meta.label}</span><strong>{grouped[key].length}</strong></button>;
-        })}
-      </nav>
+      {requestError && (
+        <p className="pqb-error" role="alert">
+          {requestError}
+          <button type="button" className="pqb-icon-btn" aria-label="Fechar aviso" onClick={() => setRequestError(null)}><X size={14} /></button>
+        </p>
+      )}
 
-      <div className="ipw-workspace">
-        <aside className="ipw-work-rail">
-          <div className="ipw-rail-header">
-            <div><span>{stageMeta[activeStage].short}</span><strong>{activeStage === 'queue' ? 'Melhores oportunidades' : stageMeta[activeStage].label}</strong></div>
-            <span>{visibleIdeas.length}</span>
-          </div>
-          <label className="ipw-search"><Search size={14} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar pauta, autor ou tema" /></label>
-          <div className="ipw-work-list">
-            {visibleIdeas.length ? visibleIdeas.map((idea) => <WorkListItem key={idea.id} idea={idea} selected={selectedIdea?.id === idea.id} onSelect={() => setSelectedId(idea.id)} />) : (
-              <div className="ipw-list-empty"><CheckCircle2 size={20} /><strong>Nada nesta etapa</strong><span>{query ? 'Tente outra busca.' : 'Quando uma pauta avançar, ela aparecerá aqui.'}</span></div>
-            )}
-          </div>
-        </aside>
-
-        <main className="ipw-focus-area">
-          {selectedIdea ? <EditorialInspector idea={selectedIdea} currentUser={currentUser} onBring={bringToProduction} onReturnToQueue={returnToQueue} onSendToReview={sendToReview} onOpenStudio={onOpenStudio} onSchedule={onSchedule} /> : (
-            <div className="ipw-focus-empty"><Sparkles size={24} /><strong>Etapa concluída</strong><span>Não há materiais para mostrar aqui agora.</span></div>
-          )}
-        </main>
+      <div className="pqb-toolbar">
+        <label className="pqb-search">
+          <Search size={14} />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar pauta, autor ou tema" />
+        </label>
       </div>
+
+      <div className="pqb-board">
+        {STAGES.map((stage) => {
+          const Icon = stage.icon;
+          const items = grouped[stage.id];
+          return (
+            <section key={stage.id} className={`pqb-column ${stage.id}`} aria-labelledby={`pqb-col-${stage.id}`}>
+              <h2 id={`pqb-col-${stage.id}`} className="pqb-column-head">
+                <Icon size={14} /> {stage.label} <span className="pqb-count">{items.length}</span>
+              </h2>
+              <div className="pqb-column-body">
+                {items.length ? items.map((idea) => (
+                  <BoardCard
+                    key={idea.id}
+                    idea={idea}
+                    stage={stage.id}
+                    request={requests[idea.id] || null}
+                    primary={primaryFor(stage.id, idea)}
+                    onOpen={(item) => setDetailId(item.id)}
+                    onArchive={archive}
+                  />
+                )) : <p className="pqb-column-empty">{query ? 'Nada com essa busca.' : stage.empty}</p>}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+
+      {detailIdea && (
+        <IdeaDetail
+          idea={detailIdea}
+          stage={detailStage}
+          actions={detailActionsFor(detailIdea, detailStage)}
+          onClose={closeDetail}
+          onArchive={archive}
+          bot={{
+            request: requests[detailIdea.id] || null,
+            canAsk: canAskBot,
+            busy: asking === detailIdea.id,
+            onAsk: (note) => askBot(detailIdea, note),
+            onOpenBotReview: openBotReview,
+          }}
+        />
+      )}
+
+      {archived && (
+        <div className="pqb-undo" role="status">
+          <Archive size={14} />
+          <span>Pauta arquivada</span>
+          <button type="button" onClick={undoArchive}>Desfazer</button>
+        </div>
+      )}
     </section>
   );
 }

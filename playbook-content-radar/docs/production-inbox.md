@@ -338,6 +338,27 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
 - Um roteiro tem no máximo um pedido por tipo. O Victor pedir de novo não cria pedido novo.
 - O pedido não aprova nem muda o roteiro.
 
+#### Pedidos a partir de uma ideia: bot Lead Magnet
+
+No quadro **Lead Magnet** (o antigo Produção), o Victor curte um lead magnet de outra pessoa e pede ao bot **Lead Magnet** a nossa versão dele. Esses pedidos chegam pela mesma ação `requests`, misturados aos de roteiro na ordem em que foram feitos, mas trazem `ideia` no lugar de `roteiro` e dizem como entregar em `deliver_as`:
+
+```json
+{ "request_id": "…", "created_at": "2026-12-06T20:14:03.52+00:00", "target_kind": "lead_magnet",
+  "comment": "Foco em SDR B2B", "requested_by": "Victor", "delivered": false,
+  "deliver_as": { "code": "LM-0A1B2C3D", "content_kind": "roteiro" },
+  "ideia": { "id": "…", "title": "BYE BYE SDR agencies…", "linkedin_url": "https://www.linkedin.com/posts/…",
+    "summary": "texto do post original", "playbook_angle": "ângulo que a Playbook quer", "category": "Vendas",
+    "source_author": "Zane Czepek", "author_headline": null, "image_url": "https://…" } }
+```
+
+- Entregue com `upsert_item` usando **exatamente** o `code` e o `content_kind` de `deliver_as`: `script` com o material do lead magnet, `caption` com o post que oferece o material. Arquivos (PDF, capa) vão por `request_upload` + `attach_file`, como em qualquer item.
+- A entrega cai na Revisão dos bots com status **Aguardando Victor**, e o quadro Lead Magnet mostra "Bot entregou" no card da pauta.
+- `delivered: true`: já existe roteiro com esse `code`. Para mudar, reenvie o item normalmente (nasce a versão seguinte).
+- Uma ideia tem no máximo um pedido. O Victor pedir de novo não cria pedido novo.
+- Na hora do pedido, a função acorda o bot pela rotina de webhook dele com o evento `pedido_da_ideia` (`request_id`, `code`, `target_kind`, `title`, `linkedin_url`, `comment`, `requested_by`).
+
+Para ligar o bot Lead Magnet: a chave dele entra no segredo `BOT_INBOX_KEYS` com o nome `Lead Magnet`, e a rotina de webhook no `BOT_WEBHOOKS` com o mesmo nome.
+
 ### Ação `list_approved`: o que está pronto para agendar
 
 Para o Social Media | Instagram. Devolve os itens com status **Aprovado**, por data sugerida (`publish_date`; sem data por último).
@@ -798,7 +819,6 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
 ```
 
 - Obrigatórios: `linkedin_url` (https, linkedin.com) e `title` (até 300 caracteres).
-- Mande sempre `author_avatar` (a foto de perfil do autor): sem ela o card mostra só as iniciais.
 - Opcionais: `summary`, `playbook_angle`, `internal_notes` (até 5.000), `category`, `source_author`, `author_headline` (até 200), `author_avatar` (https), `initial_priority` (`Alta`, `Média` ou `Baixa`), `likes`, `comments`, `reposts` (inteiros ≥ 0, os números reais do post).
 - Imagem (print do post): `image_url` (link https) **ou** `image_path` (o path devolvido por `request_idea_upload`, depois do PUT). Prefira o upload: links do `media.licdn.com` expiram.
 - Ideia nova entra como `pendente`, `Post LinkedIn`, e aparece na votação do Victor. Resposta `201` com `{"ok":true,"idea":{"id":"…","result":"created","filled":[],"image_url":"…"}}`.
@@ -814,7 +834,7 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
 curl -s -X PUT "<upload_url>" -H "content-type: image/png" --data-binary @print.png
 ```
 
-- Só imagem: `image/png`, `image/jpeg`, `image/webp` ou `image/gif`, até **25 MB**. Post com GIF: suba o `.gif` original, não um print, senão ele aparece parado na votação (limite do bucket público `content-production`, que a tela já usa).
+- Só imagem: `image/png`, `image/jpeg` ou `image/webp`, até **25 MB** (limite do bucket público `content-production`, que a tela já usa).
 - Depois do PUT, mande o `path` como `image_path` no `upsert_idea`. A ideia guarda o link público da imagem.
 
 ## Limites

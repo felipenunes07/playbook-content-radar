@@ -339,6 +339,7 @@
   .idea-production-workspace.brq .ipw-editorial-grid{display:block}
   .idea-production-workspace.brq .ipw-original-pane{border-right:0;border-bottom:1px solid var(--ipw-line)}
   .idea-production-workspace.brq .ipw-original-pane .brq-preview{max-width:420px;margin:0 auto}
+  .idea-production-workspace.brq .ipw-original-pane .brq-cover{max-width:420px;margin:12px auto 0}
 }
 /* Rodapé: comentário em cima, botões fixos embaixo (alinhados à direita).
    A caixa não muda de altura: o rodapé não sobe enquanto o Victor escreve. */
@@ -463,33 +464,26 @@
   .brq-compare-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px}
 }
 
-/* capa no card grande (06/12): uma opção por vez, em tamanho real, com setas */
-.idea-production-workspace.brq .brq-cover{margin-bottom:16px;padding:14px;border:1px solid #dde5ee;border-radius:14px;background:#fff}
-.idea-production-workspace.brq .brq-cover.is-collapsed{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:10px 14px}
-.idea-production-workspace.brq .brq-cover-done{display:inline-flex;align-items:center;gap:6px;color:var(--vote-green);font-size:13.5px;font-weight:800}
-.idea-production-workspace.brq .brq-cover-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin-bottom:12px}
+/* capa (07/12): miniaturas embaixo da prévia; um clique escolhe */
+.idea-production-workspace.brq .brq-cover{margin-top:12px;padding:12px 14px 14px;border:1px solid #dde5ee;border-radius:14px;background:#fff}
+.idea-production-workspace.brq .brq-cover-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;margin-bottom:10px}
 .idea-production-workspace.brq .brq-cover-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
 .idea-production-workspace.brq .brq-cover-title strong{display:inline-flex;align-items:center;gap:6px;color:#142033;font-size:14px;font-weight:800}
 .idea-production-workspace.brq .brq-cover-title span{color:#6b7b8f;font-size:12.5px;font-variant-numeric:tabular-nums}
+.idea-production-workspace.brq .brq-cover-tools{display:flex;flex-wrap:wrap;gap:2px}
 .idea-production-workspace.brq .brq-cover-link{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--linkedin-blue);font:inherit;font-size:13px;font-weight:800;cursor:pointer}
 .idea-production-workspace.brq .brq-cover-link:hover:not(:disabled){background:#eef4fb}
-.idea-production-workspace.brq .brq-cover-stage{position:relative;outline:0}
-.idea-production-workspace.brq .brq-cover-frame{position:relative;display:block;width:min(100%,calc(64vh * .8));aspect-ratio:4/5;margin:0 auto;padding:0;border:1px solid #e3e9f1;border-radius:12px;background:#f3f6fa;overflow:hidden;cursor:zoom-in}
-.idea-production-workspace.brq .brq-cover-frame img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain;opacity:0}
-.idea-production-workspace.brq .brq-cover-frame img.is-on{opacity:1}
-.idea-production-workspace.brq .brq-cover-arrow{position:absolute;top:50%;display:grid;place-items:center;width:42px;height:42px;border:1px solid #dde5ee;border-radius:999px;background:rgba(255,255,255,.96);color:#1b2c42;box-shadow:0 6px 18px rgba(20,32,51,.16);transform:translateY(-50%);cursor:pointer;transition:opacity .15s ease,transform .15s ease}
-.idea-production-workspace.brq .brq-cover-arrow:hover:not(:disabled){transform:translateY(-50%) scale(1.06)}
-.idea-production-workspace.brq .brq-cover-arrow.is-prev{left:6px}
-.idea-production-workspace.brq .brq-cover-arrow.is-next{right:6px}
-.idea-production-workspace.brq .brq-cover-arrow:disabled{opacity:0;pointer-events:none}
-.idea-production-workspace.brq .brq-cover-stage:focus-visible .brq-cover-frame,.idea-production-workspace.brq .brq-cover-arrow:focus-visible,.idea-production-workspace.brq .brq-cover-link:focus-visible,.idea-production-workspace.brq .brq-cover-dots button:focus-visible{outline:2px solid var(--linkedin-blue);outline-offset:2px}
-.idea-production-workspace.brq .brq-cover-dots{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin-top:12px}
-.idea-production-workspace.brq .brq-cover-dots button{width:8px;height:8px;padding:0;border:0;border-radius:999px;background:#cfd9e5;cursor:pointer;transition:width .15s ease,background .15s ease}
-.idea-production-workspace.brq .brq-cover-dots button.is-chosen{background:var(--vote-green)}
-.idea-production-workspace.brq .brq-cover-dots button.is-active{width:22px;background:var(--linkedin-blue)}
-.idea-production-workspace.brq .brq-cover-dots button.is-active.is-chosen{background:var(--vote-green)}
-.idea-production-workspace.brq .brq-cover-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 12px;margin-top:12px}
-.idea-production-workspace.brq .brq-cover-actions .brq-btn{min-height:40px;padding:0 20px}
+.idea-production-workspace.brq .brq-cover-thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px}
+.idea-production-workspace.brq .brq-cover-thumb{position:relative;display:block;aspect-ratio:4/5;padding:0;border:2px solid transparent;border-radius:10px;background:#eef2f7;overflow:hidden;cursor:pointer;transition:border-color .15s ease,transform .15s ease}
+.idea-production-workspace.brq .brq-cover-thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.idea-production-workspace.brq .brq-cover-thumb:hover:not(:disabled){transform:translateY(-1px);border-color:#b7cde3}
+.idea-production-workspace.brq .brq-cover-thumb.is-chosen{border-color:var(--vote-green)}
+.idea-production-workspace.brq .brq-cover-thumb:disabled{cursor:default;opacity:.6}
+.idea-production-workspace.brq .brq-cover-thumb .brq-missing{height:100%;padding:4px;font-size:10px}
+.idea-production-workspace.brq .brq-cover-num{position:absolute;top:4px;left:4px;display:grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:99px;background:rgba(20,32,51,.72);color:#fff;font-size:11px;font-weight:800}
+.idea-production-workspace.brq .brq-cover-thumb.is-chosen .brq-cover-num{background:var(--vote-green)}
+.idea-production-workspace.brq .brq-cover-thumb:focus-visible,.idea-production-workspace.brq .brq-cover-link:focus-visible{outline:2px solid var(--linkedin-blue);outline-offset:2px}
+.brq-slide-tag.is-suggestion{background:rgba(20,32,51,.78)}
 
 /* foto dos bots (a mesma do OpenBot) */
 .brq-bot-avatar{flex:none;display:inline-grid;place-items:center;border-radius:28%;background:#eef2f7;color:#7b8ca2;overflow:hidden}

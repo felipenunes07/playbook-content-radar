@@ -118,11 +118,15 @@ export function chosenCover(item) {
   return path && coverOptions(item.attachments).some((a) => a.path === path) ? path : null;
 }
 
-/** Mídia do post: a capa escolhida vira a primeira (card 1); as opções não escolhidas saem. */
-export function postMedia(list, coverPath) {
+/** Mídia do post: a capa escolhida vira a primeira (card 1); as opções não escolhidas saem.
+ *  Sem escolha, `suggestedPath` ocupa o card 1 marcada como sugestão (o post não fica sem capa na prévia). */
+export function postMedia(list, coverPath, suggestedPath = null) {
   const cards = sortMedia(list).filter((a) => !isCoverOption(a));
-  const cover = coverPath ? coverOptions(list).find((a) => a.path === coverPath) : null;
-  return cover ? [{ ...cover, role: 'cover', order: -1 }, ...cards] : cards;
+  const options = coverOptions(list);
+  const cover = coverPath ? options.find((a) => a.path === coverPath) : null;
+  if (cover) return [{ ...cover, role: 'cover', order: -1 }, ...cards];
+  const suggested = suggestedPath ? options.find((a) => a.path === suggestedPath) : null;
+  return suggested ? [{ ...suggested, role: 'cover_suggestion', order: -1 }, ...cards] : cards;
 }
 
 // ─── links e mídia ──────────────────────────────────────────────────────────

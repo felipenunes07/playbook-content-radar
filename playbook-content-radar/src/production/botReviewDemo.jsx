@@ -67,7 +67,10 @@ function seed() {
       caption: 'O Cursor 3 agora edita o repositório inteiro. Testei por uma semana: o que melhorou, onde ainda erra e como usar amanhã.\n\nComente CURSOR que eu te mando o passo a passo.',
       source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }],
       inspiration: [{ url: 'https://www.instagram.com/reel/DfeW3F8PIsk/', platform: 'Instagram', posted_at: '2026-11-28', views: 182000 }],
-      attachments: [stored('items/r03/v2/final.mp4', MP4, { kind: 'video', mime: 'video/mp4', order: 0, width: 1080, height: 1920 })],
+      attachments: [
+        stored('items/r03/v2/final.mp4', MP4, { kind: 'video', mime: 'video/mp4', order: 0, width: 1080, height: 1920 }),
+        ...Array.from({ length: 3 }, (_, i) => stored(`items/r03/v2/capa-${i + 1}.png`, coverSvg(i), { kind: 'image', mime: 'image/png', order: i, width: 1080, height: 1350, role: 'cover_option' })),
+      ],
     },
     {
       id: ids.roteiro, code: 'R03', content_kind: 'roteiro', origin_bot: 'Showrunner', title: 'R03 - O que muda no Cursor 3',
