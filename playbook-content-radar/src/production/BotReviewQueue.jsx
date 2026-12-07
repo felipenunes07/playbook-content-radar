@@ -92,7 +92,8 @@ function ScriptCover({ card }) {
   );
 }
 
-function BotCard({ card, selected, onOpen }) {
+// showStatus: só na aba Todos; numa aba de status todos os itens teriam o mesmo rótulo.
+function BotCard({ card, selected, onOpen, showStatus }) {
   const Icon = KIND_ICON[card.content_kind] || FileText;
   return (
     <button type="button" className={`ipw-work-item ${selected ? 'is-selected' : ''}`} onClick={() => onOpen(card.id)}>
@@ -101,7 +102,7 @@ function BotCard({ card, selected, onOpen }) {
           : botAvatar(card.origin_bot) ? <img className="is-bot" src={botAvatar(card.origin_bot)} alt="" /> : <Icon size={18} />}
       </span>
       <span className="ipw-work-copy">
-        <span className="ipw-work-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)}</span><StatusText status={card.status} /></span>
+        <span className="ipw-work-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)}</span>{showStatus && <StatusText status={card.status} />}</span>
         <strong>{card.title}</strong>
         <small>
           {card.origin_bot} · {card.publish_date ? `para ${formatDay(card.publish_date)}` : 'sem data'} · v{card.version} · {mediaHint(card)}
@@ -1282,7 +1283,7 @@ export default function BotReviewQueue({ api, currentUser }) {
               {loading && !data.items.length ? (
                 <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando…</strong></div>
               ) : data.items.length ? data.items.map((card) => (
-                <BotCard key={card.id} card={card} selected={card.id === selectedId} onOpen={open} />
+                <BotCard key={card.id} card={card} selected={card.id === selectedId} onOpen={open} showStatus={!status} />
               )) : emptyList}
             </div>
           </aside>

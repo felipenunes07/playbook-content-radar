@@ -188,9 +188,26 @@
    Prefixo .idea-production-workspace.brq para vencer o ipw-* da Sala, que
    entra depois no bundle. */
 
+/* A sala ocupa a área toda. A 100% num notebook (1366px, menu aberto) sobravam
+   duas bordas cinzas de ~60px (a do app e a da sala) e o cabeçalho tomava 250px
+   antes da lista (06/12). Do celular cuida o app: lá ele tem a barra fixa em cima. */
+@media(min-width:901px){
+  /* o .sidebar-collapsed do app tem o mesmo peso; no build ele pode vir depois */
+  .app-shell.on-bot-review .main-area,.app-shell.on-bot-review.sidebar-collapsed .main-area{padding:0}
+  .idea-production-workspace.brq{flex:1 0 auto;padding:18px 24px 28px}
+  /* menu recolhido: o botão de reabrir fica no canto, em cima do título */
+  .app-shell.sidebar-collapsed .idea-production-workspace.brq .ipw-command-header{padding-left:44px}
+}
+.idea-production-workspace.brq .ipw-command-header{align-items:center;margin-bottom:12px}
+.idea-production-workspace.brq .ipw-command-header h1{margin:4px 0;font-size:30px}
+.idea-production-workspace.brq .ipw-command-header p{font-size:13px;line-height:1.45}
+/* lista mais estreita quando a tela é de notebook: o detalhe precisa mais da largura */
+@media(max-width:1500px){.idea-production-workspace.brq .ipw-workspace{grid-template-columns:minmax(300px,340px) minmax(0,1fr)}}
+.idea-production-workspace.brq .ipw-original-pane,.idea-production-workspace.brq .ipw-playbook-pane{padding:20px 24px}
+
 /* abas: uma linha, largura do conteúdo, número colado no rótulo */
-.idea-production-workspace.brq .brq-stage-nav{display:flex;flex-wrap:nowrap;gap:2px;overflow-x:auto}
-.idea-production-workspace.brq .brq-stage-nav button{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:10px 14px}
+.idea-production-workspace.brq .brq-stage-nav{display:flex;flex-wrap:nowrap;gap:2px;overflow-x:auto;margin-bottom:12px}
+.idea-production-workspace.brq .brq-stage-nav button{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:8px 12px}
 .idea-production-workspace.brq .brq-stage-nav button strong.is-zero{background:transparent;color:var(--linkedin-mid-gray);font-weight:600}
 
 /* filtros: três selects lado a lado, rótulo pequeno em cima */
@@ -208,7 +225,7 @@
 @media(max-width:900px){.idea-production-workspace.brq .ipw-work-rail{top:68px;max-height:calc(100vh - 150px)}}
 
 /* cabeçalho do detalhe: título no tamanho de leitura, não de capa */
-.idea-production-workspace.brq .brq-inspector .ipw-inspector-header{padding:20px 30px 16px}
+.idea-production-workspace.brq .brq-inspector .ipw-inspector-header{padding:16px 24px 14px}
 .idea-production-workspace.brq .brq-inspector .ipw-inspector-title h2{max-width:none;margin:6px 0 6px;font-size:22px;line-height:1.25;letter-spacing:-.02em}
 
 /* sem mídia: uma coluna, texto com largura de leitura */
@@ -269,7 +286,10 @@
 .brq-modal-close{position:absolute;top:14px;right:14px;z-index:3;display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--ipw-line);border-radius:8px;background:#fff;color:#40536a;cursor:pointer}
 .brq-modal-close:hover{color:#142033;border-color:#b7cde3}
 @media(max-width:760px){
-  .idea-production-workspace.brq .brq-header-side{margin-top:14px;flex-wrap:wrap}
+  /* celular: Novidades e Lista/Grade numa linha só, menos borda em volta da sala */
+  .idea-production-workspace.brq{padding:18px 12px 28px}
+  .idea-production-workspace.brq .brq-header-side{margin-top:12px;flex-wrap:wrap;gap:8px 10px}
+  .idea-production-workspace.brq .brq-header-side .ipw-user-mode{margin-top:4px}
   .brq-grid-toolbar{display:block}
   .brq-grid-toolbar .ipw-rail-header{margin-bottom:10px}
   .brq-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
