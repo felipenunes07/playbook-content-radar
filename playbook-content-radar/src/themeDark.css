@@ -304,3 +304,12 @@
 .app-shell.theme-dark .brq .brq-derivative-form textarea { border-color: var(--cl-line-strong); background: var(--cl-panel-2); color: var(--cl-text); }
 .app-shell.theme-dark .brq .brq-derivative-form textarea::placeholder { color: var(--cl-muted); }
 .app-shell.theme-dark .brq .brq-derivative-form textarea:focus { border-color: var(--cl-accent); box-shadow: 0 0 0 3px var(--cl-accent-bg); }
+
+/* edição do texto */
+.app-shell.theme-dark .brq .brq-text-head>span { color: var(--cl-muted); }
+.app-shell.theme-dark .brq .brq-edit-start { border-color: var(--cl-line-strong); background: var(--cl-panel-3); color: var(--cl-accent); }
+.app-shell.theme-dark .brq .brq-edit-start:hover { border-color: var(--cl-accent); background: var(--cl-accent-bg); }
+.app-shell.theme-dark .brq .brq-text-empty, .app-shell.theme-dark .brq .brq-edit-bar>small { color: var(--cl-muted); }
+.app-shell.theme-dark .brq .brq-edit { border-bottom-color: var(--cl-line); }
+.app-shell.theme-dark .brq .brq-edit-field>span { color: var(--cl-text); }
+.app-shell.theme-dark .brq .brq-edit-field textarea { border-color: var(--cl-line-strong); background: var(--cl-panel-2); color: var(--cl-text); color-scheme: dark; }

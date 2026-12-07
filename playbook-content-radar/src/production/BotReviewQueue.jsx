@@ -5,7 +5,7 @@
 // precisa estar em BOT_REVIEWERS (src/teamConfig.js).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
+  AlertTriangle, AlignLeft, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
   Bell, BellRing, Maximize2, RefreshCw, Save, Send, Sparkles, X, XCircle,
 } from 'lucide-react';
@@ -531,43 +531,57 @@ function LinkList({ title, items, render }) {
   return <Block title={title}><ul className="brq-links">{items.map(render)}</ul></Block>;
 }
 
+// Roteiro e legenda aparecem sempre (vale para Reels e carrossel também), cada um
+// com o seu "Editar" no cabeçalho. Editar abre os dois campos no lugar do texto,
+// com o cursor no campo clicado; salvar grava os dois juntos como versão nova.
 function TextBlocks({ item, currentUser, draft, setDraft, saving, onStart, onCancel, onSave }) {
   const blocked = editBlock(item, currentUser);
+  const fields = [
+    { key: 'script', label: 'Roteiro', icon: FileText, rows: 10, empty: 'Sem roteiro.' },
+    { key: 'caption', label: 'Legenda', icon: AlignLeft, rows: 5, empty: 'Sem legenda ainda.' },
+  ].filter((f) => item[f.key] || draft || (!blocked && (f.key === 'caption' ? item.content_kind !== 'roteiro' : true)));
+
   if (draft) {
-    const field = (key, label, rows) => (
-      <label className="brq-edit-field">
-        <span>{label}</span>
-        <textarea rows={rows} value={draft[key]} maxLength={12000} disabled={saving}
-          onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))} />
-      </label>
-    );
     return (
-      <Block title="Editando o texto" icon={PenLine}>
-        <div className="brq-edit">
-          {field('script', 'Roteiro', 10)}
-          {field('caption', 'Legenda', 5)}
+      <section className="brq-edit" aria-label="Editando o texto">
+        {fields.map((f) => (
+          <label key={f.key} className="brq-edit-field">
+            <span><f.icon size={12} /> {f.label}</span>
+            <textarea rows={f.rows} value={draft[f.key]} maxLength={12000} disabled={saving}
+              autoFocus={draft.focus === f.key}
+              onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))} />
+          </label>
+        ))}
+        <div className="brq-edit-bar">
+          <small>Salvar cria a versão {item.version + 1}. O status não muda: aprove depois, se estiver pronto.</small>
           <div className="brq-edit-buttons">
             <button type="button" className="ipw-secondary-action" onClick={onCancel} disabled={saving}><X size={14} /> Cancelar</button>
             <button type="button" className="brq-btn is-approve" onClick={onSave} disabled={saving || !draftChanged(item, draft)}>
               {saving ? <Loader2 size={15} className="brq-spin" /> : <Save size={15} />} Salvar texto
             </button>
           </div>
-          <small className="brq-muted">Salvar cria a versão {item.version + 1}. O status não muda: aprove depois, se estiver pronto.</small>
         </div>
-      </Block>
+      </section>
     );
   }
-  const editButton = !blocked && (
-    <button type="button" className="ipw-secondary-action brq-edit-start" onClick={onStart}><PenLine size={13} /> Editar texto</button>
-  );
-  if (!item.script && !item.caption) return editButton ? <div className="brq-edit-empty">{editButton}</div> : null;
-  return (
-    <>
-      {editButton && <div className="brq-edit-empty">{editButton}</div>}
-      {item.script && <Block title="Roteiro" icon={FileText}><p className="brq-pre">{item.script}</p></Block>}
-      {item.caption && <Block title="Legenda"><p className="brq-pre">{item.caption}</p></Block>}
-    </>
-  );
+
+  return fields.map((f) => {
+    const text = item[f.key];
+    return (
+      <section key={f.key} className="ipw-angle-block brq-text-block">
+        <div className="brq-text-head">
+          <span><f.icon size={12} /> {f.label}</span>
+          {!blocked && (
+            <button type="button" className="brq-edit-start" onClick={() => onStart(f.key)}
+              aria-label={`${text ? 'Editar' : 'Adicionar'} ${f.label.toLowerCase()}`}>
+              <PenLine size={13} /> {text ? 'Editar' : `Adicionar ${f.label.toLowerCase()}`}
+            </button>
+          )}
+        </div>
+        {text ? <p className="brq-pre">{text}</p> : <p className="brq-text-empty">{f.empty}</p>}
+      </section>
+    );
+  });
 }
 
 function DecisionPanel({ item, currentUser, comment, setComment, busy, editing, onDecide, cover }) {
@@ -729,9 +743,9 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     }
   };
 
-  const startEdit = () => {
+  const startEdit = (focus = 'script') => {
     setNotice(null);
-    setDraft({ script: data?.item?.script ?? '', caption: data?.item?.caption ?? '' });
+    setDraft({ script: data?.item?.script ?? '', caption: data?.item?.caption ?? '', focus });
   };
 
   const saveText = async () => {

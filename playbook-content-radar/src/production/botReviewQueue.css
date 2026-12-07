@@ -389,12 +389,21 @@
 .brq-embed-blocked{position:absolute;inset:0;z-index:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;margin:0;padding:24px;color:#cfd6df;font-size:13px;line-height:1.5;text-align:center}
 .brq-embed-blocked a{display:inline-flex;align-items:center;gap:5px;padding:8px 12px;border-radius:8px;background:#fff;color:#142033;font-weight:800;text-decoration:none}
 /* edição do texto pelo Victor (painel 02) */
-.brq-edit-empty{display:flex;justify-content:flex-end}
-.brq-edit{display:flex;flex-direction:column;gap:12px;margin-top:8px}
 .brq-edit-field{display:flex;flex-direction:column;gap:6px}
-.brq-edit-field>span{color:var(--linkedin-dark-gray);font-size:12px;font-weight:800}
 .brq-edit-field textarea{width:100%;padding:10px 12px;border:1px solid var(--linkedin-light-gray);border-radius:var(--radius-sm);font-family:var(--font-body);font-size:14px;line-height:1.5;resize:vertical}
 .brq-edit-field textarea:focus{outline:0;border-color:var(--linkedin-blue);box-shadow:0 0 0 3px var(--linkedin-blue-light)}
-.brq-edit-buttons{display:flex;justify-content:flex-end;gap:8px}
 .brq-edit-buttons .brq-btn{min-height:38px;padding:0 16px}
 .idea-production-workspace.brq .brq-edited-by{display:flex;align-items:center;gap:6px;margin:6px 0 10px;color:var(--linkedin-dark-gray);font-size:13px;font-weight:700}
+
+/* edição do texto no próprio bloco (06/12). Prefixo para vencer o ipw-* no build. */
+.idea-production-workspace.brq .brq-text-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.idea-production-workspace.brq .brq-text-head>span{display:inline-flex;align-items:center;gap:5px;color:#7b899b;font-size:10px;font-weight:850;letter-spacing:.07em;text-transform:uppercase}
+.idea-production-workspace.brq .brq-edit-start{display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:0 10px;border:1px solid var(--linkedin-light-gray);border-radius:8px;background:#fff;color:var(--linkedin-blue);font:inherit;font-size:12px;font-weight:800;cursor:pointer}
+.idea-production-workspace.brq .brq-edit-start:hover{border-color:var(--linkedin-blue);background:var(--linkedin-blue-light)}
+.idea-production-workspace.brq .brq-edit-start:focus-visible{outline:2px solid var(--linkedin-blue);outline-offset:2px}
+.idea-production-workspace.brq .brq-text-empty{margin:7px 0 0;color:var(--linkedin-mid-gray);font-size:13px;font-style:italic}
+.idea-production-workspace.brq .brq-edit{display:flex;flex-direction:column;gap:14px;padding:15px 0 18px;border-bottom:1px solid #e5eaf0}
+.idea-production-workspace.brq .brq-edit-field>span{display:inline-flex;align-items:center;gap:5px;color:var(--linkedin-dark-gray);font-size:12px;font-weight:800}
+.idea-production-workspace.brq .brq-edit-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.idea-production-workspace.brq .brq-edit-bar>small{flex:1 1 220px;color:var(--linkedin-mid-gray);font-size:12px}
+.idea-production-workspace.brq .brq-edit-buttons{display:flex;gap:8px}
