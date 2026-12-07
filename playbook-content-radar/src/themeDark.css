@@ -72,6 +72,7 @@
   border-left-color: var(--cl-accent);
 }
 .app-shell.theme-dark .nav-link.active svg { color: var(--cl-accent); }
+.app-shell.theme-dark .nav-section-title { color: var(--cl-muted); }
 .app-shell.theme-dark .sidebar-votes-section,
 .app-shell.theme-dark .sidebar-footer { border-top-color: var(--cl-line); }
 .app-shell.theme-dark .sidebar-votes-section h3 { color: var(--cl-muted); }
@@ -89,6 +90,7 @@
   .app-shell.theme-dark .mobile-nav-item { color: var(--cl-muted); }
   .app-shell.theme-dark .mobile-nav-item:hover,
   .app-shell.theme-dark .mobile-nav-item.active { color: var(--cl-text); }
+  .app-shell.theme-dark .mobile-nav-item.starts-group::before { background: var(--cl-line-strong); }
 }
 
 /* ─── fundo da tela: quase preto com uma trama bem leve, como no Content Lab ── */

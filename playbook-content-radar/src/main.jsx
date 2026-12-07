@@ -6,8 +6,8 @@ import {
   Search, Download, Trash2, AlertCircle, MessageSquare, FileText,
   CheckCircle2, XCircle, AlertTriangle, ArrowLeft, Archive,
   ThumbsUp, ThumbsDown, Lightbulb, MoreHorizontal, Calendar,
-  TrendingUp, Sparkles, Zap, Eye, Award, Flame, Clock, Users, Target, ListTodo,
-  KanbanSquare, PanelLeftClose, PanelLeftOpen, Bot, Moon, Sun
+  Sparkles, Zap, Eye, Award, Flame, Clock,
+  PanelLeftClose, PanelLeftOpen, Moon, Sun
 } from 'lucide-react';
 import './styles.css';
 import './themeDark.css';
@@ -20,6 +20,8 @@ import { pathToMetricsSection, sectionToMetricsPath } from './contentMetrics/rou
 import { filterContent, contasInativas, semContasInativas } from './contentMetrics/analytics.js';
 import { CURATORS, TEAM_MEMBERS } from './teamConfig.js';
 import { createProductionRoomApi } from './production/productionRoomApi.js';
+import LinkedinIcon from './LinkedinIcon.jsx';
+import { MobileNav, SidebarNav, navSectionsFor } from './appNav.jsx';
 
 const SUPABASE_URL = 'https://xcihctupmfawtawbzwvm.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhjaWhjdHVwbWZhd3Rhd2J6d3ZtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAyNTY1MTIsImV4cCI6MjA5NTgzMjUxMn0.GFVSHYY0S9nwfunxUyGGio5EQgsZE04nvFZAFz-L4Ow';
@@ -34,20 +36,6 @@ const IdeaProductionWorkspace = React.lazy(() => import('./production/IdeaProduc
 const BotReviewQueue = React.lazy(() => import('./production/BotReviewQueue.jsx'));
 const CollaborativeStudioModal = React.lazy(() => import('./production/CollaborativeStudioModal.jsx'));
 const TeamWorkspace = React.lazy(() => import('./teamWorkspace/TeamWorkspace.jsx'));
-
-// Custom Linkedin logo component for brand header
-const LinkedinIcon = ({ size = 24, ...props }) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="currentColor"
-    {...props}
-  >
-    <path d="M19 0h-14c-2.761 0-5 2.239-5 5v14c0 2.761 2.239 5 5 5h14c2.762 0 5-2.239 5-5v-14c0-2.761-2.238-5-5-5zm-11 19h-3v-11h3v11zm-1.5-12.268c-.966 0-1.75-.79-1.75-1.764s.784-1.764 1.75-1.764 1.75.79 1.75 1.764-.783 1.764-1.75 1.764zm13.5 12.268h-3v-5.604c0-3.368-4-3.113-4 0v5.604h-3v-11h3v1.765c1.396-2.586 7-2.777 7 2.476v6.759z" />
-  </svg>
-);
 
 // YouTube brand icon (lucide removeu ícones de marca)
 const YoutubeIcon = ({ size = 24, ...props }) => (
@@ -869,6 +857,21 @@ function App({ roomApiOverride = null, initialUser = null }) {
     }
   }
 
+  const navSections = useMemo(() => navSectionsFor({ admin: isAdmin(user), curator: isCurator(user) }), [user]);
+
+  // Clique num item do menu (lateral ou do celular).
+  function navigate(item) {
+    if (item.view === 'metrics') {
+      openMetrics(metricsSection);
+      return;
+    }
+    if (item.ideasFilter) {
+      setCuratorFilter(item.ideasFilter === 'own-votes' ? `${user.toLowerCase()}_voted` : 'todos');
+      setActiveFilter('todas');
+    }
+    leaveMetrics(item.view);
+  }
+
   // Limpa os parâmetros da URL para que um refresh não reabra o fluxo de compartilhamento.
   React.useEffect(() => {
     if (sharedUrl && typeof window !== 'undefined' && window.history?.replaceState) {
@@ -1224,185 +1227,7 @@ function App({ roomApiOverride = null, initialUser = null }) {
             </div>
           </div>
 
-          <nav className="nav-group">
-            {!isAdmin(user) && (
-              <>
-                {isCurator(user) && (
-                  <>
-                    <button
-                      className={view === 'vote' ? 'nav-link active' : 'nav-link'}
-                      onClick={() => setView('vote')}
-                    >
-                      <LinkedinIcon size={14} /> Votar ideias
-                    </button>
-                    <button
-                      className={view === 'ideas' ? 'nav-link active' : 'nav-link'}
-                      onClick={() => {
-                        setCuratorFilter(`${user.toLowerCase()}_voted`);
-                        setActiveFilter('todas');
-                        setView('ideas');
-                      }}
-                    >
-                      <FileText size={16} /> Minhas Curadorias
-                    </button>
-                  </>
-                )}
-                <button
-                  className={view === 'team-workspace' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => leaveMetrics('team-workspace')}
-                >
-                  <ListTodo size={16} /> Tarefas & Notas
-                </button>
-                <button
-                  className={view === 'metrics' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => openMetrics(metricsSection)}
-                >
-                  <TrendingUp size={16} /> Métricas
-                </button>
-                <button
-                  className={view === 'goals' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => leaveMetrics('goals')}
-                >
-                  <Target size={16} /> Metas
-                </button>
-                <button
-                  className={view === 'prospecting' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => leaveMetrics('prospecting')}
-                >
-                  <Zap size={16} /> Prospecção
-                </button>
-                <button
-                  className={view === 'leads' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => leaveMetrics('leads')}
-                >
-                  <Users size={16} /> Leads ICP
-                </button>
-                <button
-                  className={view === 'pipeline' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => leaveMetrics('pipeline')}
-                >
-                  <KanbanSquare size={16} /> Kanban
-                </button>
-                <button
-                  className={view === 'development' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => leaveMetrics('development')}
-                >
-                  <FileText size={16} /> Desenvolvimento
-                </button>
-                <button
-                  className={view === 'production' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => leaveMetrics('production')}
-                >
-                  <Sparkles size={16} /> Produção
-                </button>
-                <button
-                  className={view === 'bot-review' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => leaveMetrics('bot-review')}
-                >
-                  <Bot size={16} /> Revisão dos bots
-                </button>
-                <button
-                  className={view === 'calendar' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => setView('calendar')}
-                >
-                  <Calendar size={16} /> Calendário Editorial
-                </button>
-              </>
-            )}
-
-            {isAdmin(user) && (
-              <>
-                <button
-                  className={view === 'dashboard' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => leaveMetrics('dashboard')}
-                >
-                  <BarChart3 size={16} /> Dashboard
-                </button>
-                <button
-                  className={view === 'team-workspace' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => leaveMetrics('team-workspace')}
-                >
-                  <ListTodo size={16} /> Tarefas & Notas
-                </button>
-                <button
-                  className={view === 'metrics' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => openMetrics(metricsSection)}
-                >
-                  <TrendingUp size={16} /> Métricas
-                </button>
-                <button
-                  className={view === 'goals' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => leaveMetrics('goals')}
-                >
-                  <Target size={16} /> Metas
-                </button>
-                <button
-                  className={view === 'prospecting' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => leaveMetrics('prospecting')}
-                >
-                  <Zap size={16} /> Prospecção
-                </button>
-                <button
-                  className={view === 'leads' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => leaveMetrics('leads')}
-                >
-                  <Users size={16} /> Leads ICP
-                </button>
-                <button
-                  className={view === 'pipeline' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => leaveMetrics('pipeline')}
-                >
-                  <KanbanSquare size={16} /> Kanban
-                </button>
-                <button
-                  className={view === 'development' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => leaveMetrics('development')}
-                >
-                  <FileText size={16} /> Desenvolvimento
-                </button>
-                <button
-                  className={view === 'production' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => leaveMetrics('production')}
-                >
-                  <Sparkles size={16} /> Produção
-                </button>
-                <button
-                  className={view === 'bot-review' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => leaveMetrics('bot-review')}
-                >
-                  <Bot size={16} /> Revisão dos bots
-                </button>
-                <button
-                  className={view === 'new' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => setView('new')}
-                >
-                  <Plus size={16} /> Nova ideia
-                </button>
-                <button
-                  className={view === 'ideas' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => {
-                    setCuratorFilter('todos');
-                    setActiveFilter('todas');
-                    setView('ideas');
-                  }}
-                >
-                  <FileText size={16} /> Listagem de Ideias
-                </button>
-                <button
-                  className={view === 'calendar' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => setView('calendar')}
-                >
-                  <Calendar size={16} /> Calendário Editorial
-                </button>
-                <button
-                  className={view === 'data' ? 'nav-link active' : 'nav-link'}
-                  onClick={() => setView('data')}
-                >
-                  <Download size={16} /> Dados / Exportar
-                </button>
-              </>
-            )}
-          </nav>
+          <SidebarNav sections={navSections} view={view} onNavigate={navigate} />
 
           {userCurationStats && (
             <div className="sidebar-votes-section">
@@ -1606,248 +1431,9 @@ function App({ roomApiOverride = null, initialUser = null }) {
         <IdentityScreen selectUser={selectUser} ideas={state.ideas} votes={state.votes} />
       )}
 
-      {/* Mobile Bottom Tab Bar */}
+      {/* Barra de baixo do celular: os mesmos blocos do menu lateral. */}
       {user && (
-        <div className="mobile-bottom-nav">
-          {!isAdmin(user) ? (
-            <>
-              {isCurator(user) && (
-                <>
-                  <button
-                    type="button"
-                    className={view === 'vote' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                    onClick={() => setView('vote')}
-                  >
-                    <ThumbsUp size={18} />
-                    <span>Votar</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    className={view === 'ideas' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                    onClick={() => {
-                      setCuratorFilter(`${user.toLowerCase()}_voted`);
-                      setActiveFilter('todas');
-                      setView('ideas');
-                    }}
-                  >
-                    <FileText size={18} />
-                    <span>Curadorias</span>
-                  </button>
-                </>
-              )}
-
-              <button
-                type="button"
-                className={view === 'team-workspace' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => leaveMetrics('team-workspace')}
-              >
-                <ListTodo size={18} />
-                <span>Tarefas</span>
-              </button>
-
-              <button
-                type="button"
-                className={view === 'metrics' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => openMetrics(metricsSection)}
-              >
-                <TrendingUp size={18} />
-                <span>Métricas</span>
-              </button>
-
-              <button
-                type="button"
-                className={view === 'goals' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => leaveMetrics('goals')}
-              >
-                <Target size={18} />
-                <span>Metas</span>
-              </button>
-
-              <button
-                type="button"
-                className={view === 'prospecting' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => leaveMetrics('prospecting')}
-              >
-                <Zap size={18} />
-                <span>Prospecção</span>
-              </button>
-
-              <button
-                type="button"
-                className={view === 'leads' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => leaveMetrics('leads')}
-              >
-                <Users size={18} />
-                <span>Leads</span>
-              </button>
-
-              <button
-                type="button"
-                className={view === 'development' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => leaveMetrics('development')}
-              >
-                <FileText size={18} />
-                <span>Dev</span>
-              </button>
-              <button
-                type="button"
-                className={view === 'production' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => leaveMetrics('production')}
-              >
-                <Sparkles size={18} />
-                <span>Produção</span>
-              </button>
-              <button
-                type="button"
-                className={view === 'bot-review' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => leaveMetrics('bot-review')}
-              >
-                <Bot size={18} />
-                <span>Revisão bots</span>
-              </button>
-
-              <button
-                type="button"
-                className={view === 'calendar' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => setView('calendar')}
-              >
-                <Calendar size={18} />
-                <span>Agenda</span>
-              </button>
-
-              <button
-                type="button"
-                className="mobile-nav-item"
-                onClick={() => setUser(null)}
-              >
-                <RotateCcw size={18} />
-                <span>Trocar</span>
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                className={view === 'dashboard' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => leaveMetrics('dashboard')}
-              >
-                <BarChart3 size={18} />
-                <span>Dashboard</span>
-              </button>
-
-              <button
-                type="button"
-                className={view === 'team-workspace' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => leaveMetrics('team-workspace')}
-              >
-                <ListTodo size={18} />
-                <span>Tarefas</span>
-              </button>
-
-              <button
-                type="button"
-                className={view === 'metrics' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => openMetrics(metricsSection)}
-              >
-                <TrendingUp size={18} />
-                <span>Métricas</span>
-              </button>
-
-              <button
-                type="button"
-                className={view === 'goals' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => leaveMetrics('goals')}
-              >
-                <Target size={18} />
-                <span>Metas</span>
-              </button>
-
-              <button
-                type="button"
-                className={view === 'prospecting' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => leaveMetrics('prospecting')}
-              >
-                <Zap size={18} />
-                <span>Prospecção</span>
-              </button>
-
-              <button
-                type="button"
-                className={view === 'leads' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => leaveMetrics('leads')}
-              >
-                <Users size={18} />
-                <span>Leads</span>
-              </button>
-
-              <button
-                type="button"
-                className={view === 'development' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => leaveMetrics('development')}
-              >
-                <FileText size={18} />
-                <span>Dev</span>
-              </button>
-              <button
-                type="button"
-                className={view === 'production' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => leaveMetrics('production')}
-              >
-                <Sparkles size={18} />
-                <span>Produção</span>
-              </button>
-              <button
-                type="button"
-                className={view === 'bot-review' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => leaveMetrics('bot-review')}
-              >
-                <Bot size={18} />
-                <span>Revisão bots</span>
-              </button>
-
-              <button
-                type="button"
-                className={view === 'new' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => setView('new')}
-              >
-                <Plus size={18} />
-                <span>Nova</span>
-              </button>
-
-              <button
-                type="button"
-                className={view === 'ideas' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => {
-                  setCuratorFilter('todos');
-                  setActiveFilter('todas');
-                  setView('ideas');
-                }}
-              >
-                <FileText size={18} />
-                <span>Acervo</span>
-              </button>
-
-              <button
-                type="button"
-                className={view === 'calendar' ? 'mobile-nav-item active' : 'mobile-nav-item'}
-                onClick={() => setView('calendar')}
-              >
-                <Calendar size={18} />
-                <span>Agenda</span>
-              </button>
-
-              <button
-                type="button"
-                className="mobile-nav-item"
-                onClick={() => setUser(null)}
-              >
-                <RotateCcw size={18} />
-                <span>Trocar</span>
-              </button>
-            </>
-          )}
-        </div>
+        <MobileNav sections={navSections} view={view} onNavigate={navigate} onSwitchProfile={() => setUser(null)} />
       )}
 
       {/* Editorial Calendar Scheduling Modal */}
