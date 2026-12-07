@@ -49,6 +49,7 @@ export const LIST_LIMIT = 200;
 export const NEWS_LIMIT = 50;
 export const MAX_BODY_CHARS = 32 * 1024;
 const MAX_COMMENT = 5_000;
+const MAX_TEXT = 12_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class RoomError extends Error {
@@ -86,6 +87,13 @@ export type DerivativeInput = {
 };
 
 export type NotifyInput = { request_id: string; reviewer: string };
+export type EditInput = {
+  id: string;
+  version: number;
+  script: string | null;
+  caption: string | null;
+  editor: string;
+};
 
 export type RoomRequest =
   | { action: 'list'; filters: ListFilters }
@@ -93,9 +101,10 @@ export type RoomRequest =
   | ({ action: 'review' } & ReviewInput)
   | ({ action: 'request_derivative' } & DerivativeInput)
   | ({ action: 'notify_request' } & NotifyInput)
-  | { action: 'news'; since: string };
+  | { action: 'news'; since: string }
+  | ({ action: 'edit' } & EditInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'news'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'news', 'edit'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform'],
   get: ['id'],
@@ -103,6 +112,7 @@ const FIELDS: Record<string, string[]> = {
   request_derivative: ['item_id', 'target_kind', 'comment', 'reviewer'],
   notify_request: ['request_id', 'reviewer'],
   news: ['since'],
+  edit: ['id', 'version', 'script', 'caption', 'editor'],
 };
 
 type Obj = Record<string, unknown>;
@@ -138,6 +148,22 @@ function filter(body: Obj, field: string, max: number, allowed?: readonly string
   if (!trimmed || trimmed.length > max) throw new RoomError(`${field} inválido`);
   if (allowed && !allowed.includes(trimmed)) throw new RoomError(`${field} deve ser um destes: ${allowed.join(', ')}`);
   return trimmed;
+}
+
+function currentVersion(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 1_000_000) {
+    throw new RoomError('version deve ser o número inteiro da versão que você está vendo');
+  }
+  return value;
+}
+
+/** Texto editado: obrigatório no corpo; vazio ou só espaço vira null (apaga). */
+function text(body: Obj, field: string): string | null {
+  const value = body[field];
+  if (value === null) return null;
+  if (typeof value !== 'string') throw new RoomError(`${field} deve ser texto ou null`);
+  if (value.length > MAX_TEXT) throw new RoomError(`${field} passa de ${MAX_TEXT} caracteres`);
+  return value.trim() || null;
 }
 
 export function parseRoomRequest(body: unknown): RoomRequest {
@@ -186,12 +212,18 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     return { action, request_id: uuid(body.request_id, 'request_id'), reviewer: reviewerOf(body) };
   }
 
-  // review
+  // review e edit
   const id = uuid(body.id);
-  const version = body.version;
-  if (typeof version !== 'number' || !Number.isInteger(version) || version < 1 || version > 1_000_000) {
-    throw new RoomError('version deve ser o número inteiro da versão que você está vendo');
+  const version = currentVersion(body.version);
+  if (action === 'edit') {
+    const editor = body.editor;
+    if (typeof editor !== 'string' || !(REVIEWERS as readonly string[]).includes(editor)) {
+      throw new RoomError(`editor deve ser um destes: ${REVIEWERS.join(', ')}`, 403);
+    }
+    return { action, id, version, script: text(body, 'script'), caption: text(body, 'caption'), editor };
   }
+
+  // review
   const decision = body.decision;
   if (typeof decision !== 'string' || !(DECISIONS as readonly string[]).includes(decision)) {
     throw new RoomError(`decision deve ser uma destas: ${DECISIONS.join(', ')}`);
@@ -649,6 +681,8 @@ export type RoomDeps = {
   postWebhook(url: string, init: { method: 'POST'; headers: Record<string, string>; body: string; signal: AbortSignal }): Promise<{ status: number; detail?: string }>;
   /** Log de aviso. Nunca recebe o segredo nem a URL da rotina. */
   warn(message: string): void;
+  /** Chama public.edit_content_text. Erro do banco sobe com `code` do Postgres. */
+  editText(input: EditInput): Promise<ItemRow>;
   /** Pedidos a partir de uma ideia curtida (quadro Lead Magnet): ideaRequests.ts. */
   ideaRequests?: IdeaRequestDeps;
 };
@@ -787,12 +821,12 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
   };
 }
 
-async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse> {
+async function save(write: () => Promise<ItemRow>, failMessage?: string): Promise<RoomResponse> {
   let saved: ItemRow;
   try {
-    saved = await deps.reviewItem(input);
+    saved = await write();
   } catch (error) {
-    return reviewErrorToResponse(error);
+    return reviewErrorToResponse(error, failMessage);
   }
   return { status: 200, body: { ok: true, item: toCard(saved, null, 0) } };
 }
@@ -869,7 +903,11 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
     case 'get': return await get(deps, req.id);
     case 'review': {
       const { action: _action, ...rest } = req;
-      return await review(deps, rest);
+      return await save(() => deps.reviewItem(rest));
+    }
+    case 'edit': {
+      const { action: _action, ...rest } = req;
+      return await save(() => deps.editText(rest), 'Erro interno ao salvar o texto');
     }
     case 'request_derivative': {
       const { action: _action, ...rest } = req;

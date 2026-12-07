@@ -2,7 +2,8 @@
 // ?demo=bots (ver o fim de src/main.jsx); não entra no build de produção.
 // Dados falsos em memória, sem Supabase. As respostas passam pela MESMA lógica
 // da Edge Function (handleRoom em supabase/functions/_shared/productionRoom.ts);
-// só o banco é simulado, com as regras das RPCs review_content_item e
+// só o banco é simulado, com as regras das RPCs review_content_item,
+// edit_content_text e
 // request_content_derivative. As rotinas de webhook dos bots também são falsas:
 // todo aviso "acorda" o bot (HTTP 200), sem rede.
 // Abre o app completo, já na view 'bot-review'. Parâmetros: ?demo=bots&user=Felipe (padrão Victor).
@@ -66,7 +67,10 @@ function seed() {
       caption: 'O Cursor 3 agora edita o repositório inteiro. Testei por uma semana: o que melhorou, onde ainda erra e como usar amanhã.\n\nComente CURSOR que eu te mando o passo a passo.',
       source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }],
       inspiration: [{ url: 'https://www.instagram.com/reel/DfeW3F8PIsk/', platform: 'Instagram', posted_at: '2026-11-28', views: 182000 }],
-      attachments: [stored('items/r03/v2/final.mp4', MP4, { kind: 'video', mime: 'video/mp4', order: 0, width: 1080, height: 1920 })],
+      attachments: [
+        stored('items/r03/v2/final.mp4', MP4, { kind: 'video', mime: 'video/mp4', order: 0, width: 1080, height: 1920 }),
+        ...Array.from({ length: 3 }, (_, i) => stored(`items/r03/v2/capa-${i + 1}.png`, coverSvg(i), { kind: 'image', mime: 'image/png', order: i, width: 1080, height: 1350, role: 'cover_option' })),
+      ],
     },
     {
       id: ids.roteiro, code: 'R03', content_kind: 'roteiro', origin_bot: 'Showrunner', title: 'R03 - O que muda no Cursor 3',
@@ -238,6 +242,17 @@ export function createDemoRoomApi() {
     webhooks: Object.fromEntries(Object.values(DERIVATIVE_BOTS).map((bot) => [bot, { url: 'https://demo.invalid/rotina', secret: 'demo' }])),
     async postWebhook() { return { status: 200 }; },
     warn() {},
+    // Mesmas regras de edit_content_text.
+    async editText({ id, version, script, caption, editor }) {
+      const item = db.items.find((i) => i.id === id);
+      if (!item) throw dbError('P0002', 'item não existe');
+      if (item.version !== version) throw dbError('PV409', `versão desatualizada: você editou a versão ${version}, a atual é a ${item.version}`);
+      if (!['Aguardando Victor', 'Ajustar', 'Aprovado'].includes(item.status)) throw dbError('55000', `item está ${item.status}; não aceita edição`);
+      if ((item.script ?? null) === script && (item.caption ?? null) === caption) return item;
+      db.versions.push({ item_id: item.id, version: item.version, created_by: editor, created_at: new Date().toISOString(), snapshot: { ...item } });
+      Object.assign(item, { script, caption, version: item.version + 1, edited_by: editor, updated_at: new Date().toISOString() });
+      return item;
+    },
   };
 
   const call = async (body) => {
@@ -253,6 +268,7 @@ export function createDemoRoomApi() {
     requestDerivative: (payload) => call({ action: 'request_derivative', ...payload }),
     notifyRequest: (payload) => call({ action: 'notify_request', ...payload }),
     news: (since) => call({ action: 'news', since }),
+    edit: (payload) => call({ action: 'edit', ...payload }),
   };
 }
 

@@ -18,6 +18,16 @@ Atenção: a função usa a chave pública do app, como o `notion-development-bo
 - Comentário obrigatório para pedir ajuste ou reprovar.
 - O review e a mudança de status entram juntos, numa transação. Se um falhar, nada muda.
 
+## Editar o texto (RPC `edit_content_text`)
+
+Pedido do Victor no Squad Sync de 04/12: reescrever o roteiro e a legenda com as palavras dele e deixar pronto no Hub.
+
+- No painel 02, **Editar texto** abre o roteiro e a legenda em caixas de texto. Enquanto a edição está aberta, Aprovar, Pedir ajuste e Reprovar ficam travados.
+- Salvar cria uma versão nova. A anterior vai para `content_item_versions` com `created_by` = quem editou, e "O que mudou" mostra "Victor reescreveu o texto". **O status não muda**: editar não é aprovar.
+- Mesmas travas da decisão: versão desatualizada é `409 version_conflict` (a tela recarrega e mantém o texto digitado) e item Agendado, Publicado ou Reprovado é `409 status_locked`. Texto igual ao salvo não grava nada.
+- O bot nunca apaga a edição: a coluna `edited_by` marca a versão escrita pelo time, e o `inbox_upsert_item` passa a guardar essa versão no histórico antes de gravar a do bot, em vez de sobrescrever no lugar.
+- Migração: `supabase/migrations/20261206120000_revisao_editar_texto.sql`. Prova: `supabase/tests/sql/30_prova_editar_texto.sql`.
+
 ## Ações da função
 
 `POST /functions/v1/production-room`, corpo JSON com `action`.
@@ -27,6 +37,7 @@ Atenção: a função usa a chave pública do app, como o `notion-development-bo
 | `list` | `status`, `content_kind`, `origin_bot`, `platform` (todos opcionais) | Até 200 itens de bot, mais recentes primeiro, com os campos do cartão, a contagem de revisões e a capa (primeira imagem, com link assinado, ou a `cover_url`). Também devolve a contagem por status e as listas de bots e plataformas para os filtros. |
 | `get` | `id` | O item completo, com link assinado de 1 hora para cada mídia do bucket `bot-deliveries`, as versões anteriores (com as mídias delas assinadas), as revisões e o roteiro pai ou os itens filhos (`parent_id`). |
 | `review` | `id`, `version`, `decision` (`approve`, `adjust`, `reject`), `comment`, `reviewer` | O item com o status novo. |
+| `edit` | `id`, `version`, `script`, `caption`, `editor` (os dois textos sempre vão; vazio ou `null` apaga) | O item na versão nova. |
 
 Campo desconhecido ou ação desconhecida: `400`. Revisor fora da lista: `403`.
 

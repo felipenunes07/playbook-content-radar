@@ -70,6 +70,7 @@ function fakeDeps(over: Partial<RoomDeps> = {}): RoomDeps {
     webhooks: {},
     postWebhook: vi.fn(async () => ({ status: 200 })),
     warn: vi.fn(),
+    editText: vi.fn(async () => row({ version: 3 })),
     ...over,
   };
 }
@@ -359,6 +360,32 @@ describe('handleRoom', () => {
     expect((await call(body, withError('22023'))).status).toBe(400);
     const unknown = await call(body, withError('XX000'));
     expect(unknown).toEqual({ status: 500, body: { ok: false, error: 'Erro interno ao gravar a decisão' } });
+  });
+
+  it('edit: chama a RPC com texto aparado; vazio vira null', async () => {
+    const deps = fakeDeps();
+    const res = await call({ action: 'edit', id: ID, version: 2, script: '  Meu texto  ', caption: '   ', editor: 'Victor' }, deps);
+    expect(deps.editText).toHaveBeenCalledWith({ id: ID, version: 2, script: 'Meu texto', caption: null, editor: 'Victor' });
+    expect(res).toMatchObject({ status: 200, body: { ok: true, item: { version: 3 } } });
+  });
+
+  it('edit: exige script e caption no corpo, editor do time e versão', async () => {
+    const deps = fakeDeps();
+    const base = { action: 'edit', id: ID, version: 2, script: 'a', caption: null, editor: 'Victor' };
+    expect((await call({ ...base, caption: undefined }, deps)).status).toBe(400);
+    expect((await call({ ...base, script: 7 }, deps)).status).toBe(400);
+    expect((await call({ ...base, script: 'x'.repeat(12_001) }, deps)).status).toBe(400);
+    expect((await call({ ...base, editor: 'Arthur' }, deps)).status).toBe(403);
+    expect((await call({ ...base, version: 0 }, deps)).status).toBe(400);
+    expect((await call({ ...base, decision: 'approve' }, deps)).status).toBe(400);
+    expect(deps.editText).not.toHaveBeenCalled();
+  });
+
+  it('edit: conflito de versão e status travado chegam à tela com código', async () => {
+    const withError = (code: string) => fakeDeps({ editText: vi.fn(async () => { throw { code, message: `erro ${code}` }; }) });
+    const body = { action: 'edit', id: ID, version: 1, script: 'a', caption: 'b', editor: 'Felipe' };
+    expect((await call(body, withError('PV409'))).body).toMatchObject({ code: 'version_conflict' });
+    expect((await call(body, withError('55000'))).body).toMatchObject({ code: 'status_locked' });
   });
 
   it('reviewErrorToResponse com erro sem código é 500', () => {

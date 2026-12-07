@@ -5,19 +5,20 @@
 // precisa estar em BOT_REVIEWERS (src/teamConfig.js).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
+  AlertTriangle, AlignLeft, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  Bell, BellRing, Maximize2, RefreshCw, Send, Sparkles, X, XCircle,
+  Bell, BellRing, Bot, Maximize2, RefreshCw, Save, Send, Sparkles, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
 import {
   DECIDABLE_STATUSES, DECISION_LABELS, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
-  canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, embedUrl, formatDateTime, formatDay, formatViews, groupMedia, hostLabel,
+  canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff,
   PROGRESS_LABELS, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
+import { botAvatar } from './botAvatars.js';
 
 const KIND_ICON = {
   roteiro: FileText,
@@ -60,15 +61,48 @@ function ProgressBadge({ progress }) {
   );
 }
 
-function BotCard({ card, selected, onOpen }) {
+// Foto do bot (a mesma do OpenBot). Sem foto conhecida, um ícone neutro.
+export function BotAvatar({ name, size = 28 }) {
+  const src = botAvatar(name);
+  return (
+    <span className={`brq-bot-avatar ${src ? '' : 'is-empty'}`} style={{ width: size, height: size }} title={name || undefined}>
+      {src ? <img src={src} alt="" /> : <Bot size={Math.round(size * 0.55)} aria-hidden="true" />}
+    </span>
+  );
+}
+
+// Gancho = primeira frase, sem o rótulo "GANCHO (0-3s):" nem as aspas; o resto vira o "continua" mais apagado.
+function splitHook(text) {
+  const t = String(text || '').trim().replace(/^(gancho|hook)\s*(\([^)]*\))?\s*:\s*/i, '');
+  const m = t.match(/^(.{20,170}?[.!?…]["'”»)]*)(\s|$)/s);
+  const raw = m ? m[1] : (t.length > 150 ? `${t.slice(0, 150).trimEnd()}…` : t);
+  const hook = raw.replace(/^["'“«]+|["'”»]+$/g, '');
+  return { hook, rest: t.slice(raw.length).trim() };
+}
+
+// Capa de conteúdo só de texto na grade: o gancho em destaque e o bot que escreveu.
+function ScriptCover({ card }) {
+  const { hook, rest } = splitHook(card.excerpt);
+  return (
+    <span className="brq-script-cover">
+      <span className="brq-script-top"><BotAvatar name={card.origin_bot} size={26} /><small>{kindLabel(card.content_kind)}</small></span>
+      <span className="brq-script-hook">{hook}</span>
+      {rest && <span className="brq-script-rest">{rest}</span>}
+    </span>
+  );
+}
+
+// showStatus: só na aba Todos; numa aba de status todos os itens teriam o mesmo rótulo.
+function BotCard({ card, selected, onOpen, showStatus }) {
   const Icon = KIND_ICON[card.content_kind] || FileText;
   return (
     <button type="button" className={`ipw-work-item ${selected ? 'is-selected' : ''}`} onClick={() => onOpen(card.id)}>
       <span className="ipw-work-thumb">
-        {card.cover_url ? <img src={card.cover_url} alt="" loading="lazy" /> : <Icon size={18} />}
+        {card.cover_url ? <img src={card.cover_url} alt="" loading="lazy" />
+          : botAvatar(card.origin_bot) ? <img className="is-bot" src={botAvatar(card.origin_bot)} alt="" /> : <Icon size={18} />}
       </span>
       <span className="ipw-work-copy">
-        <span className="ipw-work-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)}</span><StatusText status={card.status} /></span>
+        <span className="ipw-work-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)}</span>{showStatus && <StatusText status={card.status} />}</span>
         <strong>{card.title}</strong>
         <small>
           {card.origin_bot} · {card.publish_date ? `para ${formatDay(card.publish_date)}` : 'sem data'} · v{card.version} · {mediaHint(card)}
@@ -91,14 +125,14 @@ function GridCard({ card, onOpen }) {
       <button type="button" className="brq-grid-card" onClick={() => onOpen(card.id)}>
         <span className={`brq-grid-cover ${card.cover_url ? 'has-image' : card.excerpt ? 'has-text' : ''}`}>
           {card.cover_url ? <img src={card.cover_url} alt={`Capa de ${card.title}`} loading="lazy" />
-            : card.excerpt ? <span className="brq-grid-excerpt"><small>{kindLabel(card.content_kind)}</small>{card.excerpt}</span>
+            : card.excerpt ? <ScriptCover card={card} />
               : <Icon size={26} />}
           {hasMedia && <span className="brq-grid-badge">{mediaHint(card)}</span>}
         </span>
         <span className="brq-grid-body">
           <span className="brq-grid-meta">{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)} · v{card.version}</span>
           <strong>{card.title}</strong>
-          <span className="brq-grid-foot"><span>{card.origin_bot}</span><StatusText status={card.status} /></span>
+          <span className="brq-grid-foot"><span className="brq-grid-bot"><BotAvatar name={card.origin_bot} size={18} /><span>{card.origin_bot}</span></span><StatusText status={card.status} /></span>
           <ProgressBadge progress={card.progress} />
         </span>
       </button>
@@ -198,6 +232,7 @@ export function Carousel({ images }) {
                 </button>
               ) : <Missing />}
               {img.role === 'cover' && <span className="brq-slide-tag" data-testid="cover-tag"><Check size={12} /> Capa</span>}
+              {img.role === 'cover_suggestion' && <span className="brq-slide-tag is-suggestion" data-testid="cover-tag">Sugestão · escolha a capa embaixo</span>}
             </figure>
           );
         })}
@@ -216,12 +251,12 @@ export function Carousel({ images }) {
   );
 }
 
-function VideoPlayer({ attachment, compact = false }) {
+function VideoPlayer({ attachment, compact = false, poster = null }) {
   const src = mediaSrc(attachment);
   if (!src) return <Missing />;
   return (
     <video className={`brq-video ${compact ? 'is-compact' : ''}`} src={src} controls playsInline preload={compact ? 'none' : 'metadata'}
-      data-testid="bot-video" />
+      poster={poster || undefined} data-testid="bot-video" />
   );
 }
 
@@ -241,15 +276,17 @@ function LinkEmbed({ attachment, kind, title }) {
 }
 
 export function MediaPreview({ attachments, kind, title }) {
-  const { videos, images, links } = groupMedia(attachments);
+  const { videos, images: allImages, links } = groupMedia(attachments);
+  // Reels: a capa aparece no próprio vídeo, antes do play, e não como imagem solta.
+  const cover = videos.length ? allImages.find((a) => a.role === 'cover' || a.role === 'cover_suggestion') : null;
+  const images = cover ? allImages.filter((a) => a !== cover) : allImages;
   if (!videos.length && !images.length && !links.length) {
     return <div className="ipw-original-copy">{kind === 'roteiro' ? 'Roteiro: sem mídia, só texto.' : 'O bot ainda não enviou a mídia.'}</div>;
   }
   return (
     <div className="brq-preview">
-      {videos.map((v, i) => <VideoPlayer key={v.path || i} attachment={v} />)}
-      {images.length > 1 && <Carousel key={images[0]?.path || images[0]?.url} images={images} />}
-      {images.length === 1 && <Carousel key={images[0]?.path || images[0]?.url} images={images} />}
+      {videos.map((v, i) => <VideoPlayer key={v.path || i} attachment={v} poster={i === 0 ? mediaSrc(cover) : null} />)}
+      {images.length > 0 && <Carousel key={images[0]?.path || images[0]?.url} images={images} />}
       {links.map((l, i) => <LinkEmbed key={l.url || i} attachment={l} kind={kind} title={title} />)}
     </div>
   );
@@ -286,6 +323,7 @@ function WhatChanged({ diff }) {
   return (
     <section className="ipw-angle-block brq-diff" aria-label="O que mudou">
       <span><GitCompare size={12} /> O que mudou da versão {diff.previousVersion} para a {diff.currentVersion}</span>
+      {diff.editedBy && <p className="brq-edited-by"><PenLine size={12} /> {diff.editedBy} reescreveu o texto da versão {diff.previousVersion}.</p>}
       {diff.trigger && (
         <blockquote className="brq-trigger">
           <small>{diff.trigger.reviewer} {DECISION_LABELS[diff.trigger.decision]?.toLowerCase()} na versão {diff.previousVersion}:</small>
@@ -300,32 +338,99 @@ function WhatChanged({ diff }) {
             <div className="is-after"><small>Versão {diff.currentVersion} (atual)</small><DiffValue field={f.key} value={f.after} /></div>
           </div>
         </div>
-      )) : <p className="brq-muted">O bot reenviou sem mudar texto nem mídia.</p>}
+      )) : <p className="brq-muted">{diff.editedBy ? 'Sem mudança de texto.' : 'O bot reenviou sem mudar texto nem mídia.'}</p>}
     </section>
   );
 }
 
 // ─── capa e referência ──────────────────────────────────────────────────────
 
-export function CoverPicker({ options, selected, onSelect, disabled }) {
-  if (!options.length) return null;
+// Fecha uma janela por cima com Esc sem fechar o modal da grade que está embaixo.
+// `canClose` falso segura o Esc (texto não salvo não some com uma tecla).
+function useOverlayKeys(onClose, canClose = true, extra) {
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); if (canClose) onClose(); return; }
+      extra?.(e);
+    };
+    window.addEventListener('keydown', onKey, true);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', onKey, true); document.body.style.overflow = overflow; };
+  }, [onClose, canClose, extra]);
+}
+
+// Todas as opções grandes, lado a lado, para comparar a frase e a imagem de
+// cada uma sem rolar a prévia. Um clique escolhe e fecha.
+function CoverCompare({ options, chosen, onPick, onClose }) {
+  useOverlayKeys(onClose);
   return (
-    <section className="ipw-angle-block brq-cover-picker" aria-label="Escolha a capa">
-      <span><ImageIcon size={12} /> Escolha a capa · {options.length} {options.length === 1 ? 'opção' : 'opções'}</span>
-      <p className="brq-muted">{selected ? 'A capa escolhida vira o card 1 da prévia.' : 'Toque numa opção: ela vira o card 1 da prévia.'}</p>
-      <div className="brq-cover-grid" role="radiogroup" aria-label="Opções de capa">
-        {options.map((opt, i) => {
-          const src = mediaSrc(opt);
-          const isOn = opt.path === selected;
+    <div className="brq-overlay" role="dialog" aria-modal="true" aria-label="Comparar capas"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="brq-overlay-panel is-wide">
+        <header className="brq-overlay-head">
+          <div><strong>Escolha a capa</strong><small>{options.length} opções · clique na que você mais gostou</small></div>
+          <button type="button" className="brq-overlay-close" onClick={onClose} aria-label="Fechar comparação"><X size={18} /></button>
+        </header>
+        <div className="brq-compare-grid">
+          {options.map((opt, i) => {
+            const src = mediaSrc(opt);
+            const isOn = i === chosen;
+            return (
+              <button type="button" key={opt.path || i} className={`brq-compare-card ${isOn ? 'is-selected' : ''}`}
+                onClick={() => onPick(opt.path)} aria-label={`Usar a opção ${i + 1} como capa`} aria-pressed={isOn}>
+                <span className="brq-compare-img">{src ? <img src={src} alt="" /> : <Missing label="Imagem indisponível" />}</span>
+                <span className="brq-compare-foot">
+                  <span>Opção {i + 1}</span>
+                  <span className="brq-compare-cta">{isOn ? <><Check size={14} /> Escolhida</> : 'Usar esta'}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Capa: miniaturas embaixo da prévia (pedido do Felipe em 07/12: o conteúdo
+// vem primeiro). Um clique escolhe; a escolhida vira o card 1 do carrossel ou a
+// imagem do Reels antes do play. "Ver todas" abre as opções grandes lado a lado.
+export function CoverPicker({ options, selected, onSelect, disabled }) {
+  const [comparing, setComparing] = useState(false);
+  const closeCompare = useCallback(() => setComparing(false), []);
+  if (!options.length) return null;
+  const chosen = options.findIndex((o) => o.path === selected);
+  const total = options.length;
+  return (
+    <section className="brq-cover" aria-label="Capa do post">
+      <div className="brq-cover-head">
+        <div className="brq-cover-title">
+          <strong><ImageIcon size={14} /> Capa</strong>
+          <span>{chosen >= 0 ? `Opção ${chosen + 1} de ${total}` : `Escolha uma das ${total} opções`}</span>
+        </div>
+        <div className="brq-cover-tools">
+          {chosen >= 0 && <button type="button" className="brq-cover-link" onClick={() => onSelect(null)} disabled={disabled}>Desfazer escolha</button>}
+          <button type="button" className="brq-cover-link" onClick={() => setComparing(true)} disabled={disabled}><LayoutGrid size={14} /> Ver todas</button>
+        </div>
+      </div>
+      <div className="brq-cover-thumbs">
+        {options.map((o, i) => {
+          const src = mediaSrc(o);
+          const on = i === chosen;
           return (
-            <button type="button" key={opt.path || i} role="radio" aria-checked={isOn} disabled={disabled}
-              className={`brq-cover-option ${isOn ? 'is-selected' : ''}`} onClick={() => onSelect(isOn ? null : opt.path)}>
-              {src ? <img src={src} alt={`Opção de capa ${i + 1}`} loading="lazy" /> : <Missing />}
-              <small>{isOn ? <><Check size={12} /> Capa escolhida</> : `Opção ${i + 1}`}</small>
+            <button type="button" key={o.path || i} className={`brq-cover-thumb ${on ? 'is-chosen' : ''}`} aria-pressed={on}
+              aria-label={`Usar a opção ${i + 1} como capa`} onClick={() => onSelect(o.path)} disabled={disabled}>
+              {src ? <img src={src} alt="" loading="lazy" /> : <Missing label="Sem imagem" />}
+              <span className="brq-cover-num" aria-hidden="true">{on ? <Check size={12} /> : i + 1}</span>
             </button>
           );
         })}
       </div>
+      {comparing && (
+        <CoverCompare options={options} chosen={chosen} onClose={closeCompare}
+          onPick={(path) => { setComparing(false); onSelect(path); }} />
+      )}
     </section>
   );
 }
@@ -433,17 +538,24 @@ export function DerivativeRequests({ derivatives, currentUser, busy, notice, onR
     <section className="ipw-angle-block brq-derivatives" aria-label="Criar a partir deste roteiro">
       <span><Sparkles size={12} /> Criar a partir deste roteiro</span>
       <p className="brq-muted">O bot monta e entrega aqui na revisão, ligado a este roteiro. Pedir não aprova o roteiro.</p>
+      {anyFree && !blocked && (
+        <div className="brq-derivative-form">
+          <label htmlFor="brq-derivative-note">Observação para o bot <small>(opcional, vai junto com o próximo pedido)</small></label>
+          <textarea id="brq-derivative-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={5000}
+            disabled={Boolean(busy)} placeholder="Ex.: post tweet só com a frase do gancho; Reels de 30 segundos." />
+        </div>
+      )}
       <ul className="brq-derivative-list">
         {derivatives.map((d) => {
           const state = derivativeState(d);
           const label = kindLabel(d.target_kind);
-          const Icon = KIND_ICON[d.target_kind] || FileText;
+          const bot = d.request?.target_bot || d.target_bot;
           return (
             <li key={d.target_kind} className={`brq-derivative is-${state}`} data-testid={`derivative-${d.target_kind}`}>
-              <span className="brq-derivative-icon"><Icon size={16} /></span>
+              <BotAvatar name={bot} size={46} />
               <span className="brq-derivative-copy">
                 <strong>{label}</strong>
-                {state === 'free' && <small>{d.target_bot} monta</small>}
+                {state === 'free' && <small>{d.target_bot} monta e entrega aqui</small>}
                 {state === 'requested' && (
                   <small><Hourglass size={11} /> Pedido enviado em {formatDateTime(d.request.created_at)} para {d.request.target_bot || d.target_bot} · aguardando</small>
                 )}
@@ -471,13 +583,6 @@ export function DerivativeRequests({ derivatives, currentUser, busy, notice, onR
           );
         })}
       </ul>
-      {anyFree && !blocked && (
-        <div className="brq-derivative-form">
-          <label htmlFor="brq-derivative-note">Observação para o bot <small>(opcional, vai junto com o próximo pedido)</small></label>
-          <textarea id="brq-derivative-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={5000}
-            disabled={Boolean(busy)} placeholder="Ex.: post tweet só com a frase do gancho; Reels de 30 segundos." />
-        </div>
-      )}
       {blocked && derivatives.some((d) => derivativeState(d) !== 'delivered') && (
         <div className="brq-decision-note">{blocked} Você está como {currentUser || 'visitante'}.</div>
       )}
@@ -530,14 +635,107 @@ function LinkList({ title, items, render }) {
   return <Block title={title}><ul className="brq-links">{items.map(render)}</ul></Block>;
 }
 
-function DecisionPanel({ item, currentUser, comment, setComment, busy, onDecide, cover }) {
+// Carrossel e post tweet não têm roteiro, só legenda.
+const NO_SCRIPT_KINDS = ['carrossel', 'post_tweet'];
+
+const words = (t) => (String(t || '').trim().match(/\S+/g) || []).length;
+const countLabel = (t) => {
+  const w = words(t);
+  return `${w} ${w === 1 ? 'palavra' : 'palavras'} · ${String(t || '').length} caracteres`;
+};
+
+// Editor em janela própria, com espaço para escrever: roteiro e legenda lado a
+// lado na tela larga, um embaixo do outro no celular. Esc só fecha sem mudança;
+// Ctrl+Enter salva.
+function TextEditor({ item, fields, draft, setDraft, saving, notice, onCancel, onSave }) {
+  const changed = draftChanged(item, draft);
+  const saveKey = useCallback((e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && changed && !saving) { e.preventDefault(); onSave(); }
+  }, [changed, saving, onSave]);
+  useOverlayKeys(onCancel, !changed && !saving, saveKey);
+  return (
+    <div className="brq-overlay" role="dialog" aria-modal="true" aria-label="Editar texto"
+      onMouseDown={(e) => { if (e.target === e.currentTarget && !changed) onCancel(); }}>
+      <div className="brq-overlay-panel brq-editor">
+        <header className="brq-overlay-head">
+          <div><strong>Editar texto</strong><small>{item.title}</small></div>
+          <button type="button" className="brq-overlay-close" onClick={onCancel} disabled={saving} aria-label="Fechar sem salvar"><X size={18} /></button>
+        </header>
+        <div className={`brq-editor-body ${fields.length > 1 ? 'is-split' : ''}`}>
+          {fields.map((f) => (
+            <div key={f.key} className="brq-editor-field">
+              <div className="brq-editor-label">
+                <span><f.icon size={14} /> {f.label}</span>
+                <small>{countLabel(draft[f.key])}</small>
+              </div>
+              <textarea aria-label={f.label} value={draft[f.key]} maxLength={12000} disabled={saving}
+                autoFocus={draft.focus === f.key} placeholder={f.key === 'caption' ? 'Escreva a legenda do post…' : 'Escreva o roteiro…'}
+                onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))} />
+            </div>
+          ))}
+        </div>
+        {notice && <div className="brq-editor-notice"><Notice tone={notice.tone}>{notice.text}</Notice></div>}
+        <footer className="brq-editor-foot">
+          <small>Salvar cria a versão {item.version + 1} e não muda o status. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> salva.</small>
+          <div className="brq-edit-buttons">
+            <button type="button" className="ipw-secondary-action" onClick={onCancel} disabled={saving}><X size={14} /> Cancelar</button>
+            <button type="button" className="brq-btn is-approve" onClick={onSave} disabled={saving || !changed}>
+              {saving ? <Loader2 size={15} className="brq-spin" /> : <Save size={15} />} Salvar texto
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+// Roteiro e legenda aparecem sempre (Reels também), cada um com o seu "Editar"
+// no cabeçalho. Carrossel e post tweet só têm legenda.
+function TextBlocks({ item, currentUser, draft, setDraft, saving, notice, onStart, onCancel, onSave }) {
+  const blocked = editBlock(item, currentUser);
+  const noScript = NO_SCRIPT_KINDS.includes(item.content_kind) && !item.script;
+  const all = [
+    { key: 'script', label: 'Roteiro', icon: FileText, empty: 'Sem roteiro.' },
+    { key: 'caption', label: 'Legenda', icon: AlignLeft, empty: 'Sem legenda ainda.' },
+  ].filter((f) => !(f.key === 'script' && noScript));
+  const shown = all.filter((f) => item[f.key] || (!blocked && (f.key === 'caption' ? item.content_kind !== 'roteiro' : true)));
+  const editing = all.filter((f) => f.key !== 'caption' || item.content_kind !== 'roteiro' || item.caption || draft?.caption);
+
+  return (
+    <>
+      {shown.map((f) => {
+        const text = item[f.key];
+        return (
+          <section key={f.key} className="ipw-angle-block brq-text-block">
+            <div className="brq-text-head">
+              <span><f.icon size={12} /> {f.label}</span>
+              {!blocked && (
+                <button type="button" className="brq-edit-start" onClick={() => onStart(f.key)}
+                  aria-label={`${text ? 'Editar' : 'Adicionar'} ${f.label.toLowerCase()}`}>
+                  <PenLine size={13} /> {text ? 'Editar' : `Adicionar ${f.label.toLowerCase()}`}
+                </button>
+              )}
+            </div>
+            {text ? <p className="brq-pre">{text}</p> : <p className="brq-text-empty">{f.empty}</p>}
+          </section>
+        );
+      })}
+      {draft && (
+        <TextEditor item={item} fields={editing.length ? editing : all} draft={draft} setDraft={setDraft}
+          saving={saving} notice={notice} onCancel={onCancel} onSave={onSave} />
+      )}
+    </>
+  );
+}
+
+function DecisionPanel({ item, currentUser, comment, setComment, busy, editing, onDecide, cover }) {
   if (!canReview(currentUser)) {
     return <div className="brq-decision-note">Só {BOT_REVIEWERS.join(' ou ')} decidem. Você está como {currentUser || 'visitante'}.</div>;
   }
   if (!DECIDABLE_STATUSES.includes(item.status)) {
     return <div className="brq-decision-note">Este conteúdo está <strong>{statusLabel(item.status)}</strong> e não aceita mais decisão.</div>;
   }
-  const blocked = (d) => busy || Boolean(decisionBlock(item, d, comment, currentUser, cover));
+  const blocked = (d) => Boolean(busy) || editing || Boolean(decisionBlock(item, d, comment, currentUser, cover));
   const hint = (d) => decisionBlock(item, d, comment, currentUser, cover) || undefined;
   const icon = (d, Icon) => (busy === d ? <Loader2 size={15} className="brq-spin" /> : <Icon size={15} />);
   const needsCover = coverOptions(item.attachments).length > 0 && !cover;
@@ -545,7 +743,7 @@ function DecisionPanel({ item, currentUser, comment, setComment, busy, onDecide,
     <div className="brq-decision">
       <div className="brq-decision-label">
         <label htmlFor="brq-comment">Comentário para o bot</label>
-        <small>Decidindo como <strong>{currentUser}</strong> · versão {item.version}</small>
+        <small>{editing ? 'Salve ou cancele a edição do texto antes de decidir' : <>Decidindo como <strong>{currentUser}</strong> · versão {item.version}</>}</small>
         {needsCover && <p className="brq-cover-hint" data-testid="cover-hint"><ImageIcon size={13} /> Escolha a capa para aprovar.</p>}
       </div>
       <textarea id="brq-comment" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={5000}
@@ -590,6 +788,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const [cover, setCover] = useState(null);
   const [requesting, setRequesting] = useState(null);
   const [requestNotice, setRequestNotice] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [saving, setSaving] = useState(false);
   const latest = useRef(0);
 
   const load = useCallback(async () => {
@@ -687,13 +887,48 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     }
   };
 
+  const startEdit = (focus = 'script') => {
+    setNotice(null);
+    setDraft({ script: data?.item?.script ?? '', caption: data?.item?.caption ?? '', focus });
+  };
+
+  const cancelEdit = useCallback(() => { setDraft(null); setNotice(null); }, []);
+
+  const saveText = async () => {
+    if (!data?.item || saving || !draft) return;
+    setSaving(true);
+    setNotice(null);
+    try {
+      await api.edit(editPayload(data.item, draft, currentUser));
+      setDraft(null);
+      await load();
+      setNotice({ tone: 'ok', text: 'Texto salvo como versão nova.' });
+      onChanged();
+    } catch (err) {
+      if (err?.code === 'version_conflict') {
+        const fresh = await load();
+        setNotice({ tone: 'warn', text: `O bot mandou a versão ${fresh?.item?.version ?? '?'} enquanto você editava. Seu texto continua aberto: compare com o novo e salve de novo.` });
+        onChanged();
+      } else if (err?.code === 'status_locked') {
+        await load();
+        setDraft(null);
+        setNotice({ tone: 'warn', text: `${err.message}. Recarreguei o conteúdo.` });
+        onChanged();
+      } else {
+        setNotice({ tone: 'error', text: err?.message || 'Não consegui salvar o texto. Tente de novo.' });
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const item = data?.item;
   const diff = useMemo(() => (data ? versionDiff(data.item, data.versions, data.reviews) : null), [data]);
   // Sem mídia (roteiro, ou entrega que ainda não subiu o arquivo), a coluna de
   // prévia ficaria vazia e espremeria o texto: o conteúdo ocupa a largura toda.
   const hasMedia = Boolean(item?.attachments?.length);
   const options = item ? coverOptions(item.attachments) : [];
-  const media = item ? postMedia(item.attachments, cover) : [];
+  const media = item ? postMedia(item.attachments, cover, options[0]?.path) : [];
 
   return (
     <article className="ipw-inspector brq-inspector" aria-label="Detalhe do conteúdo">
@@ -714,7 +949,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       </header>
 
       {item && <BlockedBanner progress={item.progress} />}
-      {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
+      {notice && !draft && <Notice tone={notice.tone}>{notice.text}</Notice>}
       {error && <Notice tone="error" onRetry={load}>{error}</Notice>}
       {loading && !item && <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando prévia…</strong></div>}
 
@@ -723,8 +958,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
           {hasMedia && (
             <section className="ipw-original-pane" aria-label="Prévia">
               <div className="ipw-pane-label"><span>01</span><div><strong>Prévia</strong><small>Clique na imagem para ver grande</small></div></div>
-              <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />
               <MediaPreview attachments={media} kind={item.content_kind} title={item.title} />
+              <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />
             </section>
           )}
           <section className="ipw-playbook-pane">
@@ -732,8 +967,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             {!hasMedia && item.content_kind !== 'roteiro' && <Notice tone="warn">O bot ainda não enviou a mídia.</Notice>}
             <WhatChanged diff={diff} />
             <ReferenceVideos items={item.inspiration} />
-            {item.script && <Block title="Roteiro" icon={FileText}><p className="brq-pre">{item.script}</p></Block>}
-            {item.caption && <Block title="Legenda"><p className="brq-pre">{item.caption}</p></Block>}
+            <TextBlocks item={item} currentUser={currentUser} draft={draft} setDraft={setDraft} saving={saving}
+              notice={draft ? notice : null} onStart={startEdit} onCancel={cancelEdit} onSave={saveText} />
             {item.content_kind === 'roteiro' && (
               <DerivativeRequests derivatives={data.derivatives} currentUser={currentUser} busy={requesting}
                 notice={requestNotice} onRequest={requestDerivative} onNotify={notifyRequest} onOpenItem={onOpenItem} />
@@ -750,7 +985,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
 
       {item && (
         <footer className="ipw-inspector-actions brq-actions">
-          <DecisionPanel item={item} currentUser={currentUser} comment={comment} setComment={setComment} busy={busy} onDecide={decide} cover={cover} />
+          <DecisionPanel item={item} currentUser={currentUser} comment={comment} setComment={setComment} busy={busy || (saving && 'save')} editing={Boolean(draft)} onDecide={decide} cover={cover} />
         </footer>
       )}
     </article>
@@ -1015,7 +1250,7 @@ export default function BotReviewQueue({ api, currentUser }) {
               {loading && !data.items.length ? (
                 <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando…</strong></div>
               ) : data.items.length ? data.items.map((card) => (
-                <BotCard key={card.id} card={card} selected={card.id === selectedId} onOpen={open} />
+                <BotCard key={card.id} card={card} selected={card.id === selectedId} onOpen={open} showStatus={!status} />
               )) : emptyList}
             </div>
           </aside>

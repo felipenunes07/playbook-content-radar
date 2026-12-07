@@ -42,5 +42,6 @@ export function createProductionRoomApi(client) {
     requestDerivative: (payload) => call({ action: 'request_derivative', ...payload }),
     notifyRequest: (payload) => call({ action: 'notify_request', ...payload }),
     news: (since) => call({ action: 'news', since }),
+    edit: (payload) => call({ action: 'edit', ...payload }),
   };
 }

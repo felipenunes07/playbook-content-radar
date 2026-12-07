@@ -188,9 +188,26 @@
    Prefixo .idea-production-workspace.brq para vencer o ipw-* da Sala, que
    entra depois no bundle. */
 
+/* A sala ocupa a área toda. A 100% num notebook (1366px, menu aberto) sobravam
+   duas bordas cinzas de ~60px (a do app e a da sala) e o cabeçalho tomava 250px
+   antes da lista (06/12). Do celular cuida o app: lá ele tem a barra fixa em cima. */
+@media(min-width:901px){
+  /* o .sidebar-collapsed do app tem o mesmo peso; no build ele pode vir depois */
+  .app-shell.on-bot-review .main-area,.app-shell.on-bot-review.sidebar-collapsed .main-area{padding:0}
+  .idea-production-workspace.brq{flex:1 0 auto;padding:18px 24px 28px}
+  /* menu recolhido: o botão de reabrir fica no canto, em cima do título */
+  .app-shell.sidebar-collapsed .idea-production-workspace.brq .ipw-command-header{padding-left:44px}
+}
+.idea-production-workspace.brq .ipw-command-header{align-items:center;margin-bottom:12px}
+.idea-production-workspace.brq .ipw-command-header h1{margin:4px 0;font-size:30px}
+.idea-production-workspace.brq .ipw-command-header p{font-size:13px;line-height:1.45}
+/* lista mais estreita quando a tela é de notebook: o detalhe precisa mais da largura */
+@media(max-width:1500px){.idea-production-workspace.brq .ipw-workspace{grid-template-columns:minmax(300px,340px) minmax(0,1fr)}}
+.idea-production-workspace.brq .ipw-original-pane,.idea-production-workspace.brq .ipw-playbook-pane{padding:20px 24px}
+
 /* abas: uma linha, largura do conteúdo, número colado no rótulo */
-.idea-production-workspace.brq .brq-stage-nav{display:flex;flex-wrap:nowrap;gap:2px;overflow-x:auto}
-.idea-production-workspace.brq .brq-stage-nav button{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:10px 14px}
+.idea-production-workspace.brq .brq-stage-nav{display:flex;flex-wrap:nowrap;gap:2px;overflow-x:auto;margin-bottom:12px}
+.idea-production-workspace.brq .brq-stage-nav button{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:8px 12px}
 .idea-production-workspace.brq .brq-stage-nav button strong.is-zero{background:transparent;color:var(--linkedin-mid-gray);font-weight:600}
 
 /* filtros: três selects lado a lado, rótulo pequeno em cima */
@@ -199,10 +216,16 @@
 .idea-production-workspace.brq .brq-filters .ipw-search>span{flex:none;font-size:9px;line-height:1.2}
 .idea-production-workspace.brq .brq-filters select{height:26px;padding:0;font-size:12px;text-overflow:ellipsis}
 .idea-production-workspace.brq .brq-filters>.ipw-secondary-action{grid-column:1/-1;min-height:30px}
-.idea-production-workspace.brq .ipw-work-list{max-height:calc(100vh - 260px)}
+/* coluna da lista acompanha a rolagem: o detalhe é longo e a lista ficava cortada
+   no meio de um card, com espaço vazio embaixo (06/12). A divisória vai para o detalhe. */
+.idea-production-workspace.brq .ipw-work-rail{position:sticky;top:16px;align-self:start;display:flex;flex-direction:column;max-height:calc(100vh - 32px);border-right:0}
+.idea-production-workspace.brq .ipw-work-list{flex:1 1 auto;min-height:0;max-height:none}
+.idea-production-workspace.brq .ipw-focus-area{border-left:1px solid var(--ipw-line)}
+/* até 900px o app tem barra fixa em cima (56px) e menu embaixo: a coluna fica entre os dois */
+@media(max-width:900px){.idea-production-workspace.brq .ipw-work-rail{top:68px;max-height:calc(100vh - 150px)}}
 
 /* cabeçalho do detalhe: título no tamanho de leitura, não de capa */
-.idea-production-workspace.brq .brq-inspector .ipw-inspector-header{padding:20px 30px 16px}
+.idea-production-workspace.brq .brq-inspector .ipw-inspector-header{padding:16px 24px 14px}
 .idea-production-workspace.brq .brq-inspector .ipw-inspector-title h2{max-width:none;margin:6px 0 6px;font-size:22px;line-height:1.25;letter-spacing:-.02em}
 
 /* sem mídia: uma coluna, texto com largura de leitura */
@@ -214,22 +237,14 @@
 
 @media(max-width:760px){
   .idea-production-workspace.brq .brq-filters{grid-template-columns:1fr 1fr 1fr}
+  .idea-production-workspace.brq .ipw-work-rail{position:static;max-height:none}
   .idea-production-workspace.brq .ipw-work-list{max-height:280px}
+  .idea-production-workspace.brq .ipw-focus-area{border-left:0}
   .idea-production-workspace.brq .brq-inspector .ipw-inspector-header{padding:18px}
   .idea-production-workspace.brq .brq-inspector .ipw-inspector-title h2{font-size:19px}
 }
 
 /* escolha da capa */
-.brq-cover-picker{margin-bottom:14px}
-.brq-cover-picker .brq-muted{margin-top:4px}
-.brq-cover-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:8px;margin-top:10px}
-.brq-cover-option{display:flex;flex-direction:column;gap:4px;padding:4px;border:1px solid var(--linkedin-light-gray);border-radius:var(--radius-md);background:var(--li-bg-light);font-family:var(--font-body);cursor:pointer;transition:border-color .15s ease,box-shadow .15s ease}
-.brq-cover-option img{display:block;width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:var(--radius-sm);background:var(--linkedin-bg)}
-.brq-cover-option small{display:inline-flex;align-items:center;justify-content:center;gap:4px;color:var(--linkedin-mid-gray);font-size:11px;font-weight:700}
-.brq-cover-option:hover{border-color:var(--linkedin-blue)}
-.brq-cover-option.is-selected{border-color:var(--vote-green);box-shadow:0 0 0 2px var(--vote-green-bg)}
-.brq-cover-option.is-selected small{color:var(--vote-green)}
-.brq-cover-option:disabled{cursor:default;opacity:.6}
 .brq-cover-hint{flex-basis:100%;display:inline-flex;align-items:center;gap:6px;margin:0;color:var(--vote-amber);font-size:12px;font-weight:700}
 
 /* vídeo de referência */
@@ -258,8 +273,6 @@
 .brq-grid-cover{position:relative;display:grid;place-items:center;aspect-ratio:4/5;max-height:300px;width:100%;background:#eef2f7;color:#8a9ab0;overflow:hidden;border-bottom:1px solid var(--ipw-line)}
 .brq-grid-cover img{width:100%;height:100%;object-fit:cover;display:block}
 .brq-grid-cover.has-text{place-items:stretch;background:linear-gradient(#fff 55%,#f3f6fa)}
-.brq-grid-excerpt{display:block;padding:16px 16px 0;color:#34485f;font-size:13px;line-height:1.6;overflow:hidden;-webkit-mask-image:linear-gradient(#000 70%,transparent);mask-image:linear-gradient(#000 70%,transparent)}
-.brq-grid-excerpt small{display:block;margin-bottom:6px;color:#7b899b;font-size:10px;font-weight:850;letter-spacing:.08em;text-transform:uppercase}
 .brq-grid-badge{position:absolute;top:10px;right:10px;padding:3px 8px;border-radius:6px;background:rgba(20,32,51,.78);color:#fff;font-size:11px;font-weight:750}
 .brq-grid-body{display:flex;flex-direction:column;gap:5px;padding:12px 14px 14px;flex:1}
 .brq-grid-meta{color:#718197;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
@@ -273,7 +286,10 @@
 .brq-modal-close{position:absolute;top:14px;right:14px;z-index:3;display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--ipw-line);border-radius:8px;background:#fff;color:#40536a;cursor:pointer}
 .brq-modal-close:hover{color:#142033;border-color:#b7cde3}
 @media(max-width:760px){
-  .idea-production-workspace.brq .brq-header-side{margin-top:14px;flex-wrap:wrap}
+  /* celular: Novidades e Lista/Grade numa linha só, menos borda em volta da sala */
+  .idea-production-workspace.brq{padding:18px 12px 28px}
+  .idea-production-workspace.brq .brq-header-side{margin-top:12px;flex-wrap:wrap;gap:8px 10px}
+  .idea-production-workspace.brq .brq-header-side .ipw-user-mode{margin-top:4px}
   .brq-grid-toolbar{display:block}
   .brq-grid-toolbar .ipw-rail-header{margin-bottom:10px}
   .brq-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -289,9 +305,6 @@
 .brq-slide-zoom-hint{position:absolute;right:10px;bottom:10px;display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:rgba(20,32,51,.7);color:#fff;opacity:0;transition:opacity .15s ease}
 .brq-slide-zoom:hover .brq-slide-zoom-hint,.brq-slide-zoom:focus-visible .brq-slide-zoom-hint{opacity:1}
 .brq-slide-tag{position:absolute;top:10px;left:10px;display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:99px;background:var(--vote-green);color:#fff;font-size:11px;font-weight:800;box-shadow:0 2px 8px rgba(0,0,0,.18)}
-.brq-cover-picker .brq-cover-grid{grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:10px}
-.brq-cover-option{padding:5px;border-width:2px}
-.brq-cover-option.is-selected{border-color:var(--vote-green)}
 
 .brq-lightbox{position:fixed;inset:0;z-index:1100;display:flex;align-items:center;justify-content:center;gap:18px;padding:32px 72px;background:rgba(8,12,20,.88)}
 .brq-lightbox figure{display:flex;flex-direction:column;align-items:center;gap:10px;margin:0;max-width:100%;max-height:100%}
@@ -326,6 +339,7 @@
   .idea-production-workspace.brq .ipw-editorial-grid{display:block}
   .idea-production-workspace.brq .ipw-original-pane{border-right:0;border-bottom:1px solid var(--ipw-line)}
   .idea-production-workspace.brq .ipw-original-pane .brq-preview{max-width:420px;margin:0 auto}
+  .idea-production-workspace.brq .ipw-original-pane .brq-cover{max-width:420px;margin:12px auto 0}
 }
 /* Rodapé: comentário em cima, botões fixos embaixo (alinhados à direita).
    A caixa não muda de altura: o rodapé não sobe enquanto o Victor escreve. */
@@ -378,7 +392,7 @@
 .idea-production-workspace.brq .brq-derivatives .brq-notice{margin:0}
 /* Coluna estreita: o botão ou o "Já criado" desce para a linha de baixo. */
 .idea-production-workspace.brq .brq-derivatives{container:brqderiv/inline-size}
-@container brqderiv (max-width: 520px){
+@container brqderiv (max-width: 420px){
   .idea-production-workspace.brq .brq-derivative{grid-template-columns:auto minmax(0,1fr)}
   .idea-production-workspace.brq .brq-derivative>button{grid-column:1/-1;justify-self:start}
 }
@@ -388,3 +402,110 @@
 .brq-embed-guarded iframe{position:relative;z-index:1;background:transparent}
 .brq-embed-blocked{position:absolute;inset:0;z-index:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;margin:0;padding:24px;color:#cfd6df;font-size:13px;line-height:1.5;text-align:center}
 .brq-embed-blocked a{display:inline-flex;align-items:center;gap:5px;padding:8px 12px;border-radius:8px;background:#fff;color:#142033;font-weight:800;text-decoration:none}
+/* edição do texto pelo Victor (painel 02) */
+.brq-edit-buttons .brq-btn{min-height:38px;padding:0 16px}
+.idea-production-workspace.brq .brq-edited-by{display:flex;align-items:center;gap:6px;margin:6px 0 10px;color:var(--linkedin-dark-gray);font-size:13px;font-weight:700}
+
+/* edição do texto no próprio bloco (06/12). Prefixo para vencer o ipw-* no build. */
+.idea-production-workspace.brq .brq-text-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.idea-production-workspace.brq .brq-text-head>span{display:inline-flex;align-items:center;gap:5px;color:#7b899b;font-size:10px;font-weight:850;letter-spacing:.07em;text-transform:uppercase}
+.idea-production-workspace.brq .brq-edit-start{display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:0 10px;border:1px solid var(--linkedin-light-gray);border-radius:8px;background:#fff;color:var(--linkedin-blue);font:inherit;font-size:12px;font-weight:800;cursor:pointer}
+.idea-production-workspace.brq .brq-edit-start:hover{border-color:var(--linkedin-blue);background:var(--linkedin-blue-light)}
+.idea-production-workspace.brq .brq-edit-start:focus-visible{outline:2px solid var(--linkedin-blue);outline-offset:2px}
+.idea-production-workspace.brq .brq-text-empty{margin:7px 0 0;color:var(--linkedin-mid-gray);font-size:13px;font-style:italic}
+.idea-production-workspace.brq .brq-edit-buttons{display:flex;gap:8px}
+
+
+/* janela por cima (comparar capas, editar texto). Acima do modal da grade, abaixo da imagem grande. */
+.brq-overlay{position:fixed;inset:0;z-index:1050;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(12,18,28,.62);backdrop-filter:blur(2px)}
+.brq-overlay-panel{display:flex;flex-direction:column;width:min(1080px,100%);max-height:calc(100vh - 48px);border-radius:14px;background:#fff;box-shadow:0 30px 80px rgba(0,0,0,.35);overflow:hidden}
+.brq-overlay-panel.is-wide{width:min(1400px,100%)}
+.brq-overlay-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 20px;border-bottom:1px solid #e5eaf0}
+.brq-overlay-head strong,.brq-overlay-head small{display:block}
+.brq-overlay-head strong{color:#142033;font-size:17px;font-weight:800}
+.brq-overlay-head small{overflow:hidden;margin-top:2px;color:#6b7b8f;font-size:12.5px;text-overflow:ellipsis;white-space:nowrap}
+.brq-overlay-head>div{min-width:0}
+.brq-overlay-close{flex:none;display:grid;place-items:center;width:36px;height:36px;border:1px solid #dde5ee;border-radius:8px;background:#fff;color:#40536a;cursor:pointer}
+.brq-overlay-close:hover{background:#f3f6fa}
+
+.brq-compare-grid{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));grid-auto-rows:max-content;align-content:start;gap:18px;padding:20px;overflow-y:auto}
+.brq-compare-card{display:flex;flex-direction:column;padding:0;border:1px solid #dde5ee;border-radius:12px;background:#fff;text-align:left;cursor:pointer;transition:transform .14s ease,box-shadow .14s ease,border-color .14s ease}
+.brq-compare-card:hover{transform:translateY(-3px);border-color:#9cc1e8;box-shadow:0 14px 30px rgba(20,32,51,.14)}
+.brq-compare-card:focus-visible{outline:2px solid var(--linkedin-blue);outline-offset:2px}
+.brq-compare-card.is-selected{border-color:var(--vote-green);box-shadow:0 0 0 2px var(--vote-green)}
+.brq-compare-img{display:block;aspect-ratio:4/5;border-radius:11px 11px 0 0;background:#f3f6fa;overflow:hidden}
+.brq-compare-img img{display:block;width:100%;height:100%;object-fit:contain}
+.brq-compare-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-top:1px solid #e5eaf0;color:#1b2c42;font-size:13px;font-weight:800}
+.brq-compare-cta{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;background:#eef3f8;color:var(--linkedin-blue);font-size:12px}
+.brq-compare-card:hover .brq-compare-cta{background:var(--linkedin-blue);color:#fff}
+.brq-compare-card.is-selected .brq-compare-cta{background:var(--vote-green);color:#fff}
+
+/* editor de texto em janela própria */
+.brq-editor{height:min(860px,calc(100vh - 48px))}
+.brq-editor-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,760px);justify-content:center;gap:20px;padding:20px;overflow-y:auto}
+.brq-editor-body.is-split{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+.brq-editor-field{display:flex;flex-direction:column;min-height:0}
+.brq-editor-label{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px}
+.brq-editor-label>span{display:inline-flex;align-items:center;gap:6px;color:#1b2c42;font-size:13px;font-weight:800}
+.brq-editor-label small{color:#7b899b;font-size:12px;font-variant-numeric:tabular-nums}
+.brq-editor-field textarea{flex:1;width:100%;min-height:260px;padding:16px 18px;border:1px solid #d5dfea;border-radius:10px;background:#fbfcfe;color:#142033;font-family:var(--font-body);font-size:15.5px;line-height:1.7;resize:none}
+.brq-editor-field textarea:focus{outline:0;border-color:var(--linkedin-blue);background:#fff;box-shadow:0 0 0 3px rgba(10,102,194,.12)}
+.brq-editor-notice{padding:0 20px}
+.brq-editor-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:14px 20px;border-top:1px solid #e5eaf0;background:#fbfcfe}
+.brq-editor-foot>small{flex:1 1 260px;color:#6b7b8f;font-size:12.5px}
+.brq-editor-foot kbd{padding:1px 5px;border:1px solid #d5dfea;border-bottom-width:2px;border-radius:4px;background:#fff;font:inherit;font-size:11px}
+@media(max-width:900px){
+  .brq-editor-body.is-split{grid-template-columns:minmax(0,1fr)}
+  .brq-editor-field textarea{min-height:42vh}
+}
+@media(max-width:600px){
+  .brq-overlay{padding:0}
+  .brq-overlay-panel,.brq-editor{width:100%;height:100%;max-height:none;border-radius:0}
+  .brq-compare-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px}
+}
+
+/* capa (07/12): miniaturas embaixo da prévia; um clique escolhe */
+.idea-production-workspace.brq .brq-cover{margin-top:12px;padding:12px 14px 14px;border:1px solid #dde5ee;border-radius:14px;background:#fff}
+.idea-production-workspace.brq .brq-cover-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;margin-bottom:10px}
+.idea-production-workspace.brq .brq-cover-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.idea-production-workspace.brq .brq-cover-title strong{display:inline-flex;align-items:center;gap:6px;color:#142033;font-size:14px;font-weight:800}
+.idea-production-workspace.brq .brq-cover-title span{color:#6b7b8f;font-size:12.5px;font-variant-numeric:tabular-nums}
+.idea-production-workspace.brq .brq-cover-tools{display:flex;flex-wrap:wrap;gap:2px}
+.idea-production-workspace.brq .brq-cover-link{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--linkedin-blue);font:inherit;font-size:13px;font-weight:800;cursor:pointer}
+.idea-production-workspace.brq .brq-cover-link:hover:not(:disabled){background:#eef4fb}
+.idea-production-workspace.brq .brq-cover-thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px}
+.idea-production-workspace.brq .brq-cover-thumb{position:relative;display:block;aspect-ratio:4/5;padding:0;border:2px solid transparent;border-radius:10px;background:#eef2f7;overflow:hidden;cursor:pointer;transition:border-color .15s ease,transform .15s ease}
+.idea-production-workspace.brq .brq-cover-thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.idea-production-workspace.brq .brq-cover-thumb:hover:not(:disabled){transform:translateY(-1px);border-color:#b7cde3}
+.idea-production-workspace.brq .brq-cover-thumb.is-chosen{border-color:var(--vote-green)}
+.idea-production-workspace.brq .brq-cover-thumb:disabled{cursor:default;opacity:.6}
+.idea-production-workspace.brq .brq-cover-thumb .brq-missing{height:100%;padding:4px;font-size:10px}
+.idea-production-workspace.brq .brq-cover-num{position:absolute;top:4px;left:4px;display:grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:99px;background:rgba(20,32,51,.72);color:#fff;font-size:11px;font-weight:800}
+.idea-production-workspace.brq .brq-cover-thumb.is-chosen .brq-cover-num{background:var(--vote-green)}
+.idea-production-workspace.brq .brq-cover-thumb:focus-visible,.idea-production-workspace.brq .brq-cover-link:focus-visible{outline:2px solid var(--linkedin-blue);outline-offset:2px}
+.brq-slide-tag.is-suggestion{background:rgba(20,32,51,.78)}
+
+/* foto dos bots (a mesma do OpenBot) */
+.brq-bot-avatar{flex:none;display:inline-grid;place-items:center;border-radius:28%;background:#eef2f7;color:#7b8ca2;overflow:hidden}
+.brq-bot-avatar img{display:block;width:100%;height:100%;object-fit:cover}
+.ipw-work-thumb img.is-bot{width:100%;height:100%;padding:3px;object-fit:contain}
+.brq-grid-bot{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.brq-grid-bot>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* conteúdo só de texto na grade: o gancho em destaque */
+.brq-grid-cover.has-text{place-items:stretch;background:linear-gradient(165deg,#f8faff 0%,#eaf0fa 100%)}
+.brq-script-cover{position:relative;display:flex;flex-direction:column;gap:12px;height:100%;padding:16px 16px 0;overflow:hidden;text-align:left}
+.brq-script-cover::before{content:"\201C";position:absolute;top:-22px;right:8px;color:rgba(10,102,194,.09);font-family:Georgia,'Times New Roman',serif;font-size:140px;line-height:1;pointer-events:none}
+.brq-script-top{display:flex;align-items:center;gap:8px}
+.brq-grid-cover.has-text:has(.brq-grid-badge) .brq-script-cover::before{display:none}
+.brq-script-top small{padding:3px 8px;border-radius:999px;background:rgba(10,102,194,.08);color:#0a66c2;font-size:10px;font-weight:850;letter-spacing:.07em;text-transform:uppercase}
+.brq-script-hook{display:-webkit-box;overflow:hidden;color:#142033;font-size:17px;font-weight:780;line-height:1.34;letter-spacing:-.01em;-webkit-box-orient:vertical;-webkit-line-clamp:5}
+.brq-script-rest{display:block;overflow:hidden;color:#5d6f84;font-size:12.5px;line-height:1.55;-webkit-mask-image:linear-gradient(#000 35%,transparent);mask-image:linear-gradient(#000 35%,transparent)}
+
+/* criar a partir do roteiro: cartão com a foto do bot que vai fazer */
+.idea-production-workspace.brq .brq-derivative{gap:14px;padding:12px 14px;border-color:#dde5ee;border-radius:14px;background:#fff;transition:border-color .15s ease,box-shadow .15s ease}
+.idea-production-workspace.brq .brq-derivative:hover{border-color:#c5d5e8;box-shadow:0 8px 20px rgba(20,32,51,.06)}
+.idea-production-workspace.brq .brq-derivative .brq-derivative-copy strong{font-size:14px}
+.idea-production-workspace.brq .brq-derivative.is-requested{border-color:#dde5ee;background:#fff}
+.idea-production-workspace.brq .brq-derivative.is-requested .brq-derivative-copy>small:first-of-type{color:#8a5a00}
+.idea-production-workspace.brq .brq-derivative .brq-btn.is-request{min-height:36px;padding:0 14px;border-radius:999px}
