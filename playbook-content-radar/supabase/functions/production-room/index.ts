@@ -7,17 +7,20 @@
 // public.review_content_item (migração da Fase 3) e o pedido a partir do
 // roteiro pela public.request_content_derivative (migração de pedidos).
 // Depois de gravar um pedido novo, avisa o bot pela rotina de webhook dele
-// (segredo BOT_WEBHOOKS); se o aviso falhar, o pedido continua gravado.
+// (segredos BOT_WEBHOOKS e BOT_WEBHOOKS_<bot>); se o aviso falhar, o pedido continua gravado.
 // A edição de texto do Victor vai pela public.edit_content_text
 // (20261206120000_revisao_editar_texto.sql).
+// A gravação do Victor sobe do navegador direto no bucket (link assinado de
+// recording_upload) e vira pedido pela public.request_recording_edit
+// (20261207130000_gravacao_do_victor.sql).
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { adminClient, corsHeaders } from '../_shared/server.ts';
 import {
+  botWebhooksFromEnv,
   BUCKET,
   DETAIL_COLUMNS,
   handleRoom,
   LIST_COLUMNS,
-  parseBotWebhooks,
   type ItemRow,
   type NewsRow,
   type ProgressRow,
@@ -32,7 +35,8 @@ function respond(status: number, body: unknown) {
 
 const warn = (message: string) => console.warn(message);
 // Lido uma vez por instância. Nunca logar o valor: tem as chaves dos bots.
-const webhooks = parseBotWebhooks(Deno.env.get('BOT_WEBHOOKS'), warn);
+const webhooks = botWebhooksFromEnv(Deno.env.toObject(), warn);
+const REQUEST_COLUMNS = 'id, source_item_id, target_kind, target_bot, comment, requested_by, created_at, recording_path';
 
 function deps(): RoomDeps {
   const client = adminClient();
@@ -119,7 +123,7 @@ function deps(): RoomDeps {
     },
     async getRequests(sourceItemId) {
       const { data, error } = await client.from('content_production_requests')
-        .select('id, source_item_id, target_kind, target_bot, comment, requested_by, created_at')
+        .select(REQUEST_COLUMNS)
         .eq('source_item_id', sourceItemId);
       if (error) throw error;
       return (data ?? []) as RequestRow[];
@@ -137,10 +141,30 @@ function deps(): RoomDeps {
     },
     async getRequest(id) {
       const { data, error } = await client.from('content_production_requests')
-        .select('id, source_item_id, target_kind, target_bot, comment, requested_by, created_at')
+        .select(REQUEST_COLUMNS)
         .eq('id', id).maybeSingle();
       if (error) throw error;
       return data as RequestRow | null;
+    },
+    async requestRecording(input) {
+      const { data, error } = await client.rpc('request_recording_edit', {
+        p_item_id: input.item_id,
+        p_recording_path: input.recording_path,
+        p_comment: input.comment,
+        p_requested_by: input.reviewer,
+      }).single();
+      if (error) throw error;
+      return data as RequestRow & { created: boolean };
+    },
+    async createSignedUploadUrl(path) {
+      const { data, error } = await client.storage.from(BUCKET).createSignedUploadUrl(path);
+      if (error || !data) throw new Error(`Não foi possível criar o link de upload: ${error?.message ?? 'sem resposta'}`);
+      return { signedUrl: data.signedUrl, token: data.token };
+    },
+    async statObject(path) {
+      const { data, error } = await client.storage.from(BUCKET).info(path);
+      if (error || !data) return null;
+      return { size: Number(data.size ?? 0), mime: data.contentType ?? null };
     },
     webhooks,
     async postWebhook(url, init) {

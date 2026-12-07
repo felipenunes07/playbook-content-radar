@@ -1,9 +1,12 @@
 // Ciclo do pedido a partir do roteiro com os handlers de verdade
 // (production-room e production-inbox) contra um Postgres de verdade (PGlite)
-// com todas as migrações da Sala de Produção. Sem storage: nada aqui sobe arquivo.
+// com todas as migrações da Sala de Produção. Storage falso: o "upload" da
+// gravação do Victor só marca o arquivo como presente.
 //   Victor pede na tela → o bot certo é avisado pela rotina de webhook (falsa
 //   aqui) → lê em `requests` → entrega com upsert_item usando o code do roteiro
 //   → a tela mostra "Já criado" e o feed marca delivered.
+//   Gravação: o Victor sobe o vídeo → pedido de Reels editado → o Reels Editor
+//   é avisado, baixa pelo link do `requests` e entrega.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
@@ -16,17 +19,23 @@ const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.met
 const KEY_SHOW = 'showrunner-chave-de-teste-00000001';
 const KEY_CARROSSEL = 'carrossel-twitter-chave-de-teste-01';
 const KEY_AVATAR = 'reels-avatar-chave-de-teste-000001';
-const KEYS = parseBotKeys(JSON.stringify({ [KEY_SHOW]: 'Showrunner', [KEY_CARROSSEL]: 'Carrossel Twitter', [KEY_AVATAR]: 'Reels Avatar' }));
+const KEY_EDITOR = 'reels-editor-chave-de-teste-000001';
+const KEYS = parseBotKeys(JSON.stringify({ [KEY_SHOW]: 'Showrunner', [KEY_CARROSSEL]: 'Carrossel Twitter', [KEY_AVATAR]: 'Reels Avatar', [KEY_EDITOR]: 'Reels Editor' }));
 const unused = async (): Promise<never> => { throw new Error('não usado aqui'); };
 const WEBHOOKS = {
   'Carrossel Twitter': { url: 'https://bots.example/rotinas/carrossel-twitter', secret: 'rotina-carrossel-segredo-de-teste' },
   'Reels Avatar': { url: 'https://bots.example/rotinas/reels-avatar', secret: 'rotina-avatar-segredo-de-teste' },
+  'Reels Editor': { url: 'https://bots.example/rotinas/reels-editor', secret: 'rotina-editor-segredo-de-teste' },
 };
+const REQUEST_COLUMNS = 'id, source_item_id, target_kind, target_bot, comment, requested_by, created_at, recording_path';
 
 describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entrega → tela mostra', { timeout: 60_000 }, () => {
   let db: PGlite;
   // Avisos que a production-room mandou (url + corpo), no lugar do fetch.
   const avisos: Array<{ url: string; body: Record<string, unknown> }> = [];
+  // Storage falso: path -> arquivo que "subiu".
+  const stored: Record<string, { size: number; mime: string }> = {};
+  const signed = async (paths: string[]) => Object.fromEntries(paths.filter((p) => stored[p]).map((p) => [p, `https://signed/${p}`]));
 
   // Como o PostgREST: roda como service_role e o JSON sai do to_jsonb.
   async function asService<T>(sql: string, params: unknown[] = []): Promise<T> {
@@ -54,7 +63,7 @@ describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entr
         where target_bot = $1 and created_at > $2::timestamptz
         order by created_at, request_id limit $3`, [targetBot, since, limit]),
     listApproved: async () => [],
-    createSignedUrls: async () => ({}),
+    createSignedUrls: signed,
     markScheduled: unused,
     markPublished: unused,
   };
@@ -70,17 +79,20 @@ describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entr
     getReviews: async () => [],
     getProgress: async () => [],
     news: async () => [],
-    signUrls: async () => ({}),
+    signUrls: signed,
     reviewItem: unused,
-    getRequests: (id) => rows(
-      `select id, source_item_id, target_kind, target_bot, comment, requested_by, created_at
-         from public.content_production_requests where source_item_id = $1`, [id]),
+    getRequests: (id) => rows(`select ${REQUEST_COLUMNS} from public.content_production_requests where source_item_id = $1`, [id]),
     requestDerivative: (input) => asService(
       `select to_jsonb(r) as j from public.request_content_derivative($1, $2, $3, $4) r`,
       [input.item_id, input.target_kind, input.comment, input.reviewer]),
     getRequest: (id) => asService(
-      `select to_jsonb(x) as j from (select id, source_item_id, target_kind, target_bot, comment, requested_by, created_at
-         from public.content_production_requests where id = $1) x`, [id]),
+      `select to_jsonb(x) as j from (select ${REQUEST_COLUMNS} from public.content_production_requests where id = $1) x`, [id]),
+    requestRecording: (input) => asService(
+      `select to_jsonb(r) as j from public.request_recording_edit($1, $2, $3, $4) r`,
+      [input.item_id, input.recording_path, input.comment, input.reviewer]),
+    createSignedUploadUrl: async (path) => ({ signedUrl: `https://upload/${path}`, token: 't' }),
+    statObject: async (path) => stored[path] ?? null,
+    editText: unused,
     webhooks: WEBHOOKS,
     postWebhook: async (url, init) => {
       avisos.push({ url, body: JSON.parse(init.body) });
@@ -111,7 +123,8 @@ describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entr
       '../migrations/20261202140000_sala_producao_fase3.sql',
       '../migrations/20261202150000_sala_producao_fase4.sql',
       '../migrations/20261203120000_sala_producao_capas.sql',
-      '../migrations/20261204120000_sala_producao_pedidos.sql']) {
+      '../migrations/20261204120000_sala_producao_pedidos.sql',
+      '../migrations/20261207130000_gravacao_do_victor.sql']) {
       await db.exec(read(f));
     }
     const criado = await inbox(KEY_SHOW, { action: 'upsert_item', item: {
@@ -131,6 +144,7 @@ describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entr
     expect(res.body.derivatives.map((d: any) => [d.target_kind, d.target_bot, d.request, d.delivered])).toEqual([
       ['post_tweet', 'Carrossel Twitter', null, null],
       ['reels_avatar', 'Reels Avatar', null, null],
+      ['reels_editado', 'Reels Editor', null, null],
     ]);
     expect((await inbox(KEY_CARROSSEL, { action: 'requests', since })).body.items).toEqual([]);
   });
@@ -195,6 +209,50 @@ describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entr
     const deNovo = await room({ action: 'notify_request', request_id: avisos[0].body.request_id, reviewer: 'Victor' });
     expect(deNovo).toMatchObject({ status: 409, body: { code: 'delivered' } });
     expect(avisos).toHaveLength(3);
+  });
+
+  it('7) gravação: o Victor sobe o vídeo, o Reels Editor é avisado, baixa pelo requests e entrega; mandar de novo não duplica', async () => {
+    const link = await room({ action: 'recording_upload', item_id: roteiroId, mime: 'video/quicktime', size: 20 * 1024 * 1024, reviewer: 'Victor' });
+    expect(link.status).toBe(200);
+    const path = link.body.path;
+    expect(path).toMatch(new RegExp(`^recordings/${roteiroId}/[0-9a-f-]{36}\\.mov$`));
+
+    // Antes do PUT terminar, não vira pedido.
+    const cedo = await room({ action: 'request_recording', item_id: roteiroId, recording_path: path, reviewer: 'Victor' });
+    expect(cedo).toMatchObject({ status: 404, body: { code: 'missing_upload' } });
+
+    stored[path] = { size: 20 * 1024 * 1024, mime: 'video/quicktime' };
+    const antes = avisos.length;
+    const pedido = await room({ action: 'request_recording', item_id: roteiroId, recording_path: path, comment: 'Usa a segunda tomada', reviewer: 'Victor' });
+    expect(pedido).toMatchObject({ status: 201, body: { created: true, notified: true,
+      request: { target_kind: 'reels_editado', target_bot: 'Reels Editor', recording_path: path, comment: 'Usa a segunda tomada' } } });
+    expect(avisos.slice(antes)).toEqual([{ url: WEBHOOKS['Reels Editor'].url, body: expect.objectContaining({
+      event: 'pedido_do_roteiro', request_id: pedido.body.request.id, code: 'R10', target_kind: 'reels_editado', comment: 'Usa a segunda tomada' }) }]);
+
+    const feed = await inbox(KEY_EDITOR, { action: 'requests', since });
+    expect(feed.body.items).toHaveLength(1);
+    expect(feed.body.items[0]).toMatchObject({
+      request_id: pedido.body.request.id, target_kind: 'reels_editado', delivered: false, roteiro: { code: 'R10' },
+      recording: { path, url: `https://signed/${path}`, mime: 'video/quicktime' },
+    });
+    // Os outros bots não veem o vídeo.
+    expect((await inbox(KEY_AVATAR, { action: 'requests', since })).body.items.map((r: any) => r.target_kind)).toEqual(['reels_avatar']);
+
+    const tela = await room({ action: 'get', id: roteiroId });
+    const linha = tela.body.derivatives.find((d: any) => d.target_kind === 'reels_editado');
+    expect(linha).toMatchObject({ request: { recording_path: path }, delivered: null, recording: { path, url: `https://signed/${path}` } });
+
+    const deNovo = await room({ action: 'request_recording', item_id: roteiroId, recording_path: path, reviewer: 'Felipe' });
+    expect(deNovo).toMatchObject({ status: 200, body: { created: false, notified: false, request: { id: pedido.body.request.id } } });
+    expect(avisos).toHaveLength(antes + 1);
+
+    const entrega = await inbox(KEY_EDITOR, { action: 'upsert_item', item: { code: 'R10', content_kind: 'reels_editado', title: 'R10 - reels' } });
+    expect(entrega.status).toBe(201);
+    expect(entrega.body.item.parent_id).toBe(roteiroId);
+    expect((await inbox(KEY_EDITOR, { action: 'requests', since })).body.items[0].delivered).toBe(true);
+    const depois = await room({ action: 'get', id: roteiroId });
+    expect(depois.body.derivatives.find((d: any) => d.target_kind === 'reels_editado').delivered)
+      .toMatchObject({ id: entrega.body.item.id, content_kind: 'reels_editado' });
   });
 
   it('6) pedir a partir de algo que não é roteiro é recusado (400)', async () => {

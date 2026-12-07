@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
   versionDiff, youtubeId, decisionToast, newsLine, nextStep, timelineLabel,
+  RECORDING_KIND, RECORDING_MAX_BYTES, recordingMime, recordingPayload, recordingProblem,
 } from './botReview.js';
 
 describe('links e embeds', () => {
@@ -171,5 +172,41 @@ describe('edição de texto', () => {
     const bot = versionDiff(item, [{ ...versions[0], created_by: 'Showrunner' }], reviews);
     expect(bot.editedBy).toBeNull();
     expect(bot.trigger.comment).toBe('x');
+  });
+});
+
+describe('gravação do Victor (vídeo para o Reels Editor)', () => {
+  const MB = 1024 * 1024;
+  const file = (name, size, type = '') => {
+    const f = new File(['x'], name, { type });
+    Object.defineProperty(f, 'size', { value: size });
+    return f;
+  };
+
+  it('a linha do Reels editado e o limite do bucket', () => {
+    expect(RECORDING_KIND).toBe('reels_editado');
+    expect(RECORDING_MAX_BYTES).toBe(50 * MB);
+  });
+
+  it('recordingMime: o tipo do navegador; sem ele (Windows com .mov), pela extensão', () => {
+    expect(recordingMime(file('a.mp4', 1, 'video/mp4'))).toBe('video/mp4');
+    expect(recordingMime(file('a.MOV', 1, ''))).toBe('video/quicktime');
+    expect(recordingMime(file('a.mp4', 1, 'application/octet-stream'))).toBe('video/mp4');
+    expect(recordingMime(file('a.webm', 1, 'video/webm'))).toBeNull();
+    expect(recordingMime(null)).toBeNull();
+  });
+
+  it('recordingProblem: formato, vazio e acima de 50 MB (com o que fazer); dentro do limite, null', () => {
+    expect(recordingProblem(file('a.webm', MB, 'video/webm'))).toBe('O vídeo precisa ser MP4 ou MOV.');
+    expect(recordingProblem(file('a.mp4', 0, 'video/mp4'))).toBe('O arquivo está vazio.');
+    expect(recordingProblem(file('a.mp4', 50 * MB + 1, 'video/mp4')))
+      .toBe('O vídeo tem 51 MB e o limite é 50 MB. Exporte em 1080p ou corte o vídeo e envie de novo.');
+    expect(recordingProblem(file('a.mov', 50 * MB, ''))).toBeNull();
+  });
+
+  it('recordingPayload: o path do upload e a observação limpa', () => {
+    expect(recordingPayload({ id: 'r1' }, 'recordings/r1/x.mp4', '  ', 'Victor'))
+      .toEqual({ item_id: 'r1', recording_path: 'recordings/r1/x.mp4', comment: null, reviewer: 'Victor' });
+    expect(recordingPayload({ id: 'r1' }, 'recordings/r1/x.mp4', ' Corta ', 'Felipe').comment).toBe('Corta');
   });
 });

@@ -28,6 +28,45 @@ export async function readError(error) {
   });
 }
 
+function storageMessage(xhr) {
+  try {
+    const body = JSON.parse(xhr.responseText || '{}');
+    if (body.message || body.error) return `O Storage recusou o vídeo: ${body.message || body.error}`;
+  } catch {
+    // corpo não é JSON: fica a mensagem com o status
+  }
+  return `O Storage recusou o vídeo (HTTP ${xhr.status}).`;
+}
+
+/**
+ * PUT do arquivo no link assinado de upload (recording_upload), direto no
+ * Storage, sem passar pela função. XMLHttpRequest porque o fetch não conta o
+ * progresso do envio. Nunca sobrescreve um arquivo que já está lá.
+ */
+export function putWithProgress(link, file, onProgress, signal, Xhr = globalThis.XMLHttpRequest) {
+  return new Promise((resolve, reject) => {
+    const xhr = new Xhr();
+    xhr.open(link.method || 'PUT', link.upload_url);
+    for (const [name, value] of Object.entries(link.headers || {})) xhr.setRequestHeader(name, value);
+    xhr.setRequestHeader('x-upsert', 'false');
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total) onProgress?.(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress?.(100);
+        resolve();
+      } else {
+        reject(new RoomApiError(storageMessage(xhr), { status: xhr.status, code: 'upload_failed' }));
+      }
+    };
+    xhr.onerror = () => reject(new RoomApiError('A conexão caiu durante o envio do vídeo. Tente de novo.', { code: 'upload_failed' }));
+    xhr.onabort = () => reject(new RoomApiError('Envio cancelado.', { code: 'upload_aborted' }));
+    signal?.addEventListener('abort', () => xhr.abort(), { once: true });
+    xhr.send(file);
+  });
+}
+
 export function createProductionRoomApi(client) {
   const call = async (body) => {
     const { data, error } = await client.functions.invoke('production-room', { body });
@@ -41,6 +80,9 @@ export function createProductionRoomApi(client) {
     review: (payload) => call({ action: 'review', ...payload }),
     requestDerivative: (payload) => call({ action: 'request_derivative', ...payload }),
     notifyRequest: (payload) => call({ action: 'notify_request', ...payload }),
+    recordingUpload: (payload) => call({ action: 'recording_upload', ...payload }),
+    upload: putWithProgress,
+    requestRecording: (payload) => call({ action: 'request_recording', ...payload }),
     news: (since) => call({ action: 'news', since }),
     edit: (payload) => call({ action: 'edit', ...payload }),
   };

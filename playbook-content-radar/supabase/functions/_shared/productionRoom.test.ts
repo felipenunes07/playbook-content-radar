@@ -25,7 +25,11 @@ import {
   sortedAttachments,
   summarizeFacets,
   WEBHOOK_TIMEOUT_MS,
+  RECORDING_BOT,
+  RECORDING_KIND,
+  botWebhooksFromEnv,
 } from './productionRoom.ts';
+import { MAX_UPLOAD_BYTES, UPLOAD_URL_TTL_SECONDS } from './productionInbox.ts';
 
 const ID = '3ea01014-39a4-4def-997f-77b76b069fcd';
 const PARENT = '9b1d2c3e-4f5a-4b6c-8d7e-0f1a2b3c4d5e';
@@ -71,6 +75,12 @@ function fakeDeps(over: Partial<RoomDeps> = {}): RoomDeps {
     postWebhook: vi.fn(async () => ({ status: 200 })),
     warn: vi.fn(),
     editText: vi.fn(async () => row({ version: 3 })),
+    createSignedUploadUrl: vi.fn(async (path: string) => ({ signedUrl: `https://upload/${path}?token=t`, token: 't' })),
+    statObject: vi.fn(async () => ({ size: 30 * 1024 * 1024, mime: 'video/mp4' })),
+    requestRecording: vi.fn(async (input) => ({
+      id: 'req-9', source_item_id: input.item_id, target_kind: 'reels_editado', target_bot: 'Reels Editor',
+      comment: input.comment, requested_by: input.reviewer, created_at: '2026-12-07T10:00:00Z', recording_path: input.recording_path, created: true,
+    })),
     ...over,
   };
 }
@@ -485,6 +495,7 @@ describe('request_derivative: o Victor pede post tweet ou Reels com avatar', () 
         request: expect.objectContaining({ id: 'q2', comment: 'Mais leve', requested_by: 'Felipe' }),
         delivered: null,
       },
+      { target_kind: 'reels_editado', target_bot: 'Reels Editor', request: null, delivered: expect.objectContaining({ id: ID }), recording: null },
     ]);
   });
 
@@ -498,7 +509,7 @@ describe('request_derivative: o Victor pede post tweet ou Reels com avatar', () 
       ]),
     });
     const body = (await call({ action: 'get', id: ROTEIRO }, deps)).body as any;
-    expect(body.derivatives.map((d: any) => d.target_kind)).toEqual(['post_tweet', 'reels_avatar']);
+    expect(body.derivatives.map((d: any) => d.target_kind)).toEqual(['post_tweet', 'reels_avatar', 'reels_editado']);
     const byKind = Object.fromEntries(body.derivatives.map((d: any) => [d.target_kind, d]));
     expect(byKind.post_tweet.delivered).toMatchObject({ id: CHILD });
     expect(byKind.post_tweet.request).toBeNull();
@@ -904,5 +915,216 @@ describe('andamento, linha do tempo e novidades', () => {
     rejects({ action: 'news' }, /since deve ser uma data ISO/);
     rejects({ action: 'news', since: 'ontem' }, /since deve ser uma data ISO/);
     rejects({ action: 'news', since: '2026-12-01', extra: 1 }, /Campo não aceito/);
+  });
+});
+
+// ─── gravação do Victor: o vídeo sobe pelo hub e vai para o Reels Editor ────
+
+describe('gravação do Victor: o vídeo sobe no hub e acorda o Reels Editor', () => {
+  const ROTEIRO = PARENT;
+  const VIDEO = `recordings/${ROTEIRO}/8c1f3e2a-5b4d-4c6e-9f70-1a2b3c4d5e6f.mp4`;
+  const KEY_EDITOR = 'whsec_c2VncmVkby1kby1yZWVscy1lZGl0b3I=';
+  const URL_EDITOR = 'https://bots.example/rotinas/reels-editor';
+  const roteiro = (over: Partial<ItemRow> = {}) =>
+    row({ id: ROTEIRO, code: 'R12', content_kind: 'roteiro', origin_bot: 'Showrunner', parent_id: null, status: 'Aprovado', version: 1, title: 'R12 - Bastidor', ...over });
+  const comRoteiro = (over: Partial<RoomDeps> = {}) =>
+    fakeDeps({ getItem: vi.fn(async () => roteiro()), webhooks: { 'Reels Editor': { url: URL_EDITOR, secret: KEY_EDITOR } }, ...over });
+  const subir = (deps: RoomDeps, over: Record<string, unknown> = {}) =>
+    call({ action: 'recording_upload', item_id: ROTEIRO, mime: 'video/mp4', size: 30 * 1024 * 1024, reviewer: 'Victor', ...over }, deps);
+  const enviar = (deps: RoomDeps, over: Record<string, unknown> = {}) =>
+    call({ action: 'request_recording', item_id: ROTEIRO, recording_path: VIDEO, comment: ' Corta o começo ', reviewer: 'Victor', ...over }, deps);
+
+  it('o pedido é de Reels editado, feito pelo Reels Editor; o limite é o do bucket (50 MB)', () => {
+    expect(RECORDING_KIND).toBe('reels_editado');
+    expect(RECORDING_BOT).toBe('Reels Editor');
+    expect(MAX_UPLOAD_BYTES).toBe(50 * 1024 * 1024);
+  });
+
+  describe('recording_upload: link para o navegador subir o vídeo direto no Storage', () => {
+    it('valida o roteiro, o tipo do vídeo, o tamanho e quem pede', async () => {
+      rejects({ action: 'recording_upload', item_id: 'x', mime: 'video/mp4', size: 10, reviewer: 'Victor' }, /item_id deve ser um uuid/);
+      rejects({ action: 'recording_upload', item_id: ROTEIRO, mime: 'video/webm', size: 10, reviewer: 'Victor' }, /MP4 ou MOV/);
+      rejects({ action: 'recording_upload', item_id: ROTEIRO, mime: 'video/mp4', size: 0, reviewer: 'Victor' }, /size/);
+      rejects({ action: 'recording_upload', item_id: ROTEIRO, mime: 'video/mp4', size: 1.5, reviewer: 'Victor' }, /size/);
+      rejects({ action: 'recording_upload', item_id: ROTEIRO, mime: 'video/mp4', size: 10, reviewer: 'Victor', file_name: 'a.mp4' }, /Campo não aceito em recording_upload: file_name/);
+      expect(parseRoomRequest({ action: 'recording_upload', item_id: ROTEIRO.toUpperCase(), mime: 'video/quicktime', size: MAX_UPLOAD_BYTES, reviewer: 'Felipe' }))
+        .toEqual({ action: 'recording_upload', item_id: ROTEIRO, mime: 'video/quicktime', size: MAX_UPLOAD_BYTES, reviewer: 'Felipe' });
+      for (const reviewer of ['Ana', undefined]) {
+        const deps = comRoteiro();
+        expect((await subir(deps, { reviewer })).status).toBe(403);
+        expect(deps.createSignedUploadUrl).not.toHaveBeenCalled();
+      }
+    });
+
+    it('vídeo acima de 50 MB: 413 com o que fazer, sem criar link', async () => {
+      const deps = comRoteiro();
+      const res = await subir(deps, { size: MAX_UPLOAD_BYTES + 1 });
+      expect(res.status).toBe(413);
+      expect(res.body).toMatchObject({ ok: false, code: 'too_large' });
+      expect(res.body.error).toMatch(/50 MB/);
+      expect(res.body.error).toMatch(/1080p/);
+      expect(deps.createSignedUploadUrl).not.toHaveBeenCalled();
+    });
+
+    it('roteiro com code: devolve um path novo dentro de recordings/<roteiro>/ e o link de PUT', async () => {
+      const deps = comRoteiro();
+      const res = await subir(deps);
+      expect(res.status).toBe(200);
+      const body = res.body as any;
+      expect(body.path).toMatch(new RegExp(`^recordings/${ROTEIRO}/[0-9a-f-]{36}\\.mp4$`));
+      expect(deps.createSignedUploadUrl).toHaveBeenCalledWith(body.path);
+      expect(body).toEqual({
+        ok: true, path: body.path, upload_url: `https://upload/${body.path}?token=t`, token: 't',
+        method: 'PUT', headers: { 'content-type': 'video/mp4' }, expires_in: UPLOAD_URL_TTL_SECONDS, max_bytes: MAX_UPLOAD_BYTES,
+      });
+      const mov = (await subir(comRoteiro(), { mime: 'video/quicktime' })).body as any;
+      expect(mov.path).toMatch(/\.mov$/);
+      expect(mov.headers).toEqual({ 'content-type': 'video/quicktime' });
+      expect((await subir(comRoteiro())).body.path).not.toBe(body.path);
+    });
+
+    it('só roteiro de bot com code: não existe 404, sem code ou outro tipo 400, sem link', async () => {
+      const casos: Array<[ItemRow | null, number]> = [
+        [null, 404],
+        [roteiro({ origin_bot: null }), 404],
+        [roteiro({ code: null }), 400],
+        [roteiro({ content_kind: 'reels_editado' }), 400],
+      ];
+      for (const [item, status] of casos) {
+        const deps = comRoteiro({ getItem: vi.fn(async () => item) });
+        expect((await subir(deps)).status).toBe(status);
+        expect(deps.createSignedUploadUrl).not.toHaveBeenCalled();
+      }
+    });
+  });
+
+  describe('request_recording: depois do upload, vira pedido e acorda o Reels Editor', () => {
+    it('valida o path: tem que ser um vídeo de recordings/ deste roteiro', () => {
+      const bad = /recording_path deve ser o path devolvido por recording_upload/;
+      for (const recording_path of [
+        `recordings/${CHILD}/8c1f3e2a-5b4d-4c6e-9f70-1a2b3c4d5e6f.mp4`,
+        `recordings/${ROTEIRO}/../x.mp4`,
+        `items/${ROTEIRO}/v1/8c1f3e2a-5b4d-4c6e-9f70-1a2b3c4d5e6f.mp4`,
+        `recordings/${ROTEIRO}/8c1f3e2a-5b4d-4c6e-9f70-1a2b3c4d5e6f.webm`,
+        '',
+        undefined,
+      ]) {
+        rejects({ action: 'request_recording', item_id: ROTEIRO, recording_path, reviewer: 'Victor' }, bad);
+      }
+      expect(parseRoomRequest({ action: 'request_recording', item_id: ROTEIRO, recording_path: VIDEO.replace('.mp4', '.mov'), reviewer: 'Felipe', comment: '  ' }))
+        .toEqual({ action: 'request_recording', item_id: ROTEIRO, recording_path: VIDEO.replace('.mp4', '.mov'), comment: null, reviewer: 'Felipe' });
+    });
+
+    it('vídeo que não chegou no Storage: 404 e não grava o pedido', async () => {
+      const deps = comRoteiro({ statObject: vi.fn(async () => null) });
+      const res = await enviar(deps);
+      expect(res).toMatchObject({ status: 404, body: { ok: false, code: 'missing_upload' } });
+      expect(deps.statObject).toHaveBeenCalledWith(VIDEO);
+      expect(deps.requestRecording).not.toHaveBeenCalled();
+    });
+
+    it('pedido novo: grava com o vídeo, avisa o Reels Editor assinado e responde 201', async () => {
+      const deps = comRoteiro();
+      const res = await enviar(deps);
+      expect(deps.requestRecording).toHaveBeenCalledWith({ item_id: ROTEIRO, recording_path: VIDEO, comment: 'Corta o começo', reviewer: 'Victor' });
+      expect(res).toEqual({
+        status: 201,
+        body: { ok: true, created: true, notified: true, request: {
+          id: 'req-9', target_kind: 'reels_editado', target_bot: 'Reels Editor', comment: 'Corta o começo', requested_by: 'Victor',
+          created_at: '2026-12-07T10:00:00Z', recording_path: VIDEO,
+        } },
+      });
+      const [url, init] = (deps.postWebhook as any).mock.calls[0];
+      expect(url).toBe(URL_EDITOR);
+      const esperado = await signWebhook(init.body, KEY_EDITOR, Number(init.headers['webhook-timestamp']) * 1000, init.headers['webhook-id']);
+      expect(init.headers['webhook-signature']).toBe(esperado['webhook-signature']);
+      expect(JSON.parse(init.body)).toEqual({
+        type: 'pedido_do_roteiro', timestamp: expect.any(String), event: 'pedido_do_roteiro', request_id: 'req-9', code: 'R12',
+        target_kind: 'reels_editado', title: 'R12 - Bastidor', comment: 'Corta o começo', requested_by: 'Victor',
+      });
+      expect(JSON.stringify(res)).not.toContain(KEY_EDITOR);
+    });
+
+    it('mandar de novo devolve o pedido que já existe (200) e não avisa de novo', async () => {
+      const deps = comRoteiro({ requestRecording: vi.fn(async (input) => ({
+        id: 'req-9', source_item_id: input.item_id, target_kind: 'reels_editado', target_bot: 'Reels Editor', comment: null,
+        requested_by: 'Victor', created_at: '2026-12-07T10:00:00Z', recording_path: VIDEO, created: false,
+      })) });
+      const res = await enviar(deps, { reviewer: 'Felipe' });
+      expect(res).toMatchObject({ status: 200, body: { ok: true, created: false, notified: false, request: { recording_path: VIDEO } } });
+      expect(deps.postWebhook).not.toHaveBeenCalled();
+    });
+
+    it('erros do banco viram 400/404/403; sem rotina o pedido continua gravado (notified false)', async () => {
+      const withError = (code: string) => comRoteiro({ requestRecording: vi.fn(async () => { throw { code, message: `erro ${code}` }; }) });
+      expect((await enviar(withError('22023'))).status).toBe(400);
+      expect((await enviar(withError('P0002'))).status).toBe(404);
+      expect((await enviar(withError('42501'))).status).toBe(403);
+      expect(await enviar(withError('XX000'))).toEqual({ status: 500, body: { ok: false, error: 'Erro interno ao gravar o pedido' } });
+      const semRotina = comRoteiro({ webhooks: {} });
+      expect(await enviar(semRotina)).toMatchObject({ status: 201, body: { created: true, notified: false } });
+    });
+  });
+
+  it('get do roteiro: a linha do Reels editado traz o vídeo enviado com link assinado', async () => {
+    const deps = comRoteiro({
+      getRequests: vi.fn(async () => [{
+        id: 'req-9', source_item_id: ROTEIRO, target_kind: 'reels_editado', target_bot: 'Reels Editor', comment: null,
+        requested_by: 'Victor', created_at: '2026-12-07T10:00:00Z', recording_path: VIDEO,
+      }]),
+    });
+    const body = (await call({ action: 'get', id: ROTEIRO }, deps)).body as any;
+    expect(deps.signUrls).toHaveBeenCalledWith([VIDEO], expect.any(Number));
+    expect(body.derivatives[2]).toEqual({
+      target_kind: 'reels_editado', target_bot: 'Reels Editor',
+      request: expect.objectContaining({ id: 'req-9', recording_path: VIDEO }),
+      delivered: null,
+      recording: { path: VIDEO, url: `https://signed/${VIDEO}` },
+    });
+  });
+
+  it('notify_request de um pedido de gravação avisa o Reels Editor de novo', async () => {
+    const deps = comRoteiro({
+      getRequest: vi.fn(async () => ({
+        id: 'req-9', source_item_id: ROTEIRO, target_kind: 'reels_editado', target_bot: 'Reels Editor', comment: null,
+        requested_by: 'Victor', created_at: '2026-12-07T10:00:00Z', recording_path: VIDEO,
+      })),
+    });
+    const res = await call({ action: 'notify_request', request_id: 'c2b7e7a4-1f0e-4c3a-9d2b-5e6f7a8b9c0d', reviewer: 'Victor' }, deps);
+    expect(res).toEqual({ status: 200, body: { ok: true, notified: true } });
+    expect((deps.postWebhook as any).mock.calls[0][0]).toBe(URL_EDITOR);
+  });
+});
+
+describe('botWebhooksFromEnv: uma rotina por segredo (BOT_WEBHOOKS e BOT_WEBHOOKS_*)', () => {
+  const A = { url: 'https://bots.example/a', secret: 'segredo-a-0001' };
+  const B = { url: 'https://bots.example/b', secret: 'segredo-b-0002' };
+  const C = { url: 'https://bots.example/c', secret: 'segredo-c-0003' };
+
+  it('junta o BOT_WEBHOOKS com cada BOT_WEBHOOKS_<bot>; outras variáveis ficam de fora', () => {
+    const warn = vi.fn();
+    expect(botWebhooksFromEnv({
+      BOT_WEBHOOKS: JSON.stringify({ 'Carrossel Twitter': A }),
+      BOT_WEBHOOKS_REELS_EDITOR: JSON.stringify({ 'Reels Editor': B }),
+      BOT_WEBHOOKSX: JSON.stringify({ Outro: C }),
+      OTHER: JSON.stringify({ Outro: C }),
+    }, warn)).toEqual({ 'Carrossel Twitter': A, 'Reels Editor': B });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('o segredo de um bot só vale para ele: o BOT_WEBHOOKS_* ganha do BOT_WEBHOOKS no mesmo bot', () => {
+    expect(botWebhooksFromEnv({
+      BOT_WEBHOOKS_REELS_EDITOR: JSON.stringify({ 'Reels Editor': B }),
+      BOT_WEBHOOKS: JSON.stringify({ 'Reels Editor': A, Showrunner: C }),
+    }, vi.fn())).toEqual({ 'Reels Editor': B, Showrunner: C });
+  });
+
+  it('um segredo quebrado não derruba os outros; o log diz qual variável e não mostra o valor', () => {
+    const warn = vi.fn();
+    expect(botWebhooksFromEnv({ BOT_WEBHOOKS: JSON.stringify({ Showrunner: C }), BOT_WEBHOOKS_REELS_EDITOR: '{"Reels Editor": ' + B.secret }, warn))
+      .toEqual({ Showrunner: C });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toMatch(/BOT_WEBHOOKS_REELS_EDITOR/);
+    expect(String(warn.mock.calls[0][0])).not.toContain(B.secret);
   });
 });

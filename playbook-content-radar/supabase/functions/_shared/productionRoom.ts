@@ -5,7 +5,7 @@
 // Sem PIN e sem login (decisão do Felipe, 02/12): o navegador manda o perfil
 // logado no app como `reviewer`, e ele precisa estar em REVIEWERS.
 
-import { BUCKET, CONTENT_KINDS } from './productionInbox.ts';
+import { BUCKET, CONTENT_KINDS, MAX_UPLOAD_BYTES, type StoredObject, UPLOAD_URL_TTL_SECONDS } from './productionInbox.ts';
 import {
   handleIdeaRequest,
   IDEA_REQUEST_ACTIONS,
@@ -42,6 +42,18 @@ export const DERIVATIVE_BOTS = {
 } as const;
 export type DerivativeKind = keyof typeof DERIVATIVE_BOTS;
 export const DERIVATIVE_KINDS = Object.keys(DERIVATIVE_BOTS) as DerivativeKind[];
+
+/**
+ * O Victor grava o roteiro e sobe o vídeo no hub: vira pedido de Reels editado
+ * para o Reels Editor, com o vídeo junto (recording_path). Não sai pelo
+ * request_derivative: sem o vídeo não há o que editar (RPC
+ * request_recording_edit, migração 20261207130000).
+ */
+export const RECORDING_KIND = 'reels_editado';
+export const RECORDING_BOT = 'Reels Editor';
+/** Tipo do vídeo -> extensão do path. O bucket bot-deliveries aceita os dois. */
+const RECORDING_MIMES: Record<string, string> = { 'video/mp4': 'mp4', 'video/quicktime': 'mov' };
+const MB = 1024 * 1024;
 
 export const SIGNED_URL_TTL_SECONDS = 60 * 60;
 export const LIST_LIMIT = 200;
@@ -87,6 +99,8 @@ export type DerivativeInput = {
 };
 
 export type NotifyInput = { request_id: string; reviewer: string };
+export type RecordingUploadInput = { item_id: string; mime: string; size: number; reviewer: string };
+export type RecordingInput = { item_id: string; recording_path: string; comment: string | null; reviewer: string };
 export type EditInput = {
   id: string;
   version: number;
@@ -101,16 +115,20 @@ export type RoomRequest =
   | ({ action: 'review' } & ReviewInput)
   | ({ action: 'request_derivative' } & DerivativeInput)
   | ({ action: 'notify_request' } & NotifyInput)
+  | ({ action: 'recording_upload' } & RecordingUploadInput)
+  | ({ action: 'request_recording' } & RecordingInput)
   | { action: 'news'; since: string }
   | ({ action: 'edit' } & EditInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'news', 'edit'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'news', 'edit'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform'],
   get: ['id'],
   review: ['id', 'version', 'decision', 'comment', 'reviewer', 'cover_path'],
   request_derivative: ['item_id', 'target_kind', 'comment', 'reviewer'],
   notify_request: ['request_id', 'reviewer'],
+  recording_upload: ['item_id', 'mime', 'size', 'reviewer'],
+  request_recording: ['item_id', 'recording_path', 'comment', 'reviewer'],
   news: ['since'],
   edit: ['id', 'version', 'script', 'caption', 'editor'],
 };
@@ -212,6 +230,31 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     return { action, request_id: uuid(body.request_id, 'request_id'), reviewer: reviewerOf(body) };
   }
 
+  if (action === 'recording_upload') {
+    const itemId = uuid(body.item_id, 'item_id');
+    const mime = body.mime;
+    if (typeof mime !== 'string' || !RECORDING_MIMES[mime]) {
+      throw new RoomError('O vídeo precisa ser MP4 ou MOV (mime video/mp4 ou video/quicktime)');
+    }
+    const size = body.size;
+    if (typeof size !== 'number' || !Number.isInteger(size) || size < 1) {
+      throw new RoomError('size deve ser o tamanho do vídeo em bytes');
+    }
+    const reviewer = reviewerOf(body);
+    if (size > MAX_UPLOAD_BYTES) throw new RoomError(tooLarge(size), 413, 'too_large');
+    return { action, item_id: itemId, mime, size, reviewer };
+  }
+
+  if (action === 'request_recording') {
+    const itemId = uuid(body.item_id, 'item_id');
+    const path = body.recording_path;
+    if (typeof path !== 'string' || !recordingPathOf(itemId).test(path)) {
+      throw new RoomError('recording_path deve ser o path devolvido por recording_upload para este roteiro');
+    }
+    const comment = optionalComment(body);
+    return { action, item_id: itemId, recording_path: path, comment, reviewer: reviewerOf(body) };
+  }
+
   // review e edit
   const id = uuid(body.id);
   const version = currentVersion(body.version);
@@ -242,6 +285,17 @@ export function parseRoomRequest(body: unknown): RoomRequest {
   }
   return { action: 'review', id, version, decision: decision as Decision, comment, reviewer, cover_path: coverPath };
 }
+
+function tooLarge(bytes: number): string {
+  return `O vídeo tem ${Math.ceil(bytes / MB)} MB e o limite é ${MAX_UPLOAD_BYTES / MB} MB. Exporte em 1080p ou corte o vídeo e envie de novo.`;
+}
+
+/** Path que recording_upload gera para este roteiro: recordings/<roteiro>/<uuid>.<mp4|mov>. */
+function recordingPathOf(itemId: string): RegExp {
+  return new RegExp(`^recordings/${itemId}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(mp4|mov)$`);
+}
+
+const recordingMime = (path: string) => (path.endsWith('.mov') ? 'video/quicktime' : 'video/mp4');
 
 // ─── formato dos dados ──────────────────────────────────────────────────────
 
@@ -311,6 +365,8 @@ export type RequestRow = {
   comment: string | null;
   requested_by: string;
   created_at: string;
+  /** Só no pedido de Reels editado: o vídeo que o Victor subiu. */
+  recording_path?: string | null;
   created?: boolean;
 };
 export type FacetRow = { status: string; content_kind: string | null; origin_bot: string | null; platform: string | null };
@@ -593,17 +649,17 @@ export async function signWebhook(rawBody: string, secret: string, timestampMs: 
  * válido, = sem aviso para aquele bot, com um aviso no log (só o nome do bot).
  * Nunca lança: o pedido não falha por isso.
  */
-export function parseBotWebhooks(raw: string | undefined | null, warn: (message: string) => void): BotWebhooks {
+export function parseBotWebhooks(raw: string | undefined | null, warn: (message: string) => void, name = 'BOT_WEBHOOKS'): BotWebhooks {
   if (!raw || !raw.trim()) return {};
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    warn('production-room: BOT_WEBHOOKS não é um JSON válido; nenhum bot será avisado na hora');
+    warn(`production-room: ${name} não é um JSON válido; os bots dele não serão avisados na hora`);
     return {};
   }
   if (!isObj(parsed)) {
-    warn('production-room: BOT_WEBHOOKS precisa ser um objeto {"<bot>": {"url", "secret"}}; nenhum bot será avisado na hora');
+    warn(`production-room: ${name} precisa ser um objeto {"<bot>": {"url", "secret"}}; os bots dele não serão avisados na hora`);
     return {};
   }
   const out: BotWebhooks = {};
@@ -611,12 +667,22 @@ export function parseBotWebhooks(raw: string | undefined | null, warn: (message:
     const url = isObj(entry) ? entry.url : undefined;
     const secret = isObj(entry) && typeof entry.secret === 'string' ? entry.secret.trim() : '';
     if (typeof url !== 'string' || !/^https:\/\/\S+$/.test(url) || !secret || !validSecret(secret)) {
-      warn(`production-room: BOT_WEBHOOKS de "${bot}" precisa de url https e secret; esse bot não será avisado na hora`);
+      warn(`production-room: ${name} de "${bot}" precisa de url https e secret; esse bot não será avisado na hora`);
       continue;
     }
     out[bot] = { url, secret };
   }
   return out;
+}
+
+/**
+ * Junta as rotinas de todos os segredos BOT_WEBHOOKS e BOT_WEBHOOKS_<bot>.
+ * Um segredo por bot deixa trocar a rotina de um sem reescrever (nem ler) as
+ * dos outros. No mesmo bot, o BOT_WEBHOOKS_* ganha do BOT_WEBHOOKS.
+ */
+export function botWebhooksFromEnv(env: Record<string, string | undefined>, warn: (message: string) => void): BotWebhooks {
+  const perBot = Object.keys(env).filter((k) => k.startsWith('BOT_WEBHOOKS_')).sort();
+  return Object.assign({}, ...['BOT_WEBHOOKS', ...perBot].map((name) => parseBotWebhooks(env[name], warn, name)));
 }
 
 export function webhookPayload(request: RequestRow, roteiro: Pick<ItemRow, 'code' | 'title'>): WebhookPayload {
@@ -724,6 +790,12 @@ export type RoomDeps = {
   editText(input: EditInput): Promise<ItemRow>;
   /** Pedidos a partir de uma ideia curtida (quadro Lead Magnet): ideaRequests.ts. */
   ideaRequests?: IdeaRequestDeps;
+  /** Link de upload assinado no bucket, para o navegador fazer o PUT do vídeo direto. */
+  createSignedUploadUrl(path: string): Promise<{ signedUrl: string; token: string }>;
+  /** Tamanho e tipo de um arquivo do bucket, ou null se ele não está lá. */
+  statObject(path: string): Promise<StoredObject | null>;
+  /** Chama public.request_recording_edit (idempotente). Erro do banco sobe com `code`. */
+  requestRecording(input: RecordingInput): Promise<RequestRow & { created: boolean }>;
 };
 
 export type RoomResponse = { status: number; body: Record<string, unknown> };
@@ -786,6 +858,7 @@ const requestSummary = (r: RequestRow) => ({
   comment: r.comment,
   requested_by: r.requested_by,
   created_at: r.created_at,
+  ...(r.recording_path ? { recording_path: r.recording_path } : {}),
 });
 
 /**
@@ -793,18 +866,25 @@ const requestSummary = (r: RequestRow) => ({
  * já mandou). A entrega é o filho de mesmo code e content_kind: o upsert_item
  * do bot liga ao roteiro pelo code (parent_id). Fora de roteiro, lista vazia.
  */
-export function derivativesOf(item: ItemRow, children: ItemRow[], requests: RequestRow[]) {
+export function derivativesOf(item: ItemRow, children: ItemRow[], requests: RequestRow[], signed: Record<string, string> = {}) {
   if (item.content_kind !== 'roteiro' || !item.code) return [];
-  return DERIVATIVE_KINDS.map((kind) => {
+  const line = (kind: string, bot: string) => {
     const request = requests.find((r) => r.target_kind === kind);
     const delivered = children.find((c) => c.content_kind === kind && c.code === item.code);
     return {
       target_kind: kind,
-      target_bot: DERIVATIVE_BOTS[kind],
+      target_bot: bot,
       request: request ? requestSummary(request) : null,
       delivered: delivered ? toCard(delivered, null, 0) : null,
     };
-  });
+  };
+  // A gravação do Victor: a linha leva o vídeo que ele subiu, para assistir.
+  const recording = line(RECORDING_KIND, RECORDING_BOT);
+  const path = recording.request?.recording_path;
+  return [
+    ...DERIVATIVE_KINDS.map((kind) => line(kind, DERIVATIVE_BOTS[kind])),
+    { ...recording, recording: path ? { path, url: signed[path] ?? null } : null },
+  ];
 }
 
 async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
@@ -824,6 +904,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
   const collect = (atts: unknown) => sortedAttachments(atts).forEach((a) => isStored(a) && paths.add(a.path as string));
   collect(item.attachments);
   versions.forEach((v) => collect(v.snapshot?.attachments));
+  requests.forEach((r) => r.recording_path && paths.add(r.recording_path));
   const signed = paths.size ? await deps.signUrls([...paths], SIGNED_URL_TTL_SECONDS) : {};
 
   const reviewCount = reviews.length;
@@ -854,7 +935,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
       reviews: [...reviews].sort((a, b) => b.created_at.localeCompare(a.created_at)),
       parent: parent ? toCard(parent, null, 0) : null,
       children: children.map((c) => toCard(c, null, 0)),
-      derivatives: derivativesOf(item, children, requests),
+      derivatives: derivativesOf(item, children, requests, signed),
       signed_url_ttl: SIGNED_URL_TTL_SECONDS,
     },
   };
@@ -923,18 +1004,21 @@ async function save(write: () => Promise<ItemRow>, failMessage?: string): Promis
   return { status: 200, body: { ok: true, item: toCard(saved, null, 0) } };
 }
 
-async function requestDerivative(deps: RoomDeps, input: DerivativeInput): Promise<RoomResponse> {
+/**
+ * Grava o pedido e, se ele é novo, acorda o bot. Pedir de novo o mesmo tipo
+ * não é erro: devolve o pedido que já existe, sem avisar de novo.
+ */
+async function saveRequest(deps: RoomDeps, itemId: string, write: () => Promise<RequestRow & { created: boolean }>): Promise<RoomResponse> {
   let saved: RequestRow & { created: boolean };
   try {
-    saved = await deps.requestDerivative(input);
+    saved = await write();
   } catch (error) {
     return reviewErrorToResponse(error, 'Erro interno ao gravar o pedido');
   }
-  // Pedir de novo o mesmo tipo não é erro: devolve o pedido que já existe, sem avisar de novo.
   let notified = false;
   if (saved.created) {
     try {
-      const roteiro = await deps.getItem(input.item_id);
+      const roteiro = await deps.getItem(itemId);
       if (roteiro) notified = await notifyBot(deps, saved.target_bot, webhookPayload(saved, roteiro));
     } catch {
       deps.warn('production-room: não consegui ler o roteiro para avisar o bot; o pedido ficou gravado');
@@ -944,6 +1028,41 @@ async function requestDerivative(deps: RoomDeps, input: DerivativeInput): Promis
     status: saved.created ? 201 : 200,
     body: { ok: true, created: saved.created, notified, request: requestSummary(saved) },
   };
+}
+
+/** Link para o navegador subir o vídeo gravado direto no bucket (sem passar pela função). */
+async function recordingUpload(deps: RoomDeps, input: RecordingUploadInput): Promise<RoomResponse> {
+  const item = await deps.getItem(input.item_id);
+  if (!item || !item.origin_bot) return fail(404, 'Roteiro não encontrado', 'not_found');
+  if (item.content_kind !== 'roteiro' || !item.code) {
+    return fail(400, 'A gravação vai num roteiro com code', 'invalid');
+  }
+  const path = `recordings/${item.id}/${crypto.randomUUID()}.${RECORDING_MIMES[input.mime]}`;
+  const signed = await deps.createSignedUploadUrl(path);
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      path,
+      upload_url: signed.signedUrl,
+      token: signed.token,
+      method: 'PUT',
+      headers: { 'content-type': input.mime },
+      expires_in: UPLOAD_URL_TTL_SECONDS,
+      max_bytes: MAX_UPLOAD_BYTES,
+    },
+  };
+}
+
+/** Depois do PUT: confere que o vídeo chegou e vira pedido para o Reels Editor. */
+async function requestRecording(deps: RoomDeps, input: RecordingInput): Promise<RoomResponse> {
+  const stored = await deps.statObject(input.recording_path);
+  if (!stored) return fail(404, 'O vídeo não chegou no hub. Envie de novo.', 'missing_upload');
+  if (stored.size > MAX_UPLOAD_BYTES) return fail(413, tooLarge(stored.size), 'too_large');
+  if (stored.mime && stored.mime !== recordingMime(input.recording_path)) {
+    return fail(400, `O vídeo foi enviado como ${stored.mime}; envie de novo como MP4 ou MOV.`, 'invalid');
+  }
+  return await saveRequest(deps, input.item_id, () => deps.requestRecording(input));
 }
 
 /**
@@ -1003,7 +1122,15 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
     }
     case 'request_derivative': {
       const { action: _action, ...rest } = req;
-      return await requestDerivative(deps, rest);
+      return await saveRequest(deps, rest.item_id, () => deps.requestDerivative(rest));
+    }
+    case 'recording_upload': {
+      const { action: _action, ...rest } = req;
+      return await recordingUpload(deps, rest);
+    }
+    case 'request_recording': {
+      const { action: _action, ...rest } = req;
+      return await requestRecording(deps, rest);
     }
     case 'notify_request': {
       const { action: _action, ...rest } = req;
