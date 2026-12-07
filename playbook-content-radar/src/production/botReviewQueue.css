@@ -517,3 +517,16 @@
 .idea-production-workspace.brq .brq-derivative-copy small.brq-derivative-progress{display:block;color:#40536a;font-weight:650}
 .idea-production-workspace.brq .brq-derivative-copy small.brq-derivative-progress.is-bloqueado{color:var(--vote-red,#b42318)}
 .idea-production-workspace.brq .brq-derivative-copy .ipw-inline-link{align-self:flex-start;margin-top:2px;font-size:12px}
+
+/* Versão nova depois de ajuste ou reprovação: selo no cartão, faixa no item e linha do sino. */
+.idea-production-workspace.brq .brq-returned{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;margin-top:4px;padding:2px 8px;border-radius:999px;background:var(--vote-green-bg);color:var(--vote-green);font-size:11px;font-weight:800;white-space:nowrap}
+.idea-production-workspace.brq .brq-grid-body .brq-returned{margin-top:6px}
+.idea-production-workspace.brq .brq-revision-note{display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:10px 14px;border:1px solid var(--vote-green);border-radius:var(--radius-sm);background:var(--vote-green-bg);color:var(--linkedin-dark-gray);font-size:14px;line-height:1.45}
+.idea-production-workspace.brq .brq-revision-note>svg{flex:0 0 auto;color:var(--vote-green)}
+.idea-production-workspace.brq .brq-revision-note>span{flex:1 1 auto;min-width:0}
+.idea-production-workspace.brq .brq-revision-note>button{flex:0 0 auto;white-space:nowrap}
+.idea-production-workspace.brq .brq-news-panel li button.is-revision .brq-news-what{color:var(--vote-green)}
+@media (max-width:640px){
+  .idea-production-workspace.brq .brq-revision-note{flex-wrap:wrap}
+  .idea-production-workspace.brq .brq-revision-note>span{flex-basis:calc(100% - 30px)}
+}

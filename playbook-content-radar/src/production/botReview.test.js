@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
-  versionDiff, youtubeId, decisionToast, newsLine, nextStep, timelineLabel,
+  versionDiff, youtubeId, decisionToast, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
   RECORDING_KIND, RECORDING_MAX_BYTES, recordingMime, recordingPayload, recordingProblem,
 } from './botReview.js';
 
@@ -142,9 +142,41 @@ describe('andamento e novidades', () => {
       .toEqual({ title: 'Bot travou', detail: 'Reels Avatar: sem roteiro', tone: 'bad' });
     expect(timelineLabel({ kind: 'publicado', url: 'javascript:alert(1)' }).url).toBeNull();
     expect(newsLine({ kind: 'nova_versao', version: 3, code: 'C1', title: 'T', origin_bot: 'Carrossel Twitter' }))
-      .toEqual({ what: 'Nova versão para revisar (v3)', detail: 'Carrossel Twitter', title: 'C1 · T' });
+      .toEqual({ what: 'Versão 3 pronta para revisar', detail: 'Carrossel Twitter', title: 'C1 · T', revision: true });
     expect(newsLine({ kind: 'nova_versao', version: 1, code: 'R03', title: 'R03 - post', origin_bot: 'X' }))
-      .toMatchObject({ what: 'Novo para revisar', title: 'R03 - post' });
+      .toMatchObject({ what: 'Novo para revisar', title: 'R03 - post', revision: false });
+  });
+});
+
+describe('versão nova depois da decisão', () => {
+  const returned = (decision) => ({ from_version: 1, decision, reviewer: 'Victor', at: '2026-12-01T12:00:00Z' });
+
+  it('returnedLabel: selo do cartão só para versão que voltou e ainda espera o Victor', () => {
+    expect(returnedLabel({ version: 2, status: 'Aguardando Victor', returned: returned('adjust') })).toBe('Ajuste feito · v2');
+    expect(returnedLabel({ version: 3, status: 'Aguardando Victor', returned: returned('reject') })).toBe('Refeito · v3');
+    // Victor reescreveu o texto com o item em Ajustar: o bot ainda não refez.
+    expect(returnedLabel({ version: 2, status: 'Ajustar', returned: returned('adjust') })).toBeNull();
+    expect(returnedLabel({ version: 2, status: 'Aguardando Victor', returned: null })).toBeNull();
+    expect(returnedLabel({ version: 1, status: 'Aguardando Victor' })).toBeNull();
+  });
+
+  const item = { version: 2, origin_bot: 'Reels Editor', status: 'Aguardando Victor' };
+  const diff = (over = {}) => ({ previousVersion: 1, currentVersion: 2, fields: [], trigger: null, editedBy: null, ...over });
+  const trigger = (decision) => ({ version: 1, decision, reviewer: 'Victor', comment: 'Corta o início', created_at: '2026-12-01T12:00:00Z' });
+
+  it('revisionNotice: diz quem refez e depois de quê', () => {
+    expect(revisionNotice(item, diff({ trigger: trigger('adjust') }), [trigger('adjust')]))
+      .toMatch(/^Versão 2 pronta: o Reels Editor refez depois do ajuste que Victor pediu em \d{2}\/12/);
+    expect(revisionNotice(item, diff({ trigger: trigger('reject') }), []))
+      .toMatch(/^Versão 2 pronta: o Reels Editor refez depois que Victor reprovou a versão 1 em /);
+    expect(revisionNotice(item, diff({ editedBy: 'Felipe' }), [])).toBe('Versão 2: Felipe reescreveu o texto da versão 1.');
+    expect(revisionNotice(item, diff(), [])).toBe('Versão 2: o Reels Editor mandou uma versão nova.');
+  });
+
+  it('revisionNotice: some depois que alguém decide sobre a versão atual, e não existe na v1', () => {
+    expect(revisionNotice(item, diff({ trigger: trigger('adjust') }), [trigger('adjust'), { ...trigger('approve'), version: 2 }])).toBeNull();
+    expect(revisionNotice({ ...item, version: 1 }, null, [])).toBeNull();
+    expect(revisionNotice(item, null, [])).toBeNull();
   });
 });
 

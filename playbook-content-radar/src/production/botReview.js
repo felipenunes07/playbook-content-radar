@@ -405,16 +405,41 @@ export const NEWS_LABELS = {
   bloqueado: 'Bot travou',
 };
 
-/** Uma linha do sino de novidades. */
+/** Uma linha do sino de novidades. revision: versão nova de algo que já foi revisto. */
 export function newsLine(row) {
+  const revision = row.kind === 'nova_versao' && row.version > 1;
   const what = row.kind !== 'nova_versao' ? NEWS_LABELS[row.kind] || row.kind
-    : row.version > 1 ? `${NEWS_LABELS.nova_versao} (v${row.version})` : 'Novo para revisar';
+    : revision ? `Versão ${row.version} pronta para revisar` : 'Novo para revisar';
   let detail = row.origin_bot || '';
   if (row.kind === 'agendado' && row.detail) detail = `para ${formatDateTime(row.detail)}`;
   if (row.kind === 'bloqueado' && row.detail) detail = `${row.origin_bot}: ${row.detail}`;
   // Os bots costumam pôr o code no título ("R03 - ..."): não repete.
   const prefix = row.code && !String(row.title || '').startsWith(row.code) ? `${row.code} · ` : '';
-  return { what, detail, title: `${prefix}${row.title}` };
+  return { what, detail, title: `${prefix}${row.title}`, revision };
+}
+
+/** Selo do cartão: o bot refez depois de um ajuste ou reprovação e a versão espera o Victor. */
+export function returnedLabel(card) {
+  const r = card?.returned;
+  if (!r || card.version <= 1 || card.status !== QUEUE_STATUS) return null;
+  return `${r.decision === 'adjust' ? 'Ajuste feito' : 'Refeito'} · v${card.version}`;
+}
+
+/**
+ * Faixa no topo do item: de onde veio a versão atual. Só enquanto ninguém
+ * decidiu sobre ela; depois o "O que mudou" continua mais abaixo.
+ */
+export function revisionNotice(item, diff, reviews) {
+  if (!item || !diff || item.version <= 1) return null;
+  if ((reviews || []).some((r) => r.version === item.version)) return null;
+  const v = `Versão ${diff.currentVersion}`;
+  if (diff.editedBy) return `${v}: ${diff.editedBy} reescreveu o texto da versão ${diff.previousVersion}.`;
+  const t = diff.trigger;
+  if (!t) return `${v}: o ${item.origin_bot} mandou uma versão nova.`;
+  const when = formatDateTime(t.created_at);
+  return t.decision === 'adjust'
+    ? `${v} pronta: o ${item.origin_bot} refez depois do ajuste que ${t.reviewer} pediu em ${when}.`
+    : `${v} pronta: o ${item.origin_bot} refez depois que ${t.reviewer} reprovou a versão ${diff.previousVersion} em ${when}.`;
 }
 
 const NEWS_WINDOW_MS = 7 * 24 * 3600_000;

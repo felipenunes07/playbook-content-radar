@@ -34,7 +34,7 @@ Pedido do Victor no Squad Sync de 04/12: reescrever o roteiro e a legenda com as
 
 | Ação | Campos | Devolve |
 |---|---|---|
-| `list` | `status`, `content_kind`, `origin_bot`, `platform` (todos opcionais) | Até 200 itens de bot, mais recentes primeiro, com os campos do cartão, a contagem de revisões e a capa (primeira imagem, com link assinado, ou a `cover_url`). Também devolve a contagem por status e as listas de bots e plataformas para os filtros. |
+| `list` | `status`, `content_kind`, `origin_bot`, `platform` (todos opcionais) | Até 200 itens de bot, mais recentes primeiro, com os campos do cartão, a contagem de revisões, a capa (primeira imagem, com link assinado, ou a `cover_url`) e `returned`: `{ from_version, decision, reviewer, at }` quando a versão atual veio depois de um ajuste ou reprovação na anterior e ninguém decidiu sobre ela ainda (senão `null`). Também devolve a contagem por status e as listas de bots e plataformas para os filtros. |
 | `get` | `id` | O item completo, com link assinado de 1 hora para cada mídia do bucket `bot-deliveries`, as versões anteriores (com as mídias delas assinadas), as revisões e o roteiro pai ou os itens filhos (`parent_id`). |
 | `review` | `id`, `version`, `decision` (`approve`, `adjust`, `reject`), `comment`, `reviewer` | O item com o status novo e `notified` (quem foi acordado na hora: `Showrunner` sempre, `Social Media` quando aprova um post; `false` = vê na próxima leitura). Veja "Aviso de decisão" em production-inbox.md. |
 | `edit` | `id`, `version`, `script`, `caption`, `editor` (os dois textos sempre vão; vazio ou `null` apaga) | O item na versão nova. |
@@ -65,6 +65,7 @@ Migração: `supabase/migrations/20261207130000_gravacao_do_victor.sql` (coluna 
 - Carrossel: imagens na ordem, deslizáveis, com contador `1/7`.
 - YouTube: embutido por `youtube-nocookie.com`. Google Drive: embutido por `/preview` (o arquivo precisa estar compartilhado como "qualquer pessoa com o link").
 - "O que mudou": quando o item está na versão 2 ou mais, a versão anterior aparece ao lado da atual, só com o que mudou, junto com o comentário que pediu a mudança.
+- Versão nova depois de um ajuste: o cartão da fila ganha o selo "Ajuste feito · v2" ("Refeito" se foi reprovado), o sino mostra "Versão 2 pronta para revisar" em verde e o topo do item diz quem refez e depois de quê, com o botão "Ver o que mudou" que desce até a comparação. O selo e a faixa somem quando alguém decide sobre a versão nova.
 
 ## Modo demonstração (só no `npm run dev`)
 

@@ -58,7 +58,7 @@ function deps(): RoomDeps {
       return data ?? [];
     },
     async reviewItemIds(itemIds) {
-      const { data, error } = await client.from('content_reviews').select('item_id, version, created_at').in('item_id', itemIds);
+      const { data, error } = await client.from('content_reviews').select('item_id, version, created_at, decision, reviewer').in('item_id', itemIds);
       if (error) throw error;
       return data ?? [];
     },
