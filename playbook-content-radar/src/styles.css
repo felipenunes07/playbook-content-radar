@@ -338,8 +338,45 @@ button:active {
 .nav-group {
   display: flex;
   flex-direction: column;
-  gap: 6px; /* Spacious buttons spacing */
+  gap: 22px;
   flex: 1;
+}
+
+/* Blocos do menu (Content Studio, Comercial, Time): título pequeno e os itens. */
+.nav-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nav-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 5px 10px 5px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: left;
+  color: #94a3b8;
+}
+
+.nav-section-title:hover {
+  background: #f3f3f3;
+  color: var(--linkedin-dark-gray);
+}
+
+/* Clicar no título recolhe o bloco; a seta vira para o lado. */
+.nav-section-chevron {
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.nav-section-title[aria-expanded="false"] .nav-section-chevron {
+  transform: rotate(-90deg);
 }
 
 .nav-link {
@@ -389,14 +426,8 @@ button:active {
   padding-top: 18px;
 }
 
-.sidebar-votes-section h3 {
-  font-size: 11px;
-  text-transform: uppercase;
-  color: rgba(0, 0, 0, 0.75);
-  font-weight: 800;
-  margin-bottom: 12px;
-  letter-spacing: 0.06em;
-  padding: 0 4px;
+.sidebar-votes-section .nav-section-title {
+  margin-bottom: 8px;
 }
 
 .sidebar-vote-items {
@@ -3179,6 +3210,22 @@ kbd {
     min-width: 68px;
     font-size: 9px;
     gap: 2px;
+  }
+
+  /* Início de cada bloco do menu (Comercial, Time e o Trocar): traço fino à esquerda. */
+  .mobile-nav-item.starts-group {
+    position: relative;
+    margin-left: 9px;
+  }
+
+  .mobile-nav-item.starts-group::before {
+    content: '';
+    position: absolute;
+    left: -5px;
+    top: 16px;
+    bottom: 16px;
+    width: 1px;
+    background: rgba(0, 0, 0, 0.1);
   }
 }
 
