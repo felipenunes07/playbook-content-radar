@@ -204,6 +204,8 @@
 .idea-production-workspace.brq .ipw-work-rail{position:sticky;top:16px;align-self:start;display:flex;flex-direction:column;max-height:calc(100vh - 32px);border-right:0}
 .idea-production-workspace.brq .ipw-work-list{flex:1 1 auto;min-height:0;max-height:none}
 .idea-production-workspace.brq .ipw-focus-area{border-left:1px solid var(--ipw-line)}
+/* até 900px o app tem barra fixa em cima (56px) e menu embaixo: a coluna fica entre os dois */
+@media(max-width:900px){.idea-production-workspace.brq .ipw-work-rail{top:68px;max-height:calc(100vh - 150px)}}
 
 /* cabeçalho do detalhe: título no tamanho de leitura, não de capa */
 .idea-production-workspace.brq .brq-inspector .ipw-inspector-header{padding:20px 30px 16px}
