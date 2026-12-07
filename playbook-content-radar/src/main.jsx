@@ -20,6 +20,7 @@ import { pathToMetricsSection, sectionToMetricsPath } from './contentMetrics/rou
 import { filterContent, contasInativas, semContasInativas } from './contentMetrics/analytics.js';
 import { CURATORS, TEAM_MEMBERS } from './teamConfig.js';
 import { createProductionRoomApi } from './production/productionRoomApi.js';
+import { createIdeaRequestApi } from './production/ideaRequestApi.js';
 import LinkedinIcon from './LinkedinIcon.jsx';
 import { MobileNav, NavSectionHeader, SidebarNav, navSectionsFor, useCollapsedSections } from './appNav.jsx';
 
@@ -29,6 +30,8 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 // Revisão dos conteúdos dos bots na Sala de Produção (Edge Function production-room).
 const productionRoomApi = createProductionRoomApi(supabase);
+// Pedido ao bot Lead Magnet a partir de uma pauta curtida (mesma Edge Function).
+const ideaRequestApi = createIdeaRequestApi(supabase);
 const ContentMetricsWorkspace = React.lazy(() => import('./contentMetrics/ContentMetricsWorkspace.jsx'));
 const PipelineBoard = React.lazy(() => import('./pipeline/PipelineBoard.jsx'));
 const NotionDevelopmentBoard = React.lazy(() => import('./notionDevelopment/NotionDevelopmentBoard.jsx'));
@@ -1373,6 +1376,8 @@ function App({ roomApiOverride = null, initialUser = null }) {
                 updateState={updateState}
                 onOpenStudio={(idea) => setStudioIdea(idea)}
                 onSchedule={(idea) => setSchedulingIdea(idea)}
+                ideaApi={isDemo ? null : ideaRequestApi}
+                onOpenBotReview={() => leaveMetrics('bot-review')}
               />
             </React.Suspense>
           )}

@@ -11,7 +11,7 @@ export class RoomApiError extends Error {
   }
 }
 
-async function readError(error) {
+export async function readError(error) {
   // supabase-js põe a Response em error.context quando a função responde != 2xx.
   const response = error?.context;
   let body = null;

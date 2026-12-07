@@ -447,6 +447,82 @@
   .pqb-undo { bottom: calc(76px + env(safe-area-inset-bottom)); }
 }
 
+/* ─── bot Lead Magnet ────────────────────────────────────────────────────── */
+
+.pqb-card-text small.pqb-card-bot {
+  color: var(--pqb-blue);
+  font-weight: 600;
+}
+
+.pqb-card-primary:disabled,
+.pqb-btn:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.pqb-bot-block > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pqb-bot-block > p { color: var(--pqb-ink); }
+.pqb-bot-block > p + p,
+.pqb-bot-block > p + .pqb-btn,
+.pqb-bot-block > .pqb-bot-field + .pqb-btn { margin-top: 10px; }
+
+.pqb-bot-note {
+  padding-left: 10px;
+  border-left: 3px solid var(--pqb-line);
+  color: var(--pqb-muted) !important;
+  font-style: italic;
+}
+
+.pqb-bot-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  color: var(--pqb-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pqb-bot-field textarea {
+  width: 100%;
+  min-height: 72px;
+  padding: 9px 11px;
+  border: 1px solid #d5dee8;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--pqb-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.pqb-bot-field textarea:focus {
+  outline: none;
+  border-color: var(--pqb-blue);
+  box-shadow: 0 0 0 3px rgba(10, 102, 194, 0.12);
+}
+
+.pqb-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 10px 12px 10px 14px;
+  border: 1px solid #f1c7c2;
+  border-radius: 10px;
+  background: #fff7f6;
+  color: #b42318;
+  font-size: 13px;
+}
+
 /* ─── tema escuro ────────────────────────────────────────────────────────── */
 /* Fica aqui, e não em themeDark.css, porque só a Produção usa .pqb-workspace. */
 
@@ -497,3 +573,6 @@
 .app-shell.theme-dark .pqb-stage.scheduled { background: rgba(167, 139, 250, 0.14); color: #c4b5fd; }
 .app-shell.theme-dark .pqb-undo { background: var(--cl-panel-3); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); color: var(--cl-text); }
 .app-shell.theme-dark .pqb-undo button { color: var(--cl-accent); }
+.app-shell.theme-dark .pqb-bot-field textarea { border-color: var(--cl-line-strong); background: var(--cl-panel-2); color: var(--cl-text); }
+.app-shell.theme-dark .pqb-bot-field textarea:focus { border-color: var(--cl-accent); box-shadow: 0 0 0 3px var(--cl-accent-bg); }
+.app-shell.theme-dark .pqb-error { border-color: rgba(248, 113, 113, 0.3); background: rgba(248, 113, 113, 0.1); color: var(--cl-red); }

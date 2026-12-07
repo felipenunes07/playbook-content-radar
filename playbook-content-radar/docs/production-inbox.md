@@ -336,6 +336,27 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
 - Um roteiro tem no máximo um pedido por tipo. O Victor pedir de novo não cria pedido novo.
 - O pedido não aprova nem muda o roteiro.
 
+#### Pedidos a partir de uma ideia: bot Lead Magnet
+
+No quadro **Lead Magnet** (o antigo Produção), o Victor curte um lead magnet de outra pessoa e pede ao bot **Lead Magnet** a nossa versão dele. Esses pedidos chegam pela mesma ação `requests`, misturados aos de roteiro na ordem em que foram feitos, mas trazem `ideia` no lugar de `roteiro` e dizem como entregar em `deliver_as`:
+
+```json
+{ "request_id": "…", "created_at": "2026-12-06T20:14:03.52+00:00", "target_kind": "lead_magnet",
+  "comment": "Foco em SDR B2B", "requested_by": "Victor", "delivered": false,
+  "deliver_as": { "code": "LM-0A1B2C3D", "content_kind": "roteiro" },
+  "ideia": { "id": "…", "title": "BYE BYE SDR agencies…", "linkedin_url": "https://www.linkedin.com/posts/…",
+    "summary": "texto do post original", "playbook_angle": "ângulo que a Playbook quer", "category": "Vendas",
+    "source_author": "Zane Czepek", "author_headline": null, "image_url": "https://…" } }
+```
+
+- Entregue com `upsert_item` usando **exatamente** o `code` e o `content_kind` de `deliver_as`: `script` com o material do lead magnet, `caption` com o post que oferece o material. Arquivos (PDF, capa) vão por `request_upload` + `attach_file`, como em qualquer item.
+- A entrega cai na Revisão dos bots com status **Aguardando Victor**, e o quadro Lead Magnet mostra "Bot entregou" no card da pauta.
+- `delivered: true`: já existe roteiro com esse `code`. Para mudar, reenvie o item normalmente (nasce a versão seguinte).
+- Uma ideia tem no máximo um pedido. O Victor pedir de novo não cria pedido novo.
+- Na hora do pedido, a função acorda o bot pela rotina de webhook dele com o evento `pedido_da_ideia` (`request_id`, `code`, `target_kind`, `title`, `linkedin_url`, `comment`, `requested_by`).
+
+Para ligar o bot Lead Magnet: a chave dele entra no segredo `BOT_INBOX_KEYS` com o nome `Lead Magnet`, e a rotina de webhook no `BOT_WEBHOOKS` com o mesmo nome.
+
 ### Ação `list_approved`: o que está pronto para agendar
 
 Para o Social Media | Instagram. Devolve os itens com status **Aprovado**, por data sugerida (`publish_date`; sem data por último).
