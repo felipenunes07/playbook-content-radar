@@ -350,7 +350,9 @@ describe('Capas e vídeo de referência', () => {
     // O seletor fica em cima da prévia: a capa aparece no card 1 logo abaixo, no tamanho real.
     const carousel = within(dialog).getByLabelText(/Carrossel com/);
     expect(picker.compareDocumentPosition(carousel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(picker).getByText(/Escolha uma das 3 capas para aprovar/)).toBeInTheDocument();
+    expect(within(picker).getByText('Escolha 1 de 3')).toBeInTheDocument();
+    // Miniatura de verdade em cada opção, não só número.
+    expect(options[0].querySelector('img')).toHaveAttribute('src', 'https://signed/capa1.png');
     // Antes de escolher: carrossel só com os 2 cards, e Aprovar travado.
     expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/2');
     const approve = within(dialog).getByRole('button', { name: /Aprovar/ });
@@ -359,7 +361,7 @@ describe('Capas e vídeo de referência', () => {
 
     fireEvent.click(options[1]);
     expect(options[1]).toHaveAttribute('aria-checked', 'true');
-    expect(within(picker).getByText('Opção 2 de 3 é a capa · card 1 abaixo')).toBeInTheDocument();
+    expect(within(picker).getByText('Opção 2')).toBeInTheDocument();
     expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/3');
     expect(within(dialog).getByAltText('Imagem 1 de 3')).toHaveAttribute('src', 'https://signed/capa2.png');
     expect(within(dialog).getByTestId('cover-tag')).toHaveTextContent('Capa');
@@ -370,22 +372,26 @@ describe('Capas e vídeo de referência', () => {
     }));
   });
 
-  it('setas passam pelas capas em ordem: sem escolha, a próxima é a 1; clicar na escolhida desfaz', async () => {
+  it('comparar lado a lado: abre todas grandes, um clique escolhe e fecha; clicar na escolhida desfaz', async () => {
     render(<BotReviewQueue api={api()} currentUser="Victor" />);
     const dialog = await openCard('C20 capas');
     const picker = within(dialog).getByRole('region', { name: 'Escolha a capa' });
+    fireEvent.click(within(picker).getByRole('button', { name: /Comparar lado a lado/ }));
+    const compare = screen.getByRole('dialog', { name: 'Comparar capas' });
+    const cards = within(compare).getAllByRole('button', { name: /Usar a opção \d como capa/ });
+    expect(cards).toHaveLength(3);
+    expect(cards[2].querySelector('img')).toHaveAttribute('src', 'https://signed/capa3.png');
+    fireEvent.click(cards[2]);
+    expect(screen.queryByRole('dialog', { name: 'Comparar capas' })).not.toBeInTheDocument();
     const options = within(picker).getAllByRole('radio');
-    const next = within(picker).getByRole('button', { name: 'Próxima capa' });
-    fireEvent.click(next);
-    expect(options[0]).toHaveAttribute('aria-checked', 'true');
-    expect(within(dialog).getByAltText('Imagem 1 de 3')).toHaveAttribute('src', 'https://signed/capa1.png');
-    fireEvent.click(next);
-    fireEvent.click(next);
     expect(options[2]).toHaveAttribute('aria-checked', 'true');
-    expect(next).toBeDisabled();
-    fireEvent.click(within(picker).getByRole('button', { name: 'Capa anterior' }));
-    expect(options[1]).toHaveAttribute('aria-checked', 'true');
-    fireEvent.click(options[1]);
+    expect(within(dialog).getByAltText('Imagem 1 de 3')).toHaveAttribute('src', 'https://signed/capa3.png');
+    // Esc fecha só a comparação, não o card aberto.
+    fireEvent.click(within(picker).getByRole('button', { name: /Comparar lado a lado/ }));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Comparar capas' })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('region', { name: 'Escolha a capa' })).toBeInTheDocument();
+    fireEvent.click(options[2]);
     expect(options.every((o) => o.getAttribute('aria-checked') === 'false')).toBe(true);
     expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/2');
   });

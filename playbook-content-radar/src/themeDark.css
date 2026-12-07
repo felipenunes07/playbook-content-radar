@@ -309,21 +309,39 @@
 .app-shell.theme-dark .brq .brq-text-head>span { color: var(--cl-muted); }
 .app-shell.theme-dark .brq .brq-edit-start { border-color: var(--cl-line-strong); background: var(--cl-panel-3); color: var(--cl-accent); }
 .app-shell.theme-dark .brq .brq-edit-start:hover { border-color: var(--cl-accent); background: var(--cl-accent-bg); }
-.app-shell.theme-dark .brq .brq-text-empty, .app-shell.theme-dark .brq .brq-edit-bar>small { color: var(--cl-muted); }
-.app-shell.theme-dark .brq .brq-edit { border-bottom-color: var(--cl-line); }
-.app-shell.theme-dark .brq .brq-edit-field>span { color: var(--cl-text); }
-.app-shell.theme-dark .brq .brq-edit-field textarea { border-color: var(--cl-line-strong); background: var(--cl-panel-2); color: var(--cl-text); color-scheme: dark; }
+.app-shell.theme-dark .brq .brq-text-empty { color: var(--cl-muted); }
 
 /* a lista virou coluna fixa: devolve as bordas de painel no escuro */
 .app-shell.theme-dark .brq .ipw-workspace .ipw-work-rail { border-right: 1px solid var(--cl-line); }
 .app-shell.theme-dark .brq .ipw-workspace .ipw-focus-area { border-left: 1px solid var(--cl-line); }
-/* seletor de capa */
-.app-shell.theme-dark .brq .brq-cover-picker { border-color: var(--cl-line-strong); background: var(--cl-panel-2); }
-.app-shell.theme-dark .brq .brq-cover-picker.is-pending { border-color: rgba(245, 180, 90, .45); background: rgba(245, 180, 90, .08); }
-.app-shell.theme-dark .brq .brq-cover-label { color: var(--cl-text); }
-.app-shell.theme-dark .brq .brq-cover-pill,
-.app-shell.theme-dark .brq .brq-cover-steps button { border-color: var(--cl-line-strong); background: var(--cl-panel-3); color: var(--cl-text); }
-.app-shell.theme-dark .brq .brq-cover-pill:hover:not(:disabled) { border-color: var(--cl-accent); color: var(--cl-accent); }
-.app-shell.theme-dark .brq .brq-cover-pill.is-selected { border-color: var(--cl-green); background: var(--cl-green); color: #0c0c10; }
-.app-shell.theme-dark .brq .brq-cover-status { color: var(--cl-text-2); }
-.app-shell.theme-dark .brq .brq-cover-picker.is-pending .brq-cover-status { color: var(--cl-amber); }
+
+/* capa: miniaturas e comparar */
+.app-shell.theme-dark .brq .brq-cover-title>strong { color: var(--cl-text); }
+.app-shell.theme-dark .brq .brq-cover-chip.is-pending { background: var(--cl-panel-3); color: var(--cl-text-2); }
+.app-shell.theme-dark .brq .brq-cover-chip.is-done { background: rgba(74, 222, 128, .12); color: var(--cl-green); }
+.app-shell.theme-dark .brq .brq-cover-compare { border-color: var(--cl-line-strong); background: var(--cl-panel-3); color: var(--cl-accent); }
+.app-shell.theme-dark .brq .brq-cover-compare:hover:not(:disabled) { border-color: var(--cl-accent); background: var(--cl-accent-bg); }
+.app-shell.theme-dark .brq .brq-cover-thumb { border-color: var(--cl-line-strong); background: var(--cl-panel-2); }
+.app-shell.theme-dark .brq .brq-cover-thumb.is-selected { border-color: var(--cl-green); box-shadow: 0 0 0 2px var(--cl-green); }
+.app-shell.theme-dark .brq .brq-cover-thumb.is-selected .brq-cover-thumb-num { background: var(--cl-green); color: #0c0c10; }
+
+/* janelas por cima (comparar capas, editar texto) */
+.app-shell.theme-dark .brq .brq-overlay { background: rgba(0, 0, 0, .7); }
+.app-shell.theme-dark .brq .brq-overlay-panel { border: 1px solid var(--cl-line); background: var(--cl-panel); }
+.app-shell.theme-dark .brq .brq-overlay-head, .app-shell.theme-dark .brq .brq-compare-foot { border-color: var(--cl-line); }
+.app-shell.theme-dark .brq .brq-overlay-head strong, .app-shell.theme-dark .brq .brq-compare-foot { color: var(--cl-text); }
+.app-shell.theme-dark .brq .brq-overlay-head small { color: var(--cl-muted); }
+.app-shell.theme-dark .brq .brq-overlay-close { border-color: var(--cl-line-strong); background: var(--cl-panel-3); color: var(--cl-text); }
+.app-shell.theme-dark .brq .brq-compare-card { border-color: var(--cl-line-strong); background: var(--cl-panel-2); }
+.app-shell.theme-dark .brq .brq-compare-card:hover { border-color: var(--cl-accent); }
+.app-shell.theme-dark .brq .brq-compare-card.is-selected { border-color: var(--cl-green); box-shadow: 0 0 0 2px var(--cl-green); }
+.app-shell.theme-dark .brq .brq-compare-img { background: var(--cl-panel-3); }
+.app-shell.theme-dark .brq .brq-compare-cta { background: var(--cl-panel-3); color: var(--cl-accent); }
+.app-shell.theme-dark .brq .brq-compare-card:hover .brq-compare-cta { background: var(--cl-accent); color: #0c0c10; }
+.app-shell.theme-dark .brq .brq-compare-card.is-selected .brq-compare-cta { background: var(--cl-green); color: #0c0c10; }
+.app-shell.theme-dark .brq .brq-editor-label>span { color: var(--cl-text); }
+.app-shell.theme-dark .brq .brq-editor-label small, .app-shell.theme-dark .brq .brq-editor-foot>small { color: var(--cl-muted); }
+.app-shell.theme-dark .brq .brq-editor-field textarea { border-color: var(--cl-line-strong); background: var(--cl-panel-2); color: var(--cl-text); color-scheme: dark; }
+.app-shell.theme-dark .brq .brq-editor-field textarea:focus { border-color: var(--cl-accent); background: var(--cl-panel-2); box-shadow: 0 0 0 3px var(--cl-accent-bg); }
+.app-shell.theme-dark .brq .brq-editor-foot { border-color: var(--cl-line); background: var(--cl-panel-2); }
+.app-shell.theme-dark .brq .brq-editor-foot kbd { border-color: var(--cl-line-strong); background: var(--cl-panel-3); color: var(--cl-text-2); }

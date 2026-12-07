@@ -308,42 +308,93 @@ function WhatChanged({ diff }) {
 
 // ─── capa e referência ──────────────────────────────────────────────────────
 
-// Seletor de capa em cima da prévia. Miniatura não serve: as opções são prints
-// de tweet com o mesmo cabeçalho e só diferem na frase e na imagem do meio.
-// Cada número põe aquela opção como card 1 no tamanho real; as setas passam
-// pelas opções em ordem. Clicar de novo na escolhida desfaz.
-export function CoverPicker({ options, selected, onSelect, disabled }) {
-  if (!options.length) return null;
-  const chosen = options.findIndex((o) => o.path === selected);
-  const last = options.length - 1;
-  const step = (delta) => {
-    const next = chosen < 0 ? (delta > 0 ? 0 : last) : Math.max(0, Math.min(last, chosen + delta));
-    onSelect(options[next].path);
-  };
+// Fecha uma janela por cima com Esc sem fechar o modal da grade que está embaixo.
+// `canClose` falso segura o Esc (texto não salvo não some com uma tecla).
+function useOverlayKeys(onClose, canClose = true, extra) {
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); if (canClose) onClose(); return; }
+      extra?.(e);
+    };
+    window.addEventListener('keydown', onKey, true);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', onKey, true); document.body.style.overflow = overflow; };
+  }, [onClose, canClose, extra]);
+}
+
+// Todas as opções grandes, lado a lado, para comparar a frase e a imagem de
+// cada uma sem rolar a prévia. Um clique escolhe e fecha.
+function CoverCompare({ options, chosen, onPick, onClose }) {
+  useOverlayKeys(onClose);
   return (
-    <section className={`brq-cover-picker ${chosen < 0 ? 'is-pending' : 'is-chosen'}`} aria-label="Escolha a capa">
-      <div className="brq-cover-row">
-        <strong className="brq-cover-label"><ImageIcon size={14} /> Capa</strong>
-        <div className="brq-cover-pills" role="radiogroup" aria-label="Opções de capa">
+    <div className="brq-overlay" role="dialog" aria-modal="true" aria-label="Comparar capas"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="brq-overlay-panel is-wide">
+        <header className="brq-overlay-head">
+          <div><strong>Escolha a capa</strong><small>{options.length} opções · clique na que você mais gostou</small></div>
+          <button type="button" className="brq-overlay-close" onClick={onClose} aria-label="Fechar comparação"><X size={18} /></button>
+        </header>
+        <div className="brq-compare-grid">
           {options.map((opt, i) => {
+            const src = mediaSrc(opt);
             const isOn = i === chosen;
             return (
-              <button type="button" key={opt.path || i} role="radio" aria-checked={isOn} disabled={disabled}
-                aria-label={`Opção de capa ${i + 1}`} title={isOn ? 'Clique de novo para desfazer' : `Ver a opção ${i + 1} como capa`}
-                className={`brq-cover-pill ${isOn ? 'is-selected' : ''}`} onClick={() => onSelect(isOn ? null : opt.path)}>
-                {isOn && <Check size={13} aria-hidden="true" />}{i + 1}
+              <button type="button" key={opt.path || i} className={`brq-compare-card ${isOn ? 'is-selected' : ''}`}
+                onClick={() => onPick(opt.path)} aria-label={`Usar a opção ${i + 1} como capa`} aria-pressed={isOn}>
+                <span className="brq-compare-img">{src ? <img src={src} alt="" /> : <Missing label="Imagem indisponível" />}</span>
+                <span className="brq-compare-foot">
+                  <span>Opção {i + 1}</span>
+                  <span className="brq-compare-cta">{isOn ? <><Check size={14} /> Escolhida</> : 'Usar esta'}</span>
+                </span>
               </button>
             );
           })}
         </div>
-        <div className="brq-cover-steps">
-          <button type="button" onClick={() => step(-1)} disabled={disabled || chosen === 0} aria-label="Capa anterior"><ChevronLeft size={16} /></button>
-          <button type="button" onClick={() => step(1)} disabled={disabled || chosen === last} aria-label="Próxima capa"><ChevronRight size={16} /></button>
-        </div>
       </div>
-      <p className="brq-cover-status" aria-live="polite">
-        {chosen < 0 ? `Escolha uma das ${options.length} capas para aprovar. Cada número mostra a opção no card 1.` : `Opção ${chosen + 1} de ${options.length} é a capa · card 1 abaixo`}
-      </p>
+    </div>
+  );
+}
+
+// Escolha da capa em cima da prévia: miniaturas das opções (clique escolhe) e
+// "Comparar lado a lado" para ver todas grandes. A escolhida vira o card 1 do
+// carrossel abaixo. Clicar de novo na escolhida desfaz.
+export function CoverPicker({ options, selected, onSelect, disabled }) {
+  const [comparing, setComparing] = useState(false);
+  const closeCompare = useCallback(() => setComparing(false), []);
+  if (!options.length) return null;
+  const chosen = options.findIndex((o) => o.path === selected);
+  return (
+    <section className="brq-cover-picker" aria-label="Escolha a capa">
+      <div className="brq-cover-head">
+        <div className="brq-cover-title">
+          <strong><ImageIcon size={14} /> Capa</strong>
+          <span className={`brq-cover-chip ${chosen < 0 ? 'is-pending' : 'is-done'}`} aria-live="polite">
+            {chosen < 0 ? `Escolha 1 de ${options.length}` : <><Check size={12} /> Opção {chosen + 1}</>}
+          </span>
+        </div>
+        <button type="button" className="brq-cover-compare" onClick={() => setComparing(true)} disabled={disabled}>
+          <Maximize2 size={14} /> Comparar lado a lado
+        </button>
+      </div>
+      <div className="brq-cover-thumbs" role="radiogroup" aria-label="Opções de capa">
+        {options.map((opt, i) => {
+          const isOn = i === chosen;
+          const src = mediaSrc(opt);
+          return (
+            <button type="button" key={opt.path || i} role="radio" aria-checked={isOn} disabled={disabled}
+              aria-label={`Opção de capa ${i + 1}`} title={isOn ? 'Clique de novo para desfazer' : `Usar a opção ${i + 1} como capa`}
+              className={`brq-cover-thumb ${isOn ? 'is-selected' : ''}`} onClick={() => onSelect(isOn ? null : opt.path)}>
+              {src ? <img src={src} alt="" loading="lazy" /> : <span className="brq-cover-thumb-missing"><ImageIcon size={16} /></span>}
+              <span className="brq-cover-thumb-num">{isOn ? <Check size={12} /> : i + 1}</span>
+            </button>
+          );
+        })}
+      </div>
+      {comparing && (
+        <CoverCompare options={options} chosen={chosen} onClose={closeCompare}
+          onPick={(path) => { onSelect(path); setComparing(false); }} />
+      )}
     </section>
   );
 }
@@ -548,61 +599,97 @@ function LinkList({ title, items, render }) {
   return <Block title={title}><ul className="brq-links">{items.map(render)}</ul></Block>;
 }
 
-// Roteiro e legenda aparecem sempre (vale para Reels e carrossel também), cada um
-// com o seu "Editar" no cabeçalho. Editar abre os dois campos no lugar do texto,
-// com o cursor no campo clicado; salvar grava os dois juntos como versão nova.
+// Carrossel e post tweet não têm roteiro, só legenda.
 const NO_SCRIPT_KINDS = ['carrossel', 'post_tweet'];
 
-function TextBlocks({ item, currentUser, draft, setDraft, saving, onStart, onCancel, onSave }) {
-  const blocked = editBlock(item, currentUser);
-  // Carrossel e post tweet não têm roteiro, só legenda.
-  const noScript = NO_SCRIPT_KINDS.includes(item.content_kind) && !item.script;
-  const fields = [
-    { key: 'script', label: 'Roteiro', icon: FileText, rows: 10, empty: 'Sem roteiro.' },
-    { key: 'caption', label: 'Legenda', icon: AlignLeft, rows: 5, empty: 'Sem legenda ainda.' },
-  ].filter((f) => !(f.key === 'script' && noScript)).filter((f) => item[f.key] || draft || (!blocked && (f.key === 'caption' ? item.content_kind !== 'roteiro' : true)));
+const words = (t) => (String(t || '').trim().match(/\S+/g) || []).length;
+const countLabel = (t) => {
+  const w = words(t);
+  return `${w} ${w === 1 ? 'palavra' : 'palavras'} · ${String(t || '').length} caracteres`;
+};
 
-  if (draft) {
-    return (
-      <section className="brq-edit" aria-label="Editando o texto">
-        {fields.map((f) => (
-          <label key={f.key} className="brq-edit-field">
-            <span><f.icon size={12} /> {f.label}</span>
-            <textarea rows={f.rows} value={draft[f.key]} maxLength={12000} disabled={saving}
-              autoFocus={draft.focus === f.key}
-              onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))} />
-          </label>
-        ))}
-        <div className="brq-edit-bar">
-          <small>Salvar cria a versão {item.version + 1}. O status não muda: aprove depois, se estiver pronto.</small>
+// Editor em janela própria, com espaço para escrever: roteiro e legenda lado a
+// lado na tela larga, um embaixo do outro no celular. Esc só fecha sem mudança;
+// Ctrl+Enter salva.
+function TextEditor({ item, fields, draft, setDraft, saving, notice, onCancel, onSave }) {
+  const changed = draftChanged(item, draft);
+  const saveKey = useCallback((e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && changed && !saving) { e.preventDefault(); onSave(); }
+  }, [changed, saving, onSave]);
+  useOverlayKeys(onCancel, !changed && !saving, saveKey);
+  return (
+    <div className="brq-overlay" role="dialog" aria-modal="true" aria-label="Editar texto"
+      onMouseDown={(e) => { if (e.target === e.currentTarget && !changed) onCancel(); }}>
+      <div className="brq-overlay-panel brq-editor">
+        <header className="brq-overlay-head">
+          <div><strong>Editar texto</strong><small>{item.title}</small></div>
+          <button type="button" className="brq-overlay-close" onClick={onCancel} disabled={saving} aria-label="Fechar sem salvar"><X size={18} /></button>
+        </header>
+        <div className={`brq-editor-body ${fields.length > 1 ? 'is-split' : ''}`}>
+          {fields.map((f) => (
+            <div key={f.key} className="brq-editor-field">
+              <div className="brq-editor-label">
+                <span><f.icon size={14} /> {f.label}</span>
+                <small>{countLabel(draft[f.key])}</small>
+              </div>
+              <textarea aria-label={f.label} value={draft[f.key]} maxLength={12000} disabled={saving}
+                autoFocus={draft.focus === f.key} placeholder={f.key === 'caption' ? 'Escreva a legenda do post…' : 'Escreva o roteiro…'}
+                onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))} />
+            </div>
+          ))}
+        </div>
+        {notice && <div className="brq-editor-notice"><Notice tone={notice.tone}>{notice.text}</Notice></div>}
+        <footer className="brq-editor-foot">
+          <small>Salvar cria a versão {item.version + 1} e não muda o status. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> salva.</small>
           <div className="brq-edit-buttons">
             <button type="button" className="ipw-secondary-action" onClick={onCancel} disabled={saving}><X size={14} /> Cancelar</button>
-            <button type="button" className="brq-btn is-approve" onClick={onSave} disabled={saving || !draftChanged(item, draft)}>
+            <button type="button" className="brq-btn is-approve" onClick={onSave} disabled={saving || !changed}>
               {saving ? <Loader2 size={15} className="brq-spin" /> : <Save size={15} />} Salvar texto
             </button>
           </div>
-        </div>
-      </section>
-    );
-  }
+        </footer>
+      </div>
+    </div>
+  );
+}
 
-  return fields.map((f) => {
-    const text = item[f.key];
-    return (
-      <section key={f.key} className="ipw-angle-block brq-text-block">
-        <div className="brq-text-head">
-          <span><f.icon size={12} /> {f.label}</span>
-          {!blocked && (
-            <button type="button" className="brq-edit-start" onClick={() => onStart(f.key)}
-              aria-label={`${text ? 'Editar' : 'Adicionar'} ${f.label.toLowerCase()}`}>
-              <PenLine size={13} /> {text ? 'Editar' : `Adicionar ${f.label.toLowerCase()}`}
-            </button>
-          )}
-        </div>
-        {text ? <p className="brq-pre">{text}</p> : <p className="brq-text-empty">{f.empty}</p>}
-      </section>
-    );
-  });
+// Roteiro e legenda aparecem sempre (Reels também), cada um com o seu "Editar"
+// no cabeçalho. Carrossel e post tweet só têm legenda.
+function TextBlocks({ item, currentUser, draft, setDraft, saving, notice, onStart, onCancel, onSave }) {
+  const blocked = editBlock(item, currentUser);
+  const noScript = NO_SCRIPT_KINDS.includes(item.content_kind) && !item.script;
+  const all = [
+    { key: 'script', label: 'Roteiro', icon: FileText, empty: 'Sem roteiro.' },
+    { key: 'caption', label: 'Legenda', icon: AlignLeft, empty: 'Sem legenda ainda.' },
+  ].filter((f) => !(f.key === 'script' && noScript));
+  const shown = all.filter((f) => item[f.key] || (!blocked && (f.key === 'caption' ? item.content_kind !== 'roteiro' : true)));
+  const editing = all.filter((f) => f.key !== 'caption' || item.content_kind !== 'roteiro' || item.caption || draft?.caption);
+
+  return (
+    <>
+      {shown.map((f) => {
+        const text = item[f.key];
+        return (
+          <section key={f.key} className="ipw-angle-block brq-text-block">
+            <div className="brq-text-head">
+              <span><f.icon size={12} /> {f.label}</span>
+              {!blocked && (
+                <button type="button" className="brq-edit-start" onClick={() => onStart(f.key)}
+                  aria-label={`${text ? 'Editar' : 'Adicionar'} ${f.label.toLowerCase()}`}>
+                  <PenLine size={13} /> {text ? 'Editar' : `Adicionar ${f.label.toLowerCase()}`}
+                </button>
+              )}
+            </div>
+            {text ? <p className="brq-pre">{text}</p> : <p className="brq-text-empty">{f.empty}</p>}
+          </section>
+        );
+      })}
+      {draft && (
+        <TextEditor item={item} fields={editing.length ? editing : all} draft={draft} setDraft={setDraft}
+          saving={saving} notice={notice} onCancel={onCancel} onSave={onSave} />
+      )}
+    </>
+  );
 }
 
 function DecisionPanel({ item, currentUser, comment, setComment, busy, editing, onDecide, cover }) {
@@ -769,6 +856,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     setDraft({ script: data?.item?.script ?? '', caption: data?.item?.caption ?? '', focus });
   };
 
+  const cancelEdit = useCallback(() => { setDraft(null); setNotice(null); }, []);
+
   const saveText = async () => {
     if (!data?.item || saving || !draft) return;
     setSaving(true);
@@ -824,7 +913,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       </header>
 
       {item && <BlockedBanner progress={item.progress} />}
-      {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
+      {notice && !draft && <Notice tone={notice.tone}>{notice.text}</Notice>}
       {error && <Notice tone="error" onRetry={load}>{error}</Notice>}
       {loading && !item && <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando prévia…</strong></div>}
 
@@ -843,7 +932,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             <WhatChanged diff={diff} />
             <ReferenceVideos items={item.inspiration} />
             <TextBlocks item={item} currentUser={currentUser} draft={draft} setDraft={setDraft} saving={saving}
-              onStart={startEdit} onCancel={() => setDraft(null)} onSave={saveText} />
+              notice={draft ? notice : null} onStart={startEdit} onCancel={cancelEdit} onSave={saveText} />
             {item.content_kind === 'roteiro' && (
               <DerivativeRequests derivatives={data.derivatives} currentUser={currentUser} busy={requesting}
                 notice={requestNotice} onRequest={requestDerivative} onNotify={notifyRequest} onOpenItem={onOpenItem} />
