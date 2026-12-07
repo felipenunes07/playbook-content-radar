@@ -38,8 +38,24 @@ Pedido do Victor no Squad Sync de 04/12: reescrever o roteiro e a legenda com as
 | `get` | `id` | O item completo, com link assinado de 1 hora para cada mídia do bucket `bot-deliveries`, as versões anteriores (com as mídias delas assinadas), as revisões e o roteiro pai ou os itens filhos (`parent_id`). |
 | `review` | `id`, `version`, `decision` (`approve`, `adjust`, `reject`), `comment`, `reviewer` | O item com o status novo e `notified` (quem foi acordado na hora: `Showrunner` sempre, `Social Media` quando aprova um post; `false` = vê na próxima leitura). Veja "Aviso de decisão" em production-inbox.md. |
 | `edit` | `id`, `version`, `script`, `caption`, `editor` (os dois textos sempre vão; vazio ou `null` apaga) | O item na versão nova. |
+| `recording_upload` | `item_id` (o roteiro), `mime` (`video/mp4` ou `video/quicktime`), `size` (bytes), `reviewer` | Link assinado para o navegador fazer o PUT do vídeo direto no bucket: `path` (`recordings/<roteiro>/<uuid>.mp4` ou `.mov`), `upload_url`, `method`, `headers`, `expires_in`. Acima de 50 MB: `413 too_large`, com o que fazer. |
+| `request_recording` | `item_id`, `recording_path` (o `path` do `recording_upload`), `comment`, `reviewer` | Confere que o vídeo chegou (`404 missing_upload` se não) e grava o pedido de Reels editado para o Reels Editor. Pedido novo: `201`, e o Reels Editor é acordado (`notified`). O roteiro já tinha vídeo: `200` com o pedido que existe, sem avisar de novo. |
 
 Campo desconhecido ou ação desconhecida: `400`. Revisor fora da lista: `403`.
+
+## Gravação do Victor (Reels editado)
+
+O Victor grava o roteiro e sobe o vídeo na própria tela, em "Criar a partir deste roteiro", na linha **Reels editado**:
+
+1. "Enviar vídeo gravado" abre a escolha do arquivo. Só MP4 ou MOV, até 50 MB (limite do plano grátis do Supabase). Acima disso a tela diz para exportar em 1080p ou cortar, e não sobe nada.
+2. A tela pede o link (`recording_upload`) e sobe o arquivo direto no bucket `bot-deliveries`, mostrando a porcentagem. Dá para cancelar no meio.
+3. Terminado o envio, `request_recording` grava o pedido com o vídeo e acorda o Reels Editor pela rotina de webhook dele. A observação do campo "Observação para o bot" vai junto.
+4. Depois disso a linha mostra "Vídeo enviado em … · aguardando o Reels Editor", o link "Ver o vídeo enviado", o andamento que o Reels Editor marcar no roteiro (recebeu, em produção, travou) e "Avisar o bot de novo".
+5. Quando o Reels Editor entrega o Reels editado com o `code` do roteiro, a linha vira "Já criado: R12 · Reels editado", e daí em diante é a revisão normal.
+
+Um roteiro tem um vídeo só. Para trocar o vídeo depois de enviado, por enquanto, fale com o Felipe.
+
+Migração: `supabase/migrations/20261207130000_gravacao_do_victor.sql` (coluna `recording_path`, função `request_recording_edit`, `video/quicktime` no bucket). Prova: `supabase/tests/sql/90_prova_gravacao.sql`.
 
 ## Prévia na tela
 
@@ -50,7 +66,7 @@ Campo desconhecido ou ação desconhecida: `400`. Revisor fora da lista: `403`.
 
 ## Modo demonstração (só no `npm run dev`)
 
-Abra `http://localhost:5173/?demo=bots` (ou `&user=Felipe`). O app abre completo (menu lateral, perfil) já na Revisão dos bots, com dados falsos e sem ler nem gravar no Supabase. No carrossel C12, a primeira decisão simula o conflito de versão. O demo não existe no build de produção: o bloco está atrás de `import.meta.env.DEV` e o Vite o remove.
+Abra `http://localhost:5173/?demo=bots` (ou `&user=Felipe`). O app abre completo (menu lateral, perfil) já na Revisão dos bots, com dados falsos e sem ler nem gravar no Supabase. No carrossel C12, a primeira decisão simula o conflito de versão. No roteiro R05, "Enviar vídeo gravado" simula o envio (o arquivo não sai do navegador). O demo não existe no build de produção: o bloco está atrás de `import.meta.env.DEV` e o Vite o remove.
 
 ## Antes de usar (Felipe)
 

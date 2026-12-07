@@ -509,3 +509,11 @@
 .idea-production-workspace.brq .brq-derivative.is-requested{border-color:#dde5ee;background:#fff}
 .idea-production-workspace.brq .brq-derivative.is-requested .brq-derivative-copy>small:first-of-type{color:#8a5a00}
 .idea-production-workspace.brq .brq-derivative .brq-btn.is-request{min-height:36px;padding:0 14px;border-radius:999px}
+/* gravação do Victor: barra do envio e andamento do Reels Editor */
+.idea-production-workspace.brq .brq-upload-bar{width:100%;max-width:320px;height:6px;margin:4px 0 2px;border:0;border-radius:999px;background:#e8edf4;accent-color:var(--ipw-blue);overflow:hidden}
+.idea-production-workspace.brq .brq-upload-bar::-webkit-progress-bar{background:#e8edf4;border-radius:999px}
+.idea-production-workspace.brq .brq-upload-bar::-webkit-progress-value{background:var(--ipw-blue);border-radius:999px;transition:width .2s ease}
+.idea-production-workspace.brq .brq-upload-bar::-moz-progress-bar{background:var(--ipw-blue);border-radius:999px}
+.idea-production-workspace.brq .brq-derivative-copy small.brq-derivative-progress{display:block;color:#40536a;font-weight:650}
+.idea-production-workspace.brq .brq-derivative-copy small.brq-derivative-progress.is-bloqueado{color:var(--vote-red,#b42318)}
+.idea-production-workspace.brq .brq-derivative-copy .ipw-inline-link{align-self:flex-start;margin-top:2px;font-size:12px}

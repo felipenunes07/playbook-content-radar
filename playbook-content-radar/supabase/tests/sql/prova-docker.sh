@@ -54,3 +54,7 @@ run postgres "$DIR/30_prova_capas.sql"
 run postgres "$MIG/20261204120000_sala_producao_pedidos.sql"
 run postgres "$MIG/20261204120000_sala_producao_pedidos.sql"
 run postgres "$DIR/40_prova_pedidos.sql"
+# Gravação do Victor vira pedido de Reels editado (depende dos pedidos), duas vezes.
+run postgres "$MIG/20261207130000_gravacao_do_victor.sql"
+run postgres "$MIG/20261207130000_gravacao_do_victor.sql"
+run postgres "$DIR/90_prova_gravacao.sql"

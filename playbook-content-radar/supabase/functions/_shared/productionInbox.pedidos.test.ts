@@ -9,11 +9,13 @@ import {
   parseBotKeys,
   parseInboxRequest,
   type RequestFeedRow,
+  SIGNED_URL_TTL_SECONDS,
 } from './productionInbox.ts';
 
 const KEY_CARROSSEL = 'carrossel-twitter-chave-de-teste-01';
 const KEY_AVATAR = 'reels-avatar-chave-de-teste-000001';
-const KEYS = parseBotKeys(JSON.stringify({ [KEY_CARROSSEL]: 'Carrossel Twitter', [KEY_AVATAR]: 'Reels Avatar' }));
+const KEY_EDITOR = 'reels-editor-chave-de-teste-000001';
+const KEYS = parseBotKeys(JSON.stringify({ [KEY_CARROSSEL]: 'Carrossel Twitter', [KEY_AVATAR]: 'Reels Avatar', [KEY_EDITOR]: 'Reels Editor' }));
 const ROTEIRO = '11111111-1111-4111-8111-111111111111';
 
 const row = (n: number, over: Partial<RequestFeedRow> = {}): RequestFeedRow => ({
@@ -31,6 +33,7 @@ const FEED = [
 
 function fakeDeps(feed: RequestFeedRow[] = FEED) {
   const calls: Array<{ since: string; targetBot: string; limit: number }> = [];
+  const signed: Array<{ paths: string[]; expiresIn: number }> = [];
   const unused = async () => { throw new Error('não usado aqui'); };
   const deps: InboxDeps = {
     keys: KEYS,
@@ -46,11 +49,14 @@ function fakeDeps(feed: RequestFeedRow[] = FEED) {
       return feed.filter((r) => r.target_bot === targetBot && r.created_at > since).slice(0, limit);
     },
     listApproved: async () => [],
-    createSignedUrls: async () => ({}),
+    createSignedUrls: async (paths, expiresIn) => {
+      signed.push({ paths, expiresIn });
+      return Object.fromEntries(paths.filter((p) => !p.includes('sem-link')).map((p) => [p, `https://signed/${p}`]));
+    },
     markScheduled: unused,
     markPublished: unused,
   };
-  return { deps, calls };
+  return { deps, calls, signed };
 }
 
 const call = (deps: InboxDeps, body: unknown, botKey: string | null = KEY_CARROSSEL) =>
@@ -117,6 +123,30 @@ describe('productionInbox: requests', () => {
     rejects({ action: 'requests', since: '2026-12-01', limit: 0 }, /limit deve ser/);
     rejects({ action: 'requests', since: '2026-12-01', limit: 201 }, /limit deve ser/);
     expect(parseInboxRequest({ action: 'requests', since: '2026-12-01', limit: 200 })).toEqual({ action: 'requests', since: '2026-12-01', limit: 200 });
+  });
+
+  it('Reels Editor: o pedido traz o vídeo que o Victor gravou, com link de leitura', async () => {
+    const VIDEO = `recordings/${ROTEIRO}/8c1f3e2a-5b4d-4c6e-9f70-1a2b3c4d5e6f.mov`;
+    const PERDIDO = `recordings/${ROTEIRO}/sem-link-5b4d-4c6e-9f70-1a2b3c4d5e6f.mp4`;
+    const { deps, signed } = fakeDeps([
+      ...FEED,
+      row(4, { request_id: 'p4', target_kind: 'reels_editado', target_bot: 'Reels Editor', comment: 'Corta o começo', recording_path: VIDEO }),
+      row(5, { request_id: 'p5', target_kind: 'reels_editado', target_bot: 'Reels Editor', code: 'R05', recording_path: PERDIDO }),
+    ]);
+    const res = await call(deps, { action: 'requests', since: '2026-12-01' }, KEY_EDITOR);
+    expect(signed).toEqual([{ paths: [VIDEO, PERDIDO], expiresIn: SIGNED_URL_TTL_SECONDS }]);
+    const [p4, p5] = res.body.items as any[];
+    expect(p4).toMatchObject({ request_id: 'p4', target_kind: 'reels_editado', comment: 'Corta o começo', roteiro: { code: 'R03' } });
+    expect(p4.recording).toEqual({ path: VIDEO, url: `https://signed/${VIDEO}`, mime: 'video/quicktime', expires_in: SIGNED_URL_TTL_SECONDS });
+    // Link que falhou: o path vem, a url não; o bot pede de novo na próxima leitura.
+    expect(p5.recording).toEqual({ path: PERDIDO, url: null, mime: 'video/mp4', expires_in: SIGNED_URL_TTL_SECONDS });
+  });
+
+  it('pedido sem vídeo não ganha campo recording nem assina nada', async () => {
+    const { deps, signed } = fakeDeps();
+    const res = await call(deps, { action: 'requests', since: '2026-12-01' });
+    expect(signed).toEqual([]);
+    for (const item of res.body.items as any[]) expect(item).not.toHaveProperty('recording');
   });
 
   it('a ação aparece na lista de ações conhecidas', () => {

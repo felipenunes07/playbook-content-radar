@@ -717,6 +717,148 @@ describe('Criar a partir deste roteiro', () => {
   });
 });
 
+describe('Gravação do Victor: sobe o vídeo no hub e o Reels Editor edita', () => {
+  const MB = 1024 * 1024;
+  const R12 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const R12_REELS = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const PATH = `recordings/${R12}/8c1f3e2a-5b4d-4c6e-9f70-1a2b3c4d5e6f.mov`;
+  const roteiroCard = card({ id: R12, code: 'R12', content_kind: 'roteiro', origin_bot: 'Showrunner', title: 'R12 roteiro', status: 'Aprovado', version: 1, media_kind: 'none', media_count: 0 });
+  const reelsCard = card({ id: R12_REELS, code: 'R12', title: 'R12 reels', status: 'Aguardando Victor' });
+  const pedido = { id: 'q7', target_kind: 'reels_editado', target_bot: 'Reels Editor', comment: 'Corta o começo', requested_by: 'Victor', created_at: '2026-12-07T10:00:00Z', recording_path: PATH };
+  const rows = (state) => [
+    { target_kind: 'post_tweet', target_bot: 'Carrossel Twitter', request: null, delivered: null },
+    { target_kind: 'reels_avatar', target_bot: 'Reels Avatar', request: null, delivered: null },
+    {
+      target_kind: 'reels_editado', target_bot: 'Reels Editor',
+      request: state === 'free' ? null : pedido,
+      delivered: state === 'delivered' ? reelsCard : null,
+      recording: state === 'free' ? null : { path: PATH, url: 'https://signed/gravacao.mov' },
+    },
+  ];
+  const roteiroDetail = (state, progress = null) => detail({ ...roteiroCard, script: 'GANCHO: texto', progress }, { derivatives: rows(state) });
+  const video = (name = 'gravacao.mov', size = 30 * MB, type = '') => {
+    const file = new File(['x'], name, { type });
+    Object.defineProperty(file, 'size', { value: size });
+    return file;
+  };
+  const LINK = { ok: true, path: PATH, upload_url: 'https://storage/upload', token: 't', method: 'PUT', headers: { 'content-type': 'video/quicktime' } };
+  const setup = (user = 'Victor', over = {}, state = 'free', progress = null) => {
+    const api = fakeApi({
+      list: vi.fn(async () => ({ ...LIST, items: [roteiroCard] })),
+      get: vi.fn(async () => roteiroDetail(state, progress)),
+      recordingUpload: vi.fn(async () => LINK),
+      upload: vi.fn(async () => {}),
+      requestRecording: vi.fn(async () => ({ ok: true, created: true, notified: true, request: pedido })),
+      ...over,
+    });
+    render(<BotReviewQueue api={api} currentUser={user} />);
+    return api;
+  };
+  const rowOf = async () => {
+    const dialog = await openCard('R12 roteiro');
+    const block = within(dialog).getByRole('region', { name: 'Criar a partir deste roteiro' });
+    return { block, row: within(block).getByTestId('derivative-reels_editado') };
+  };
+  const pick = (row, file) => fireEvent.change(within(row).getByLabelText('Escolher o vídeo gravado'), { target: { files: [file] } });
+
+  it('roteiro sem vídeo: a linha do Reels editado pede a gravação, MP4 ou MOV até 50 MB', async () => {
+    setup();
+    const { block, row } = await rowOf();
+    expect(within(block).getAllByRole('listitem').map((li) => li.dataset.testid))
+      .toEqual(['derivative-post_tweet', 'derivative-reels_avatar', 'derivative-reels_editado']);
+    expect(row).toHaveTextContent('Reels editado');
+    expect(row).toHaveTextContent(/MP4 ou MOV, até 50 MB/);
+    expect(within(row).getByRole('button', { name: 'Enviar vídeo gravado' })).toBeEnabled();
+    expect(within(row).getByLabelText('Escolher o vídeo gravado')).toHaveAttribute('accept', expect.stringContaining('video/quicktime'));
+  });
+
+  it('vídeo acima de 50 MB ou de outro formato: diz o que fazer e não sobe nada', async () => {
+    const api = setup();
+    const { block, row } = await rowOf();
+    pick(row, video('gravacao.mp4', 63 * MB, 'video/mp4'));
+    expect(await within(block).findByRole('alert'))
+      .toHaveTextContent('O vídeo tem 63 MB e o limite é 50 MB. Exporte em 1080p ou corte o vídeo e envie de novo.');
+    pick(row, video('gravacao.webm', 10 * MB, 'video/webm'));
+    expect(await within(block).findByRole('alert')).toHaveTextContent('O vídeo precisa ser MP4 ou MOV.');
+    expect(api.recordingUpload).not.toHaveBeenCalled();
+  });
+
+  it('envia: pede o link, sobe mostrando o progresso, grava o pedido com a observação e avisa o Reels Editor', async () => {
+    let finish;
+    let sent = false;
+    const upload = vi.fn((link, file, onProgress) => new Promise((resolve) => {
+      onProgress(40);
+      finish = () => { sent = true; resolve(); };
+    }));
+    const api = setup('Victor', { upload, get: vi.fn(async () => roteiroDetail(sent ? 'requested' : 'free')) });
+    const { block, row } = await rowOf();
+    fireEvent.change(within(block).getByLabelText(/Observação para o bot/), { target: { value: ' Corta o começo ' } });
+    const file = video();
+    pick(row, file);
+
+    await waitFor(() => expect(api.recordingUpload).toHaveBeenCalledWith({ item_id: R12, mime: 'video/quicktime', size: 30 * MB, reviewer: 'Victor' }));
+    const bar = await within(row).findByRole('progressbar', { name: 'Envio do vídeo' });
+    expect(bar).toHaveAttribute('value', '40');
+    expect(row).toHaveTextContent('Enviando o vídeo… 40%');
+    expect(upload).toHaveBeenCalledWith(LINK, file, expect.any(Function), expect.any(AbortSignal));
+    expect(api.requestRecording).not.toHaveBeenCalled();
+
+    finish();
+    await waitFor(() => expect(api.requestRecording).toHaveBeenCalledWith({ item_id: R12, recording_path: PATH, comment: 'Corta o começo', reviewer: 'Victor' }));
+    expect(await within(block).findByRole('status')).toHaveTextContent('Vídeo enviado e o Reels Editor foi avisado.');
+    await waitFor(() => expect(within(block).getByTestId('derivative-reels_editado')).toHaveTextContent(/Vídeo enviado em .* · aguardando o Reels Editor/));
+    expect(within(block).getByRole('link', { name: /Ver o vídeo enviado/ })).toHaveAttribute('href', 'https://signed/gravacao.mov');
+    expect(api.review).not.toHaveBeenCalled();
+  });
+
+  it('cancelar no meio do envio para o upload e não grava pedido', async () => {
+    const upload = vi.fn((link, file, onProgress, signal) => new Promise((resolve, reject) => {
+      onProgress(10);
+      signal.addEventListener('abort', () => reject(new RoomApiError('Envio cancelado.', { code: 'upload_aborted' })));
+    }));
+    const api = setup('Victor', { upload });
+    const { block, row } = await rowOf();
+    pick(row, video());
+    fireEvent.click(await within(row).findByRole('button', { name: 'Cancelar envio' }));
+    expect(await within(block).findByRole('alert')).toHaveTextContent('Envio cancelado.');
+    expect(api.requestRecording).not.toHaveBeenCalled();
+    expect(within(row).getByRole('button', { name: 'Enviar vídeo gravado' })).toBeEnabled();
+  });
+
+  it('upload recusado pelo Storage: mostra o erro e não grava pedido', async () => {
+    const upload = vi.fn(async () => { throw new RoomApiError('O Storage recusou o vídeo (HTTP 400).', { status: 400, code: 'upload_failed' }); });
+    const api = setup('Victor', { upload });
+    const { block, row } = await rowOf();
+    pick(row, video());
+    expect(await within(block).findByRole('alert')).toHaveTextContent('O Storage recusou o vídeo (HTTP 400).');
+    expect(api.requestRecording).not.toHaveBeenCalled();
+  });
+
+  it('pedido aberto: mostra o vídeo enviado, o andamento do Reels Editor no roteiro e "Avisar o bot de novo"', async () => {
+    const progress = { bot: 'Reels Editor', status: 'em_producao', message: 'Cortando as tomadas', version: 1, created_at: '2026-12-07T10:30:00Z' };
+    const notifyRequest = vi.fn(async () => ({ ok: true, notified: true }));
+    setup('Felipe', { notifyRequest }, 'requested', progress);
+    const { row } = await rowOf();
+    expect(row).toHaveTextContent(/Vídeo enviado em .* · aguardando o Reels Editor/);
+    expect(row).toHaveTextContent('“Corta o começo”');
+    expect(row).toHaveTextContent('Reels Editor: Em produção · Cortando as tomadas');
+    expect(within(row).queryByRole('button', { name: 'Enviar vídeo gravado' })).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: 'Avisar o bot de novo' }));
+    await waitFor(() => expect(notifyRequest).toHaveBeenCalledWith({ request_id: 'q7', reviewer: 'Felipe' }));
+  });
+
+  it('entregue: abre o Reels editado; quem não decide não envia vídeo', async () => {
+    setup('Victor', {}, 'delivered');
+    const { row } = await rowOf();
+    expect(within(row).getByRole('button', { name: /Já criado: R12 · Reels editado · Aguardando Victor/ })).toBeEnabled();
+    cleanup();
+    const api = setup('Junior');
+    const { row: r2 } = await rowOf();
+    expect(within(r2).getByRole('button', { name: 'Enviar vídeo gravado' })).toBeDisabled();
+    expect(api.recordingUpload).not.toHaveBeenCalled();
+  });
+});
+
 describe('Andamento dos bots e novidades', () => {
   afterEach(() => localStorage.clear());
 

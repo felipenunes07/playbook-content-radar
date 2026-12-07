@@ -293,6 +293,9 @@
 .app-shell.theme-dark .brq .brq-derivative-copy strong { color: var(--cl-text); }
 .app-shell.theme-dark .brq .brq-derivative-copy small { color: var(--cl-muted); }
 .app-shell.theme-dark .brq .brq-derivative-copy small.brq-derivative-note { color: var(--cl-text-2); }
+.app-shell.theme-dark .brq .brq-derivative-copy small.brq-derivative-progress { color: var(--cl-text-2); }
+.app-shell.theme-dark .brq .brq-upload-bar,
+.app-shell.theme-dark .brq .brq-upload-bar::-webkit-progress-bar { background: var(--cl-panel-3); }
 .app-shell.theme-dark .brq .brq-derivative.is-requested { border-color: rgba(251, 191, 36, .3); background: var(--cl-panel-2); }
 .app-shell.theme-dark .brq .brq-derivative.is-requested .brq-derivative-icon { background: transparent; color: var(--vote-amber); }
 .app-shell.theme-dark .brq .brq-derivative.is-requested .brq-derivative-copy>small:first-of-type { color: var(--vote-amber); }

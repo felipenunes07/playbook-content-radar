@@ -105,6 +105,38 @@ export function derivativePayload(item, kind, note, reviewer) {
   return { item_id: item.id, target_kind: kind, comment: text || null, reviewer };
 }
 
+// ─── gravação do Victor ─────────────────────────────────────────────────────
+
+/** A linha da gravação: o Victor sobe o vídeo e o Reels Editor edita (igual a RECORDING_KIND da função). */
+export const RECORDING_KIND = 'reels_editado';
+/** Limite por arquivo do bucket bot-deliveries (plano free do Supabase). */
+export const RECORDING_MAX_BYTES = 50 * 1024 * 1024;
+const MB = 1024 * 1024;
+const RECORDING_TYPES = { mp4: 'video/mp4', mov: 'video/quicktime' };
+
+/** Tipo do vídeo: o que o navegador diz; sem ele (o Windows às vezes não sabe o do .mov), pela extensão. */
+export function recordingMime(file) {
+  if (file?.type === 'video/mp4' || file?.type === 'video/quicktime') return file.type;
+  const ext = String(file?.name || '').toLowerCase().split('.').pop();
+  return RECORDING_TYPES[ext] || null;
+}
+
+/** Por que este arquivo não sobe (ou null). Acima do limite, diz o que fazer. */
+export function recordingProblem(file) {
+  if (!recordingMime(file)) return 'O vídeo precisa ser MP4 ou MOV.';
+  if (!file.size) return 'O arquivo está vazio.';
+  if (file.size > RECORDING_MAX_BYTES) {
+    return `O vídeo tem ${Math.ceil(file.size / MB)} MB e o limite é ${RECORDING_MAX_BYTES / MB} MB. Exporte em 1080p ou corte o vídeo e envie de novo.`;
+  }
+  return null;
+}
+
+/** Monta o payload de `request_recording` exatamente como a Edge Function espera. */
+export function recordingPayload(item, path, note, reviewer) {
+  const text = String(note || '').trim();
+  return { item_id: item.id, recording_path: path, comment: text || null, reviewer };
+}
+
 // ─── capas ──────────────────────────────────────────────────────────────────
 
 export const isCoverOption = (a) => a?.role === 'cover_option';

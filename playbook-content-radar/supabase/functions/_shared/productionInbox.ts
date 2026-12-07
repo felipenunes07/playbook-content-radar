@@ -542,6 +542,8 @@ export type RequestFeedRow = {
   version: number;
   status: string;
   delivered: boolean;
+  /** Pedido de Reels editado: o vídeo que o Victor gravou e subiu no hub. */
+  recording_path?: string | null;
 };
 
 export type ApprovedItem = {
@@ -711,7 +713,7 @@ async function upsert(deps: InboxDeps, bot: string, payload: Record<string, unkn
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Como o bot vê um pedido a partir de roteiro em `requests`. */
-function roteiroRequestForBot(r: RequestFeedRow) {
+function roteiroRequestForBot(r: RequestFeedRow, signed: Record<string, string>) {
   return {
     request_id: r.request_id,
     created_at: r.created_at,
@@ -731,6 +733,15 @@ function roteiroRequestForBot(r: RequestFeedRow) {
       version: r.version,
       status: r.status,
     },
+    // Só no pedido de Reels editado: baixar o vídeo pela url (vale expires_in segundos).
+    ...(r.recording_path
+      ? { recording: {
+        path: r.recording_path,
+        url: signed[r.recording_path] ?? null,
+        mime: r.recording_path.endsWith('.mov') ? 'video/quicktime' : 'video/mp4',
+        expires_in: SIGNED_URL_TTL_SECONDS,
+      } }
+      : {}),
   };
 }
 
@@ -859,8 +870,10 @@ export async function handleInbox(
           deps.requests(req.since, bot, req.limit),
           deps.ideaRequests ? deps.ideaRequests(req.since, bot, req.limit) : Promise.resolve([] as IdeaFeedRow[]),
         ]);
+        const videos = rows.flatMap((r) => (r.recording_path ? [r.recording_path] : []));
+        const signed = videos.length ? await deps.createSignedUrls(videos, SIGNED_URL_TTL_SECONDS) : {};
         const merged = [
-          ...rows.map((r) => ({ at: r.created_at, id: r.request_id, item: roteiroRequestForBot(r) })),
+          ...rows.map((r) => ({ at: r.created_at, id: r.request_id, item: roteiroRequestForBot(r, signed) })),
           ...ideaRows.map((r) => ({ at: r.created_at, id: r.request_id, item: ideaRequestForBot(r) })),
         ].sort((a, b) => cmp(a.at, b.at) || cmp(a.id, b.id));
         const page = merged.slice(0, req.limit);

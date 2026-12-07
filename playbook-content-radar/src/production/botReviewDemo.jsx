@@ -9,7 +9,7 @@
 // Abre o app completo, já na view 'bot-review'. Parâmetros: ?demo=bots&user=Felipe (padrão Victor).
 import React from 'react';
 import { RoomApiError } from './productionRoomApi.js';
-import { DERIVATIVE_BOTS, handleRoom } from '../../supabase/functions/_shared/productionRoom.ts';
+import { DERIVATIVE_BOTS, handleRoom, RECORDING_BOT, RECORDING_KIND } from '../../supabase/functions/_shared/productionRoom.ts';
 import { TEAM_MEMBERS } from '../teamConfig.js';
 
 // Vídeo de exemplo público (MDN, licença CC0).
@@ -186,6 +186,8 @@ export function createDemoRoomApi() {
   // O carrossel C12 simula o conflito: na primeira decisão o bot "acaba de
   // mandar" a versão 2, e a tela precisa avisar e recarregar.
   let conflictPending = true;
+  // Vídeos que o Victor "subiu" no demo: path -> { size, mime, url local }.
+  const uploaded = {};
 
   const deps = {
     async listItems(filters) {
@@ -201,7 +203,10 @@ export function createDemoRoomApi() {
     async getReviews(itemId) { return db.reviews.filter((r) => r.item_id === itemId); },
     async getProgress(itemIds) { return db.progress.filter((p) => itemIds.includes(p.item_id)); },
     async news(since, limit) { return newsRows(db, since).slice(0, limit); },
-    async signUrls(paths) { return Object.fromEntries(paths.filter((p) => FILES[p]).map((p) => [p, FILES[p]])); },
+    async signUrls(paths) {
+      const url = (p) => FILES[p] || uploaded[p]?.url;
+      return Object.fromEntries(paths.filter(url).map((p) => [p, url(p)]));
+    },
     async reviewItem({ id, version, decision, comment, reviewer, cover_path: coverPath }) {
       const item = db.items.find((i) => i.id === id);
       if (!item) throw dbError('P0002', 'item não existe');
@@ -239,7 +244,21 @@ export function createDemoRoomApi() {
       return { ...req, created: true };
     },
     async getRequest(id) { return db.requests.find((r) => r.id === id) ?? null; },
-    webhooks: Object.fromEntries([...Object.values(DERIVATIVE_BOTS), 'Showrunner', 'Social Media'].map((bot) => [bot, { url: 'https://demo.invalid/rotina', secret: 'demo' }])),
+    // Mesmas regras de request_recording_edit (migração 20261207130000).
+    async requestRecording({ item_id: itemId, recording_path: path, comment, reviewer }) {
+      const src = db.items.find((i) => i.id === itemId);
+      if (!src) throw dbError('P0002', 'item não existe');
+      if (src.content_kind !== 'roteiro' || !src.code) throw dbError('22023', 'a gravação vai num roteiro com code');
+      const existing = db.requests.find((r) => r.source_item_id === itemId && r.target_kind === RECORDING_KIND);
+      if (existing) return { ...existing, created: false };
+      const req = { id: crypto.randomUUID(), source_item_id: itemId, target_kind: RECORDING_KIND, target_bot: RECORDING_BOT,
+        comment, requested_by: reviewer, created_at: new Date().toISOString(), recording_path: path };
+      db.requests.push(req);
+      return { ...req, created: true };
+    },
+    async createSignedUploadUrl(path) { return { signedUrl: `demo://upload/${path}`, token: 'demo' }; },
+    async statObject(path) { return uploaded[path] ? { size: uploaded[path].size, mime: uploaded[path].mime } : null; },
+    webhooks: Object.fromEntries([...Object.values(DERIVATIVE_BOTS), RECORDING_BOT, 'Showrunner', 'Social Media'].map((bot) => [bot, { url: 'https://demo.invalid/rotina', secret: 'demo' }])),
     async postWebhook() { return { status: 200 }; },
     warn() {},
     // Mesmas regras de edit_content_text.
@@ -267,6 +286,25 @@ export function createDemoRoomApi() {
     review: (payload) => call({ action: 'review', ...payload }),
     requestDerivative: (payload) => call({ action: 'request_derivative', ...payload }),
     notifyRequest: (payload) => call({ action: 'notify_request', ...payload }),
+    recordingUpload: (payload) => call({ action: 'recording_upload', ...payload }),
+    requestRecording: (payload) => call({ action: 'request_recording', ...payload }),
+    // Upload falso: ~3 s de progresso, cancelável; o vídeo fica num link local.
+    upload: (link, file, onProgress, signal) => new Promise((resolve, reject) => {
+      let pct = 0;
+      const timer = setInterval(() => {
+        pct = Math.min(100, pct + 7);
+        onProgress?.(pct);
+        if (pct < 100) return;
+        clearInterval(timer);
+        const path = link.upload_url.replace('demo://upload/', '');
+        uploaded[path] = { size: file.size, mime: link.headers['content-type'], url: URL.createObjectURL(file) };
+        resolve();
+      }, 200);
+      signal?.addEventListener('abort', () => {
+        clearInterval(timer);
+        reject(new RoomApiError('Envio cancelado.', { code: 'upload_aborted' }));
+      }, { once: true });
+    }),
     news: (since) => call({ action: 'news', since }),
     edit: (payload) => call({ action: 'edit', ...payload }),
   };

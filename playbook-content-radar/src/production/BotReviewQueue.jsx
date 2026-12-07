@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, AlignLeft, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  Bell, BellRing, Bot, Maximize2, RefreshCw, Save, Send, Sparkles, X, XCircle,
+  Bell, BellRing, Bot, Maximize2, RefreshCw, Save, Send, Sparkles, Upload, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
@@ -15,7 +15,7 @@ import {
   DECIDABLE_STATUSES, DECISION_LABELS, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff,
-  PROGRESS_LABELS, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
+  PROGRESS_LABELS, RECORDING_KIND, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
@@ -526,13 +526,21 @@ function Related({ parent, childItems, onOpenItem }) {
 // de webhook e o bot lê o roteiro na ação `requests` da production-inbox. A
 // entrega chega como item novo, ligado pelo code. Pedido ainda aberto tem
 // "Avisar o bot de novo" (ex.: pedido de antes das rotinas, ou aviso que falhou).
-export function DerivativeRequests({ derivatives, currentUser, busy, notice, onRequest, onNotify, onOpenItem }) {
+// Reels editado é diferente: o Victor grava o roteiro e sobe o vídeo aqui; o
+// pedido só existe com o vídeo, e o Reels Editor edita a partir dele.
+export function DerivativeRequests({ derivatives, currentUser, busy, notice, onRequest, onNotify, onOpenItem, onRecord, onCancelUpload, upload, botProgress }) {
   const [note, setNote] = useState('');
+  const fileInput = useRef(null);
   if (!derivatives?.length) return null;
   const blocked = requestBlock(currentUser);
   const anyFree = derivatives.some((d) => derivativeState(d) === 'free');
   const ask = async (kind) => {
     if (await onRequest(kind, note)) setNote('');
+  };
+  const record = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = ''; // escolher o mesmo arquivo de novo dispara outra vez
+    if (file && onRecord && await onRecord(file, note)) setNote('');
   };
   return (
     <section className="ipw-angle-block brq-derivatives" aria-label="Criar a partir deste roteiro">
@@ -550,16 +558,39 @@ export function DerivativeRequests({ derivatives, currentUser, busy, notice, onR
           const state = derivativeState(d);
           const label = kindLabel(d.target_kind);
           const bot = d.request?.target_bot || d.target_bot;
+          const isRecording = d.target_kind === RECORDING_KIND;
+          const uploading = isRecording && state === 'free' && upload;
+          const progress = state === 'requested' && botProgress?.bot === bot ? botProgress : null;
           return (
             <li key={d.target_kind} className={`brq-derivative is-${state}`} data-testid={`derivative-${d.target_kind}`}>
               <BotAvatar name={bot} size={46} />
               <span className="brq-derivative-copy">
                 <strong>{label}</strong>
-                {state === 'free' && <small>{d.target_bot} monta e entrega aqui</small>}
-                {state === 'requested' && (
-                  <small><Hourglass size={11} /> Pedido enviado em {formatDateTime(d.request.created_at)} para {d.request.target_bot || d.target_bot} · aguardando</small>
+                {state === 'free' && !isRecording && <small>{d.target_bot} monta e entrega aqui</small>}
+                {state === 'free' && isRecording && !uploading && (
+                  <small>Grave o roteiro e envie o vídeo (MP4 ou MOV, até 50 MB). O {d.target_bot} edita e entrega aqui.</small>
                 )}
+                {uploading && (
+                  <>
+                    <progress className="brq-upload-bar" value={upload.pct} max={100} aria-label="Envio do vídeo" />
+                    <small>Enviando o vídeo… {upload.pct}%</small>
+                  </>
+                )}
+                {state === 'requested' && (isRecording
+                  ? <small><Hourglass size={11} /> Vídeo enviado em {formatDateTime(d.request.created_at)} · aguardando o {bot}</small>
+                  : <small><Hourglass size={11} /> Pedido enviado em {formatDateTime(d.request.created_at)} para {bot} · aguardando</small>)}
                 {state === 'requested' && d.request.comment && <small className="brq-derivative-note">“{d.request.comment}”</small>}
+                {progress && (
+                  <small className={`brq-derivative-progress is-${progress.status}`}>
+                    {bot}: {PROGRESS_LABELS[progress.status] || progress.status}{progress.message ? ` · ${progress.message}` : ''}
+                  </small>
+                )}
+                {state === 'requested' && d.recording?.url && (
+                  <a className="ipw-inline-link" href={d.recording.url} target="_blank" rel="noreferrer noopener">Ver o vídeo enviado <ExternalLink size={12} /></a>
+                )}
+                {isRecording && state === 'free' && (
+                  <input ref={fileInput} type="file" hidden accept="video/mp4,video/quicktime,.mp4,.mov" aria-label="Escolher o vídeo gravado" onChange={record} />
+                )}
               </span>
               {state === 'delivered' && (
                 <button type="button" className="brq-derivative-open" onClick={() => onOpenItem(d.delivered.id)}>
@@ -567,7 +598,18 @@ export function DerivativeRequests({ derivatives, currentUser, busy, notice, onR
                   <ChevronRight size={15} />
                 </button>
               )}
-              {state === 'free' && (
+              {uploading && (
+                <button type="button" className="brq-btn is-nudge" aria-label="Cancelar envio" onClick={onCancelUpload}>
+                  <X size={13} /> Cancelar
+                </button>
+              )}
+              {state === 'free' && isRecording && !uploading && (
+                <button type="button" className="brq-btn is-request" disabled={Boolean(blocked || busy || !onRecord)} title={blocked || undefined}
+                  onClick={() => fileInput.current?.click()}>
+                  <Upload size={14} /> Enviar vídeo gravado
+                </button>
+              )}
+              {state === 'free' && !isRecording && (
                 <button type="button" className="brq-btn is-request" disabled={Boolean(blocked || busy)} title={blocked || undefined}
                   onClick={() => ask(d.target_kind)}>
                   {busy === d.target_kind ? <Loader2 size={15} className="brq-spin" /> : <Send size={14} />} Pedir {label.toLowerCase()}
@@ -788,6 +830,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const [cover, setCover] = useState(null);
   const [requesting, setRequesting] = useState(null);
   const [requestNotice, setRequestNotice] = useState(null);
+  const [upload, setUpload] = useState(null);
+  const uploadAbort = useRef(null);
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
   const latest = useRef(0);
@@ -865,6 +909,46 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       setRequestNotice({ tone: 'error', text: err?.message || 'Não consegui enviar o pedido. Tente de novo.' });
       return false;
     } finally {
+      setRequesting(null);
+    }
+  };
+
+  // Sair do roteiro no meio do envio cancela o upload.
+  useEffect(() => () => uploadAbort.current?.abort(), [id]);
+
+  // Gravação do Victor: link assinado, PUT direto no Storage com progresso,
+  // depois o pedido com o path. Devolve true quando o pedido foi gravado.
+  const sendRecording = async (file, note) => {
+    if (!data?.item || requesting) return false;
+    const problem = recordingProblem(file);
+    if (problem) {
+      setRequestNotice({ tone: 'error', text: problem });
+      return false;
+    }
+    const controller = new AbortController();
+    uploadAbort.current = controller;
+    setRequesting(RECORDING_KIND);
+    setRequestNotice(null);
+    setUpload({ pct: 0 });
+    try {
+      const link = await api.recordingUpload({ item_id: data.item.id, mime: recordingMime(file), size: file.size, reviewer: currentUser });
+      await api.upload(link, file, (pct) => setUpload((u) => (u ? { pct } : u)), controller.signal);
+      const res = await api.requestRecording(recordingPayload(data.item, link.path, note, currentUser));
+      const r = res?.request || {};
+      let text;
+      if (res?.created === false) text = `Este roteiro já tinha vídeo enviado em ${formatDateTime(r.created_at)}. Nada mudou.`;
+      else if (res?.notified) text = `Vídeo enviado e o ${r.target_bot} foi avisado.`;
+      else text = `Vídeo enviado. O ${r.target_bot} vai ver na próxima consulta.`;
+      setRequestNotice({ tone: 'ok', text });
+      setUpload(null);
+      await load();
+      return true;
+    } catch (err) {
+      setRequestNotice({ tone: 'error', text: err?.message || 'Não consegui enviar o vídeo. Tente de novo.' });
+      return false;
+    } finally {
+      uploadAbort.current = null;
+      setUpload(null);
       setRequesting(null);
     }
   };
@@ -971,7 +1055,9 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
               notice={draft ? notice : null} onStart={startEdit} onCancel={cancelEdit} onSave={saveText} />
             {item.content_kind === 'roteiro' && (
               <DerivativeRequests derivatives={data.derivatives} currentUser={currentUser} busy={requesting}
-                notice={requestNotice} onRequest={requestDerivative} onNotify={notifyRequest} onOpenItem={onOpenItem} />
+                notice={requestNotice} onRequest={requestDerivative} onNotify={notifyRequest} onOpenItem={onOpenItem}
+                onRecord={api.recordingUpload ? sendRecording : null} onCancelUpload={() => uploadAbort.current?.abort()}
+                upload={upload} botProgress={item?.progress} />
             )}
             <LinkList title="Fontes" items={item.source_links} render={(l, i) => {
               const href = safeHref(l?.url);
