@@ -1,0 +1,1029 @@
+/* Estúdio da pauta (CollaborativeStudioModal.jsx): tela cheia, referência à
+   esquerda e o nosso post à direita. Todo seletor começa em .st-root para
+   ganhar das regras globais de button/input seja qual for a ordem do build.
+   As cores são variáveis: o tema escuro só troca os valores, no fim. */
+
+.st-root {
+  --st-ink: #142033;
+  --st-muted: #5b6b80;
+  --st-line: #e2e8f0;
+  --st-line-strong: #cbd5e1;
+  --st-surface: #fff;
+  --st-chrome: #fff;
+  --st-soft: #f1f5f9;
+  --st-page: #f5f7fa;
+  --st-blue: #0a66c2;
+  --st-blue-hover: #0958a8;
+  --st-blue-bg: #e8f1fb;
+  --st-on-blue: #fff;
+  --st-amber: #8a4d04;
+  --st-amber-bg: #fff4e0;
+  --st-green: #08734f;
+  --st-green-bg: #e6f6ee;
+  --st-red: #b42318;
+  --st-red-bg: #fef1f0;
+  --st-on-red: #fff;
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  /* A coluna não cresce com o título: sem isso um título longo estoura a tela. */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--st-page);
+  color: var(--st-ink);
+  font-size: 14px;
+  line-height: 1.45;
+  outline: none;
+}
+
+/* Com o Estúdio aberto, os avisos sobem para cima da barra de ações e a
+   página de trás para de rolar (senão sobra uma segunda barra de rolagem). */
+.app-shell:has(.st-root) .toast-container {
+  z-index: 1300;
+  bottom: 84px;
+}
+
+html:has(.st-root) { overflow: hidden; }
+
+.st-root :focus-visible {
+  outline: 2px solid var(--st-blue);
+  outline-offset: 2px;
+}
+
+.st-root .st-label {
+  color: var(--st-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+/* ─── topo ───────────────────────────────────────────────────────────────── */
+
+.st-root .st-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--st-line);
+  background: var(--st-chrome);
+}
+
+.st-root .st-head-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.st-root .st-head-title h2 {
+  overflow: hidden;
+  color: var(--st-ink);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-root .st-chip {
+  flex: none;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--st-soft);
+  color: var(--st-ink);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.st-root .st-chip.is-production { background: var(--st-blue-bg); color: var(--st-blue); }
+.st-root .st-chip.is-review { background: var(--st-amber-bg); color: var(--st-amber); }
+.st-root .st-chip.is-approved { background: var(--st-green-bg); color: var(--st-green); }
+
+/* ─── corpo ──────────────────────────────────────────────────────────────── */
+
+.st-root .st-body {
+  container: st / size;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 0 24px;
+}
+
+.st-root .st-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.6fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 32px;
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 24px 0;
+}
+
+/* A referência acompanha a rolagem; se for mais alta que a tela, rola sozinha.
+   O respiro de cima e de baixo fica na grade (não no .st-body) para o top do
+   sticky contar da borda da área de rolagem em qualquer navegador. */
+.st-root .st-ref {
+  position: sticky;
+  top: 24px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  max-height: calc(100vh - 170px);
+  max-height: calc(100cqb - 48px);
+  overflow-y: auto;
+  padding-right: 6px;
+  scrollbar-color: var(--st-line-strong) transparent;
+  scrollbar-width: thin;
+}
+
+.st-root .st-main {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding-bottom: 16px;
+}
+
+.st-root .st-loading {
+  padding: 56px 0;
+  color: var(--st-muted);
+  text-align: center;
+}
+
+/* ─── cartão de post (referência e o nosso) ──────────────────────────────── */
+
+.st-root .st-post {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--st-line);
+  border-radius: 12px;
+  background: var(--st-surface);
+}
+
+.st-root .st-post-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.st-root .st-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--st-soft);
+  color: var(--st-muted);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.st-root .st-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.st-root .st-post-author {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.st-root .st-post-author strong,
+.st-root .st-post-author span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-root .st-post-author strong {
+  color: var(--st-ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.st-root .st-post-author span {
+  color: var(--st-muted);
+  font-size: 12px;
+}
+
+.st-root .st-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-self: start;
+  gap: 4px;
+  padding: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--st-blue);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.st-root .st-link:hover { text-decoration: underline; }
+
+.st-root .st-post-text {
+  color: var(--st-ink);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.st-root .st-post-text.is-clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 12;
+  line-clamp: 12;
+}
+
+.st-root .st-post-image {
+  display: block;
+  width: 100%;
+  max-height: 420px;
+  border: 1px solid var(--st-line);
+  border-radius: 8px;
+  background: var(--st-soft);
+  object-fit: contain;
+}
+
+.st-root .st-angle {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--st-blue);
+  border-radius: 0 8px 8px 0;
+  background: var(--st-blue-bg);
+}
+
+.st-root .st-angle p {
+  color: var(--st-ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* ─── nosso post ─────────────────────────────────────────────────────────── */
+
+.st-root .st-ours {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.st-root .st-ours-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-height: 34px;
+}
+
+.st-root .st-ours-head > .st-btn { margin-left: auto; }
+
+.st-root .st-versions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.st-root .st-version {
+  max-width: 240px;
+  height: 30px;
+  overflow: hidden;
+  padding: 0 12px;
+  border: 1px solid var(--st-line-strong);
+  border-radius: 999px;
+  background: var(--st-surface);
+  color: var(--st-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-root button.st-version:hover {
+  border-color: var(--st-blue);
+  color: var(--st-ink);
+}
+
+/* A versão aberta é um campo: dá para renomear ali mesmo. */
+.st-root .st-version.is-active {
+  field-sizing: content;
+  min-width: 9ch;
+  border-color: var(--st-blue);
+  background: var(--st-blue-bg);
+  color: var(--st-ink);
+  font-weight: 700;
+}
+
+.st-root .st-post.is-ours {
+  gap: 10px;
+  border-color: var(--st-line-strong);
+  box-shadow: 0 1px 2px rgba(20, 32, 51, 0.04), 0 8px 24px rgba(20, 32, 51, 0.05);
+}
+
+.st-root .st-post-input {
+  display: block;
+  width: calc(100% + 18px);
+  min-height: 150px;
+  margin: 0 -9px;
+  overflow: hidden;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--st-ink);
+  font-size: 15px;
+  line-height: 1.55;
+  resize: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.st-root .st-post-input::placeholder,
+.st-root .st-input::placeholder,
+.st-root .st-field input::placeholder,
+.st-root .st-comment-form textarea::placeholder {
+  color: var(--st-muted);
+  opacity: 0.85;
+}
+
+.st-root .st-post-input:hover { border-color: var(--st-line-strong); }
+
+.st-root .st-post-input:focus {
+  border-color: var(--st-blue);
+  box-shadow: 0 0 0 3px var(--st-blue-bg);
+  outline: none;
+}
+
+.st-root .st-post-figure {
+  position: relative;
+  margin: 0;
+}
+
+.st-root .st-post-figure img {
+  display: block;
+  width: 100%;
+  max-height: 620px;
+  border: 1px solid var(--st-line);
+  border-radius: 8px;
+  background: var(--st-soft);
+  object-fit: contain;
+}
+
+.st-root .st-figure-remove {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.st-root .st-post-figure:hover .st-figure-remove,
+.st-root .st-figure-remove:focus-visible { opacity: 1; }
+
+.st-root .st-image-drop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 76px;
+  padding: 12px;
+  border: 1.5px dashed var(--st-line-strong);
+  border-radius: 10px;
+  color: var(--st-muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.st-root .st-image-drop:hover,
+.st-root .st-thumb.is-add label:hover {
+  border-color: var(--st-blue);
+  background: var(--st-blue-bg);
+  color: var(--st-blue);
+}
+
+.st-root .st-image-drop.is-busy,
+.st-root .st-thumb.is-add label.is-busy,
+.st-root .st-btn.is-busy {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+/* O <input type="file"> fica dentro do rótulo, fora da vista mas no teclado. */
+.st-root .st-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.st-root label:has(.st-file-input:focus-visible) {
+  outline: 2px solid var(--st-blue);
+  outline-offset: 2px;
+}
+
+.st-root .st-post-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--st-line);
+}
+
+.st-root .st-post-foot p {
+  color: var(--st-muted);
+  font-size: 12px;
+}
+
+.st-root .st-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.st-root .st-ai-why {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--st-soft);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.st-root .st-ai-why > div {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.st-root .st-ai-why dt {
+  color: var(--st-muted);
+  font-weight: 600;
+}
+
+.st-root .st-ai-why dd { color: var(--st-ink); }
+
+/* ─── botões ─────────────────────────────────────────────────────────────── */
+
+.st-root .st-btn {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--st-line-strong);
+  border-radius: 8px;
+  background: var(--st-surface);
+  color: var(--st-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.st-root .st-btn:hover { background: var(--st-soft); }
+
+.st-root .st-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.st-root .st-btn.is-quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--st-muted);
+}
+
+.st-root .st-btn.is-quiet:hover:not(:disabled) {
+  background: var(--st-soft);
+  color: var(--st-ink);
+}
+
+.st-root .st-btn.is-soft {
+  border-color: transparent;
+  background: var(--st-blue-bg);
+  color: var(--st-blue);
+}
+
+.st-root .st-btn.is-soft:hover:not(:disabled) { border-color: var(--st-blue); }
+
+.st-root .st-btn.is-primary {
+  border-color: var(--st-blue);
+  background: var(--st-blue);
+  color: var(--st-on-blue);
+}
+
+.st-root .st-btn.is-primary:hover:not(:disabled) {
+  border-color: var(--st-blue-hover);
+  background: var(--st-blue-hover);
+}
+
+.st-root .st-delete {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--st-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.st-root .st-delete:hover {
+  background: var(--st-red-bg);
+  color: var(--st-red);
+}
+
+.st-root .st-delete.is-armed {
+  padding: 0 10px;
+  background: var(--st-red);
+  color: var(--st-on-red);
+}
+
+/* ─── imagens ────────────────────────────────────────────────────────────── */
+
+.st-root .st-images {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.st-root .st-images ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  list-style: none;
+}
+
+.st-root .st-thumb {
+  position: relative;
+  width: 92px;
+  height: 92px;
+}
+
+.st-root .st-thumb-pick {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  padding: 0;
+  border: 2px solid var(--st-line);
+  border-radius: 10px;
+  background: var(--st-soft);
+}
+
+.st-root .st-thumb-pick:hover { border-color: var(--st-line-strong); }
+
+.st-root .st-thumb-pick img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.st-root .st-thumb.is-chosen .st-thumb-pick {
+  border-color: var(--st-blue);
+  box-shadow: 0 0 0 3px var(--st-blue-bg);
+}
+
+.st-root .st-thumb-check {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--st-blue);
+  color: var(--st-on-blue);
+}
+
+.st-root .st-thumb .st-delete {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  background: var(--st-surface);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.st-root .st-thumb .st-delete.is-armed { background: var(--st-red); }
+
+.st-root .st-thumb:hover .st-delete,
+.st-root .st-thumb .st-delete:focus-visible,
+.st-root .st-thumb .st-delete.is-armed { opacity: 1; }
+
+.st-root .st-thumb.is-add label {
+  position: relative;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  border: 1.5px dashed var(--st-line-strong);
+  border-radius: 10px;
+  color: var(--st-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+/* ─── blocos recolhidos ──────────────────────────────────────────────────── */
+
+.st-root .st-section {
+  border: 1px solid var(--st-line);
+  border-radius: 12px;
+  background: var(--st-surface);
+}
+
+.st-root .st-section-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 12px;
+  color: var(--st-ink);
+  text-align: left;
+}
+
+.st-root .st-section-head:hover { background: var(--st-soft); }
+.st-root .st-section.is-open .st-section-head:hover { background: transparent; }
+
+.st-root .st-section-head > svg:first-child { color: var(--st-muted); }
+
+.st-root .st-section-head strong {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.st-root .st-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--st-blue-bg);
+  color: var(--st-blue);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.st-root .st-section-hint {
+  color: var(--st-muted);
+  font-size: 12.5px;
+}
+
+.st-root .st-chevron {
+  flex: none;
+  margin-left: auto;
+  color: var(--st-muted);
+  transition: transform 0.15s ease;
+}
+
+.st-root .st-section.is-open .st-chevron { transform: rotate(180deg); }
+
+.st-root .st-section-body {
+  display: grid;
+  gap: 12px;
+  padding: 2px 16px 16px;
+}
+
+.st-root .st-help,
+.st-root .st-muted {
+  color: var(--st-muted);
+  font-size: 13px;
+}
+
+.st-root .st-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.st-root .st-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.st-root .st-field span {
+  color: var(--st-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.st-root .st-field input,
+.st-root .st-input,
+.st-root .st-comment-form textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 0 11px;
+  border: 1px solid var(--st-line-strong);
+  border-radius: 8px;
+  background: var(--st-surface);
+  color: var(--st-ink);
+  font-size: 13.5px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.st-root .st-field input,
+.st-root .st-input { height: 38px; }
+
+.st-root .st-input {
+  flex: 1 1 200px;
+  width: auto;
+  height: 34px;
+}
+
+.st-root .st-field input:focus,
+.st-root .st-input:focus,
+.st-root .st-comment-form textarea:focus {
+  border-color: var(--st-blue);
+  box-shadow: 0 0 0 3px var(--st-blue-bg);
+  outline: none;
+}
+
+.st-root .st-files,
+.st-root .st-notes,
+.st-root .st-comments {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+}
+
+.st-root .st-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 7px 8px 7px 10px;
+  border: 1px solid var(--st-line);
+  border-radius: 8px;
+}
+
+.st-root .st-file-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--st-soft);
+  color: var(--st-muted);
+}
+
+.st-root .st-file-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.st-root .st-file-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.st-root .st-file-text a,
+.st-root .st-file-text strong,
+.st-root .st-file-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-root .st-file-text a,
+.st-root .st-file-text strong {
+  color: var(--st-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.st-root .st-file-text a:hover {
+  color: var(--st-blue);
+  text-decoration: underline;
+}
+
+.st-root .st-file-text small {
+  color: var(--st-muted);
+  font-size: 12px;
+}
+
+.st-root .st-notes li {
+  padding: 9px 12px;
+  border-left: 3px solid var(--st-line-strong);
+  border-radius: 0 8px 8px 0;
+  background: var(--st-soft);
+  color: var(--st-ink);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.st-root .st-alert {
+  color: var(--st-red);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.st-root .st-comments { gap: 8px; }
+
+.st-root .st-comments li {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--st-soft);
+  font-size: 13.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.st-root .st-comment-meta { font-size: 12px; }
+.st-root .st-comment-meta span { color: var(--st-muted); }
+
+.st-root .st-comment-form {
+  display: grid;
+  gap: 8px;
+}
+
+.st-root .st-comment-form textarea {
+  display: block;
+  min-height: 64px;
+  padding: 9px 11px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.st-root .st-comment-form .st-btn { justify-self: end; }
+
+/* ─── barra de ações ─────────────────────────────────────────────────────── */
+
+.st-root .st-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 12px 20px;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--st-line);
+  background: var(--st-chrome);
+}
+
+.st-root .st-bar-state {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.st-root .st-bar-state p { font-size: 12.5px; }
+.st-root .st-bar-state p[role='status'] { color: var(--st-muted); }
+
+.st-root .st-bar-state p.is-dirty {
+  color: var(--st-amber);
+  font-weight: 600;
+}
+
+.st-root .st-bar .st-row { justify-content: flex-end; }
+
+.st-root .st-bar .st-btn {
+  height: 38px;
+  padding: 0 16px;
+}
+
+/* ─── telas estreitas ────────────────────────────────────────────────────── */
+
+/* Sem largura para duas colunas: o nosso post vem primeiro, a referência depois. */
+@container st (max-width: 900px) {
+  .st-root .st-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    max-width: 680px;
+  }
+
+  .st-root .st-main { order: -1; }
+
+  .st-root .st-ref {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .st-root .st-head {
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .st-root .st-head-title h2 { font-size: 14.5px; }
+
+  .st-root .st-body { padding: 0 12px; }
+  .st-root .st-grid { padding: 14px 0 20px; }
+
+  .st-root .st-post { padding: 14px; }
+
+  .st-root .st-bar {
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+
+  .st-root .st-bar .st-row { width: 100%; }
+  .st-root .st-bar .st-row .st-btn { flex: 1 1 auto; }
+
+  /* A barra fica com duas linhas: o aviso sobe junto. */
+  .app-shell:has(.st-root) .toast-container { bottom: 108px; }
+}
+
+/* Sem mouse não há hover: os botões de tirar e excluir ficam sempre à vista. */
+@media (hover: none) {
+  .st-root .st-figure-remove,
+  .st-root .st-thumb .st-delete { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-root *,
+  .st-root *::before,
+  .st-root *::after { transition: none !important; }
+}
+
+/* ─── tema escuro ────────────────────────────────────────────────────────── */
+
+.app-shell.theme-dark .st-root {
+  --st-ink: var(--cl-text);
+  --st-muted: var(--cl-text-2);
+  --st-line: var(--cl-line);
+  --st-line-strong: var(--cl-line-strong);
+  --st-surface: var(--cl-panel-2);
+  --st-chrome: var(--cl-panel);
+  --st-soft: var(--cl-panel-3);
+  --st-page: var(--cl-bg);
+  --st-blue: var(--cl-accent);
+  --st-blue-hover: #a3aeff;
+  --st-blue-bg: var(--cl-accent-bg);
+  --st-on-blue: #0c0c10;
+  --st-amber: var(--cl-amber);
+  --st-amber-bg: rgba(245, 180, 90, 0.13);
+  --st-green: var(--cl-green);
+  --st-green-bg: rgba(74, 222, 128, 0.12);
+  --st-red: var(--cl-red);
+  --st-red-bg: rgba(248, 113, 113, 0.12);
+  --st-on-red: #0c0c10;
+  color-scheme: dark;
+}
+
+.app-shell.theme-dark .st-root .st-post.is-ours { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
