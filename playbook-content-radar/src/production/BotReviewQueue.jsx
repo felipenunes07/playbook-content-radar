@@ -534,12 +534,16 @@ function LinkList({ title, items, render }) {
 // Roteiro e legenda aparecem sempre (vale para Reels e carrossel também), cada um
 // com o seu "Editar" no cabeçalho. Editar abre os dois campos no lugar do texto,
 // com o cursor no campo clicado; salvar grava os dois juntos como versão nova.
+const NO_SCRIPT_KINDS = ['carrossel', 'post_tweet'];
+
 function TextBlocks({ item, currentUser, draft, setDraft, saving, onStart, onCancel, onSave }) {
   const blocked = editBlock(item, currentUser);
+  // Carrossel e post tweet não têm roteiro, só legenda.
+  const noScript = NO_SCRIPT_KINDS.includes(item.content_kind) && !item.script;
   const fields = [
     { key: 'script', label: 'Roteiro', icon: FileText, rows: 10, empty: 'Sem roteiro.' },
     { key: 'caption', label: 'Legenda', icon: AlignLeft, rows: 5, empty: 'Sem legenda ainda.' },
-  ].filter((f) => item[f.key] || draft || (!blocked && (f.key === 'caption' ? item.content_kind !== 'roteiro' : true)));
+  ].filter((f) => !(f.key === 'script' && noScript)).filter((f) => item[f.key] || draft || (!blocked && (f.key === 'caption' ? item.content_kind !== 'roteiro' : true)));
 
   if (draft) {
     return (

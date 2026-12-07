@@ -261,6 +261,17 @@ describe('BotReviewQueue', () => {
     expect(api.get).toHaveBeenCalledTimes(2);
   });
 
+  it('carrossel não tem roteiro: só a legenda aparece, com o próprio Editar', async () => {
+    render(<BotReviewQueue api={fakeApi()} currentUser="Victor" />);
+    const dialog = await openCard('C12 carrossel');
+    expect(await within(dialog).findByRole('button', { name: /^(Editar|Adicionar) legenda$/ })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /roteiro$/ })).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Sem roteiro.')).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: /^(Editar|Adicionar) legenda$/ }));
+    expect(within(dialog).queryByLabelText('Roteiro')).not.toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Legenda')).toHaveFocus();
+  });
+
   it('cancelar a edição volta ao texto sem chamar a função', async () => {
     const api = fakeApi({ edit: vi.fn() });
     render(<BotReviewQueue api={api} currentUser="Victor" />);

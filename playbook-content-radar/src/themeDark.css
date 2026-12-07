@@ -313,3 +313,7 @@
 .app-shell.theme-dark .brq .brq-edit { border-bottom-color: var(--cl-line); }
 .app-shell.theme-dark .brq .brq-edit-field>span { color: var(--cl-text); }
 .app-shell.theme-dark .brq .brq-edit-field textarea { border-color: var(--cl-line-strong); background: var(--cl-panel-2); color: var(--cl-text); color-scheme: dark; }
+
+/* a lista virou coluna fixa: devolve as bordas de painel no escuro */
+.app-shell.theme-dark .brq .ipw-workspace .ipw-work-rail { border-right: 1px solid var(--cl-line); }
+.app-shell.theme-dark .brq .ipw-workspace .ipw-focus-area { border-left: 1px solid var(--cl-line); }

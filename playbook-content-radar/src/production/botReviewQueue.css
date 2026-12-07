@@ -199,7 +199,11 @@
 .idea-production-workspace.brq .brq-filters .ipw-search>span{flex:none;font-size:9px;line-height:1.2}
 .idea-production-workspace.brq .brq-filters select{height:26px;padding:0;font-size:12px;text-overflow:ellipsis}
 .idea-production-workspace.brq .brq-filters>.ipw-secondary-action{grid-column:1/-1;min-height:30px}
-.idea-production-workspace.brq .ipw-work-list{max-height:calc(100vh - 260px)}
+/* coluna da lista acompanha a rolagem: o detalhe é longo e a lista ficava cortada
+   no meio de um card, com espaço vazio embaixo (06/12). A divisória vai para o detalhe. */
+.idea-production-workspace.brq .ipw-work-rail{position:sticky;top:16px;align-self:start;display:flex;flex-direction:column;max-height:calc(100vh - 32px);border-right:0}
+.idea-production-workspace.brq .ipw-work-list{flex:1 1 auto;min-height:0;max-height:none}
+.idea-production-workspace.brq .ipw-focus-area{border-left:1px solid var(--ipw-line)}
 
 /* cabeçalho do detalhe: título no tamanho de leitura, não de capa */
 .idea-production-workspace.brq .brq-inspector .ipw-inspector-header{padding:20px 30px 16px}
@@ -214,7 +218,9 @@
 
 @media(max-width:760px){
   .idea-production-workspace.brq .brq-filters{grid-template-columns:1fr 1fr 1fr}
+  .idea-production-workspace.brq .ipw-work-rail{position:static;max-height:none}
   .idea-production-workspace.brq .ipw-work-list{max-height:280px}
+  .idea-production-workspace.brq .ipw-focus-area{border-left:0}
   .idea-production-workspace.brq .brq-inspector .ipw-inspector-header{padding:18px}
   .idea-production-workspace.brq .brq-inspector .ipw-inspector-title h2{font-size:19px}
 }
