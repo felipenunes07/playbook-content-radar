@@ -72,9 +72,10 @@ function fakeApi(over = {}) {
 
 // O detalhe fica ao lado da lista (como na Sala de produção), não em modal.
 async function openCard(title) {
-  fireEvent.click(await screen.findByRole('button', { name: new RegExp(title) }));
-  const detail = await screen.findByRole('article', { name: 'Detalhe do conteúdo' });
-  await within(detail).findByRole('heading', { name: title });
+  // 3s: o primeiro detalhe do arquivo às vezes passa de 1s numa máquina carregada.
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(title) }, { timeout: 3000 }));
+  const detail = await screen.findByRole('article', { name: 'Detalhe do conteúdo' }, { timeout: 3000 });
+  await within(detail).findByRole('heading', { name: title }, { timeout: 3000 });
   return detail;
 }
 const statusTab = (name) => within(screen.getByRole('navigation', { name: 'Status' })).getByRole('button', { name });
@@ -350,6 +351,10 @@ describe('Capas e vídeo de referência', () => {
     expect(picker.compareDocumentPosition(carousel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(picker).getByText('Opção 1 de 3')).toBeInTheDocument();
     expect(within(picker).getByAltText('Opção de capa 1')).toHaveAttribute('src', 'https://signed/capa1.png');
+    // As 3 já baixam ao abrir, para a seta trocar sem esperar download; só a atual aparece.
+    const frame = within(picker).getByRole('button', { name: /em tela cheia/ });
+    expect([...frame.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['https://signed/capa1.png', 'https://signed/capa2.png', 'https://signed/capa3.png']);
+    expect(within(picker).getAllByRole('img')).toHaveLength(1);
     expect(within(picker).getByRole('button', { name: 'Opção de capa anterior' })).toBeDisabled();
     // Antes de escolher: carrossel só com os 2 cards, e Aprovar travado.
     expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/2');

@@ -455,7 +455,8 @@
 .idea-production-workspace.brq .brq-cover-link:hover:not(:disabled){background:#eef4fb}
 .idea-production-workspace.brq .brq-cover-stage{position:relative;outline:0}
 .idea-production-workspace.brq .brq-cover-frame{position:relative;display:block;width:min(100%,calc(64vh * .8));aspect-ratio:4/5;margin:0 auto;padding:0;border:1px solid #e3e9f1;border-radius:12px;background:#f3f6fa;overflow:hidden;cursor:zoom-in}
-.idea-production-workspace.brq .brq-cover-frame img{display:block;width:100%;height:100%;object-fit:contain}
+.idea-production-workspace.brq .brq-cover-frame img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain;opacity:0}
+.idea-production-workspace.brq .brq-cover-frame img.is-on{opacity:1}
 .idea-production-workspace.brq .brq-cover-arrow{position:absolute;top:50%;display:grid;place-items:center;width:42px;height:42px;border:1px solid #dde5ee;border-radius:999px;background:rgba(255,255,255,.96);color:#1b2c42;box-shadow:0 6px 18px rgba(20,32,51,.16);transform:translateY(-50%);cursor:pointer;transition:opacity .15s ease,transform .15s ease}
 .idea-production-workspace.brq .brq-cover-arrow:hover:not(:disabled){transform:translateY(-50%) scale(1.06)}
 .idea-production-workspace.brq .brq-cover-arrow.is-prev{left:6px}

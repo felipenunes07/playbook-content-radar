@@ -431,7 +431,12 @@ export function CoverPicker({ options, selected, onSelect, disabled }) {
       <div className="brq-cover-stage" tabIndex={0} aria-label="Opções de capa"
         onKeyDown={(e) => { if (e.key === 'ArrowRight') go(1); if (e.key === 'ArrowLeft') go(-1); }}>
         <button type="button" className="brq-cover-frame" onClick={() => setZoom(true)} aria-label={`Ver a opção ${current + 1} em tela cheia`}>
-          {src ? <img src={src} alt={`Opção de capa ${current + 1}`} /> : <Missing label="Imagem indisponível" />}
+          {/* Todas as opções baixam ao abrir; a seta só troca qual aparece, sem esperar download. */}
+          {options.map((o, i) => {
+            const s = mediaSrc(o);
+            return s && <img key={o.path || i} src={s} className={i === current ? 'is-on' : ''} alt={i === current ? `Opção de capa ${i + 1}` : ''} aria-hidden={i === current ? undefined : 'true'} />;
+          })}
+          {!src && <Missing label="Imagem indisponível" />}
           {isChosen && <span className="brq-slide-tag"><Check size={12} /> Capa escolhida</span>}
         </button>
         <button type="button" className="brq-cover-arrow is-prev" onClick={() => go(-1)} disabled={current === 0} aria-label="Opção de capa anterior"><ChevronLeft size={22} /></button>
