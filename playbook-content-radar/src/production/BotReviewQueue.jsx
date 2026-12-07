@@ -232,6 +232,7 @@ export function Carousel({ images }) {
                 </button>
               ) : <Missing />}
               {img.role === 'cover' && <span className="brq-slide-tag" data-testid="cover-tag"><Check size={12} /> Capa</span>}
+              {img.role === 'cover_suggestion' && <span className="brq-slide-tag is-suggestion" data-testid="cover-tag">Sugestão · escolha a capa embaixo</span>}
             </figure>
           );
         })}
@@ -250,12 +251,12 @@ export function Carousel({ images }) {
   );
 }
 
-function VideoPlayer({ attachment, compact = false }) {
+function VideoPlayer({ attachment, compact = false, poster = null }) {
   const src = mediaSrc(attachment);
   if (!src) return <Missing />;
   return (
     <video className={`brq-video ${compact ? 'is-compact' : ''}`} src={src} controls playsInline preload={compact ? 'none' : 'metadata'}
-      data-testid="bot-video" />
+      poster={poster || undefined} data-testid="bot-video" />
   );
 }
 
@@ -275,15 +276,17 @@ function LinkEmbed({ attachment, kind, title }) {
 }
 
 export function MediaPreview({ attachments, kind, title }) {
-  const { videos, images, links } = groupMedia(attachments);
+  const { videos, images: allImages, links } = groupMedia(attachments);
+  // Reels: a capa aparece no próprio vídeo, antes do play, e não como imagem solta.
+  const cover = videos.length ? allImages.find((a) => a.role === 'cover' || a.role === 'cover_suggestion') : null;
+  const images = cover ? allImages.filter((a) => a !== cover) : allImages;
   if (!videos.length && !images.length && !links.length) {
     return <div className="ipw-original-copy">{kind === 'roteiro' ? 'Roteiro: sem mídia, só texto.' : 'O bot ainda não enviou a mídia.'}</div>;
   }
   return (
     <div className="brq-preview">
-      {videos.map((v, i) => <VideoPlayer key={v.path || i} attachment={v} />)}
-      {images.length > 1 && <Carousel key={images[0]?.path || images[0]?.url} images={images} />}
-      {images.length === 1 && <Carousel key={images[0]?.path || images[0]?.url} images={images} />}
+      {videos.map((v, i) => <VideoPlayer key={v.path || i} attachment={v} poster={i === 0 ? mediaSrc(cover) : null} />)}
+      {images.length > 0 && <Carousel key={images[0]?.path || images[0]?.url} images={images} />}
       {links.map((l, i) => <LinkEmbed key={l.url || i} attachment={l} kind={kind} title={title} />)}
     </div>
   );
@@ -390,80 +393,44 @@ function CoverCompare({ options, chosen, onPick, onClose }) {
   );
 }
 
-// Capa do carrossel: as opções em tamanho real, uma por vez, no topo da
-// prévia. As setas passam pelas opções no mesmo lugar e "Usar esta capa"
-// escolhe; ela vira o card 1 do carrossel e o bloco encolhe para uma linha.
-// "Ver todas" abre as opções lado a lado.
+// Capa: miniaturas embaixo da prévia (pedido do Felipe em 07/12: o conteúdo
+// vem primeiro). Um clique escolhe; a escolhida vira o card 1 do carrossel ou a
+// imagem do Reels antes do play. "Ver todas" abre as opções grandes lado a lado.
 export function CoverPicker({ options, selected, onSelect, disabled }) {
-  const chosen = options.findIndex((o) => o.path === selected);
-  const [view, setView] = useState(chosen >= 0 ? chosen : 0);
-  const [open, setOpen] = useState(chosen < 0);
   const [comparing, setComparing] = useState(false);
-  const [zoom, setZoom] = useState(false);
   const closeCompare = useCallback(() => setComparing(false), []);
-  const closeZoom = useCallback(() => setZoom(false), []);
   if (!options.length) return null;
+  const chosen = options.findIndex((o) => o.path === selected);
   const total = options.length;
-  const current = Math.min(view, total - 1);
-  const src = mediaSrc(options[current]);
-  const isChosen = current === chosen;
-  const go = (delta) => setView(Math.max(0, Math.min(total - 1, current + delta)));
-  const pick = (i) => { onSelect(options[i].path); setView(i); setOpen(false); };
-
-  if (!open && chosen >= 0) {
-    return (
-      <section className="brq-cover is-collapsed" aria-label="Escolha a capa">
-        <span className="brq-cover-done"><Check size={15} /> Capa: opção {chosen + 1} de {total}</span>
-        <button type="button" className="brq-cover-link" onClick={() => { setView(chosen); setOpen(true); }} disabled={disabled}>
-          <RefreshCw size={13} /> Trocar capa
-        </button>
-      </section>
-    );
-  }
   return (
-    <section className="brq-cover" aria-label="Escolha a capa">
+    <section className="brq-cover" aria-label="Capa do post">
       <div className="brq-cover-head">
         <div className="brq-cover-title">
-          <strong><ImageIcon size={14} /> Escolha a capa</strong>
-          <span>Opção {current + 1} de {total}</span>
+          <strong><ImageIcon size={14} /> Capa</strong>
+          <span>{chosen >= 0 ? `Opção ${chosen + 1} de ${total}` : `Escolha uma das ${total} opções`}</span>
         </div>
-        <button type="button" className="brq-cover-link" onClick={() => setComparing(true)} disabled={disabled}><LayoutGrid size={14} /> Ver todas</button>
+        <div className="brq-cover-tools">
+          {chosen >= 0 && <button type="button" className="brq-cover-link" onClick={() => onSelect(null)} disabled={disabled}>Desfazer escolha</button>}
+          <button type="button" className="brq-cover-link" onClick={() => setComparing(true)} disabled={disabled}><LayoutGrid size={14} /> Ver todas</button>
+        </div>
       </div>
-      <div className="brq-cover-stage" tabIndex={0} aria-label="Opções de capa"
-        onKeyDown={(e) => { if (e.key === 'ArrowRight') go(1); if (e.key === 'ArrowLeft') go(-1); }}>
-        <button type="button" className="brq-cover-frame" onClick={() => setZoom(true)} aria-label={`Ver a opção ${current + 1} em tela cheia`}>
-          {/* Todas as opções baixam ao abrir; a seta só troca qual aparece, sem esperar download. */}
-          {options.map((o, i) => {
-            const s = mediaSrc(o);
-            return s && <img key={o.path || i} src={s} className={i === current ? 'is-on' : ''} alt={i === current ? `Opção de capa ${i + 1}` : ''} aria-hidden={i === current ? undefined : 'true'} />;
-          })}
-          {!src && <Missing label="Imagem indisponível" />}
-          {isChosen && <span className="brq-slide-tag"><Check size={12} /> Capa escolhida</span>}
-        </button>
-        <button type="button" className="brq-cover-arrow is-prev" onClick={() => go(-1)} disabled={current === 0} aria-label="Opção de capa anterior"><ChevronLeft size={22} /></button>
-        <button type="button" className="brq-cover-arrow is-next" onClick={() => go(1)} disabled={current === total - 1} aria-label="Próxima opção de capa"><ChevronRight size={22} /></button>
-      </div>
-      <div className="brq-cover-dots">
-        {options.map((o, i) => (
-          <button type="button" key={o.path || i} className={`${i === current ? 'is-active' : ''} ${i === chosen ? 'is-chosen' : ''}`}
-            onClick={() => setView(i)} aria-label={`Ver opção de capa ${i + 1}`} aria-current={i === current ? 'true' : undefined} />
-        ))}
-      </div>
-      <div className="brq-cover-actions">
-        {isChosen ? (
-          <>
-            <button type="button" className="brq-btn is-approve" onClick={() => setOpen(false)} disabled={disabled}><Check size={15} /> Manter esta capa</button>
-            <button type="button" className="brq-cover-link" onClick={() => onSelect(null)} disabled={disabled}>Desfazer escolha</button>
-          </>
-        ) : (
-          <button type="button" className="brq-btn is-approve" onClick={() => pick(current)} disabled={disabled}><Check size={15} /> Usar esta capa</button>
-        )}
+      <div className="brq-cover-thumbs">
+        {options.map((o, i) => {
+          const src = mediaSrc(o);
+          const on = i === chosen;
+          return (
+            <button type="button" key={o.path || i} className={`brq-cover-thumb ${on ? 'is-chosen' : ''}`} aria-pressed={on}
+              aria-label={`Usar a opção ${i + 1} como capa`} onClick={() => onSelect(o.path)} disabled={disabled}>
+              {src ? <img src={src} alt="" loading="lazy" /> : <Missing label="Sem imagem" />}
+              <span className="brq-cover-num" aria-hidden="true">{on ? <Check size={12} /> : i + 1}</span>
+            </button>
+          );
+        })}
       </div>
       {comparing && (
         <CoverCompare options={options} chosen={chosen} onClose={closeCompare}
-          onPick={(path) => { setComparing(false); pick(Math.max(0, options.findIndex((o) => o.path === path))); }} />
+          onPick={(path) => { setComparing(false); onSelect(path); }} />
       )}
-      {zoom && <Lightbox images={options} start={current} onClose={closeZoom} />}
     </section>
   );
 }
@@ -961,7 +928,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   // prévia ficaria vazia e espremeria o texto: o conteúdo ocupa a largura toda.
   const hasMedia = Boolean(item?.attachments?.length);
   const options = item ? coverOptions(item.attachments) : [];
-  const media = item ? postMedia(item.attachments, cover) : [];
+  const media = item ? postMedia(item.attachments, cover, options[0]?.path) : [];
 
   return (
     <article className="ipw-inspector brq-inspector" aria-label="Detalhe do conteúdo">
@@ -991,8 +958,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
           {hasMedia && (
             <section className="ipw-original-pane" aria-label="Prévia">
               <div className="ipw-pane-label"><span>01</span><div><strong>Prévia</strong><small>Clique na imagem para ver grande</small></div></div>
-              <CoverPicker key={`${item.id}:${item.version}`} options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />
               <MediaPreview attachments={media} kind={item.content_kind} title={item.title} />
+              <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />
             </section>
           )}
           <section className="ipw-playbook-pane">

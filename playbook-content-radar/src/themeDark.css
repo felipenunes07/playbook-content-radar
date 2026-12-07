@@ -341,14 +341,12 @@
 .app-shell.theme-dark .brq .brq-cover { border-color: var(--cl-line); background: var(--cl-panel-2); }
 .app-shell.theme-dark .brq .brq-cover-title strong { color: var(--cl-text); }
 .app-shell.theme-dark .brq .brq-cover-title span { color: var(--cl-muted); }
-.app-shell.theme-dark .brq .brq-cover-done { color: var(--cl-green); }
 .app-shell.theme-dark .brq .brq-cover-link { color: var(--cl-accent); }
 .app-shell.theme-dark .brq .brq-cover-link:hover:not(:disabled) { background: var(--cl-accent-bg); }
-.app-shell.theme-dark .brq .brq-cover-frame { border-color: var(--cl-line); background: var(--cl-panel-3); }
-.app-shell.theme-dark .brq .brq-cover-arrow { border-color: var(--cl-line-strong); background: rgba(30, 31, 40, .94); color: var(--cl-text); box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
-.app-shell.theme-dark .brq .brq-cover-dots button { background: var(--cl-line-strong); }
-.app-shell.theme-dark .brq .brq-cover-dots button.is-active { background: var(--cl-accent); }
-.app-shell.theme-dark .brq .brq-cover-dots button.is-chosen, .app-shell.theme-dark .brq .brq-cover-dots button.is-active.is-chosen { background: var(--cl-green); }
+.app-shell.theme-dark .brq .brq-cover-thumb { background: var(--cl-panel-3); }
+.app-shell.theme-dark .brq .brq-cover-thumb:hover:not(:disabled) { border-color: var(--cl-line-strong); }
+.app-shell.theme-dark .brq .brq-cover-thumb.is-chosen { border-color: var(--cl-green); }
+.app-shell.theme-dark .brq .brq-cover-thumb.is-chosen .brq-cover-num { background: var(--cl-green); color: #0b0b0e; }
 
 /* fotos dos bots e cards de roteiro */
 .app-shell.theme-dark .brq .brq-bot-avatar { background: var(--cl-panel-3); color: var(--cl-muted); }
