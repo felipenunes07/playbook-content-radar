@@ -1,0 +1,602 @@
+/* A pauta numa tela só (LeadMagnetPauta). Vive dentro de .pqb-workspace e usa
+   as variáveis de cor de productionBoard.css, que já trocam no tema escuro. */
+
+.lmp {
+  max-width: 1200px;
+  margin: 0 auto;
+  color: var(--pqb-ink);
+  /* As duas colunas dependem da largura que sobra ao lado do menu, não da
+     janela: por isso a quebra é por container. */
+  container: lmp / inline-size;
+}
+
+.lmp-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.lmp-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  margin-left: -8px;
+  padding: 0 12px 0 8px;
+  border-radius: 9px;
+  color: var(--pqb-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.lmp-back:hover { background: var(--pqb-soft); color: var(--pqb-ink); }
+
+.lmp-eyebrow {
+  color: var(--pqb-blue);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.lmp h1 {
+  max-width: 900px;
+  margin: 4px 0 20px;
+  outline: none;
+  font-size: clamp(21px, 2.1vw, 28px);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.lmp-grid {
+  display: grid;
+  grid-template-columns: minmax(240px, min(340px, 36%)) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+/* ─── referência ─────────────────────────────────────────────────────────── */
+
+.lmp-ref {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--pqb-line);
+  border-radius: 14px;
+  background: var(--pqb-surface);
+  scrollbar-width: thin;
+  scrollbar-color: var(--pqb-line-strong) transparent;
+}
+
+.lmp-label {
+  margin: 0 0 8px;
+  color: var(--pqb-muted);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.lmp-ref-author {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 12px;
+  font-size: 13.5px;
+}
+
+.lmp-ref-author a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--pqb-blue);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.lmp-ref-image {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: var(--pqb-soft);
+  object-fit: cover;
+  object-position: top center;
+}
+
+.lmp-ref-angle {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--pqb-line);
+}
+
+/* ─── texto ──────────────────────────────────────────────────────────────── */
+
+.lmp-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.lmp-text.is-clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 10;
+}
+
+.lmp-paper {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--pqb-soft);
+  font-size: 14px;
+}
+
+.lmp-paper.is-clamped { -webkit-line-clamp: 14; }
+
+.lmp-muted {
+  margin: 0;
+  color: var(--pqb-muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.lmp-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  color: var(--pqb-blue);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.lmp-link:hover { text-decoration: underline; }
+
+/* ─── lado do trabalho ───────────────────────────────────────────────────── */
+
+.lmp-work {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.lmp-card {
+  padding: 18px 20px;
+  border: 1px solid var(--pqb-line);
+  border-radius: 14px;
+  background: var(--pqb-surface);
+}
+
+.lmp-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.lmp-card-title svg { color: var(--pqb-blue); }
+
+.lmp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+  color: var(--pqb-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.lmp-field textarea {
+  width: 100%;
+  min-height: 76px;
+  padding: 10px 12px;
+  border: 1px solid var(--pqb-line-strong);
+  border-radius: 10px;
+  background: var(--pqb-surface);
+  color: var(--pqb-ink);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.lmp-field textarea:focus {
+  outline: none;
+  border-color: var(--pqb-blue);
+  box-shadow: 0 0 0 3px var(--pqb-blue-bg);
+}
+
+.lmp-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.lmp-row-end { justify-content: flex-end; }
+
+.lmp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 15px;
+  border: 1px solid var(--pqb-line-strong);
+  border-radius: 9px;
+  background: var(--pqb-surface);
+  color: var(--pqb-ink);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lmp-btn:hover { background: var(--pqb-soft); }
+.lmp-btn:disabled { cursor: progress; opacity: 0.6; }
+
+.lmp-btn-primary {
+  border-color: transparent;
+  background: var(--pqb-blue);
+  color: var(--pqb-on-blue);
+}
+
+.lmp-btn-primary:hover { background: var(--pqb-blue-hover); }
+
+.lmp-btn-danger {
+  border-color: transparent;
+  background: var(--pqb-red);
+  color: var(--pqb-on-blue);
+}
+
+.lmp-btn-danger:hover { background: var(--pqb-red); filter: brightness(0.92); }
+
+.lmp-btn-quiet-danger {
+  border-color: transparent;
+  background: transparent;
+  color: var(--pqb-red);
+}
+
+.lmp-btn-quiet-danger:hover { background: var(--pqb-red-bg); }
+
+.lmp-waiting {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 6px 0;
+  color: var(--pqb-amber);
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.lmp-pulse {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--pqb-amber);
+  animation: lmp-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes lmp-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lmp-pulse { animation: none; }
+}
+
+.lmp-request {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--pqb-line);
+  color: var(--pqb-muted);
+  font-size: 12.5px;
+}
+
+.lmp-request p { margin: 0; }
+.lmp-request strong { color: var(--pqb-ink); }
+
+.lmp-request blockquote {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--pqb-line-strong);
+  color: var(--pqb-ink);
+  font-size: 13px;
+  font-style: italic;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+/* ─── entrega do bot ─────────────────────────────────────────────────────── */
+
+.lmp-delivery-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.lmp-delivery-title {
+  margin: 0 0 3px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.lmp-delivery-state {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  text-align: right;
+}
+
+.lmp-status {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--pqb-blue-bg);
+  color: var(--pqb-blue);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lmp-status.adjust { background: var(--pqb-amber-bg); color: var(--pqb-amber); }
+.lmp-status.approved,
+.lmp-status.scheduled,
+.lmp-status.published { background: var(--pqb-green-bg); color: var(--pqb-green); }
+.lmp-status.rejected { background: var(--pqb-red-bg); color: var(--pqb-red); }
+
+.lmp-block {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--pqb-line);
+}
+
+.lmp-block-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.lmp-block-head h3 {
+  margin: 0 0 2px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.lmp-block-head span {
+  color: var(--pqb-muted);
+  font-size: 12px;
+}
+
+.lmp-block-head .lmp-link { flex: 0 0 auto; margin-top: 0; }
+
+.lmp-covers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.lmp-cover {
+  position: relative;
+  width: 96px;
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: var(--pqb-soft);
+}
+
+.lmp-cover:hover { border-color: var(--pqb-line-strong); }
+.lmp-cover.is-chosen { border-color: var(--pqb-blue); }
+
+.lmp-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.lmp-cover-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--pqb-blue);
+  color: var(--pqb-on-blue);
+}
+
+.lmp-images {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.lmp-images img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  border-radius: 10px;
+  background: var(--pqb-soft);
+  object-fit: cover;
+}
+
+.lmp-video {
+  display: block;
+  width: 100%;
+  max-height: 420px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: #000;
+}
+
+.lmp-links {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lmp-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--pqb-blue);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.lmp-links a:hover { text-decoration: underline; }
+.lmp-links small { color: var(--pqb-muted); font-size: 12px; font-weight: 400; }
+
+.lmp-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lmp-timeline li {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding-left: 16px;
+  font-size: 12.5px;
+}
+
+.lmp-timeline li::before {
+  content: '';
+  position: absolute;
+  top: 0.5em;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pqb-blue);
+}
+
+.lmp-timeline li.tone-ok::before { background: var(--pqb-green); }
+.lmp-timeline li.tone-warn::before { background: var(--pqb-amber); }
+.lmp-timeline li.tone-bad::before { background: var(--pqb-red); }
+
+.lmp-timeline span { color: var(--pqb-muted); overflow-wrap: anywhere; }
+
+.lmp-timeline time {
+  margin-left: auto;
+  color: var(--pqb-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.lmp-alert,
+.lmp-done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--pqb-red-bg);
+  color: var(--pqb-red);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.lmp-alert svg,
+.lmp-done svg { flex: 0 0 auto; }
+.lmp-alert .lmp-link { margin: 0 0 0 auto; color: inherit; }
+
+.lmp-done {
+  background: var(--pqb-green-bg);
+  color: var(--pqb-green);
+}
+
+/* A decisão acompanha a rolagem: o material pode ser longo e o Victor decide
+   sem ter que descer até o fim. */
+.lmp-decision {
+  position: sticky;
+  bottom: 0;
+  margin: 18px -20px -18px;
+  padding: 14px 20px 16px;
+  border-top: 1px solid var(--pqb-line);
+  border-radius: 0 0 14px 14px;
+  background: var(--pqb-surface);
+}
+
+.lmp-decision .lmp-alert,
+.lmp-decision .lmp-done { margin: 0 0 12px; }
+.lmp-decision .lmp-done:last-child { margin-bottom: 0; }
+.lmp-decision .lmp-field { margin-top: 0; }
+.lmp-decision .lmp-row { margin-top: 0; }
+.lmp-decision .lmp-field + .lmp-row { margin-top: 12px; }
+
+.lmp-decision-note {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--pqb-line);
+}
+
+.lmp-material-image {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  margin-top: 10px;
+  border-radius: 10px;
+}
+
+.lmp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.lmp-actions-end { margin-left: auto; }
+
+/* ─── telas menores ──────────────────────────────────────────────────────── */
+
+@container lmp (max-width: 760px) {
+  .lmp-grid { grid-template-columns: minmax(0, 1fr); }
+  .lmp-ref { position: static; max-height: none; }
+  /* Numa coluna só a entrega do bot vem antes da referência: é o que o Victor abriu para ver. */
+  .lmp-grid.has-delivery .lmp-work { order: -1; }
+}
+
+@media (max-width: 900px) {
+  .lmp-delivery-head { flex-direction: column; gap: 10px; }
+  .lmp-delivery-state { align-items: flex-start; text-align: left; }
+  .lmp-decision { position: static; }
+  .lmp-row-end { justify-content: stretch; }
+  .lmp-row-end .lmp-btn { flex: 1; justify-content: center; }
+}
