@@ -906,6 +906,23 @@ describe('andamento, linha do tempo e novidades', () => {
     expect(listed.items[0].progress).toMatchObject({ status: 'bloqueado', bot: 'Reels Editor' });
   });
 
+  it('list: o cartão diz se a versão atual voltou de um ajuste ou reprovação na anterior, até alguém decidir sobre ela', async () => {
+    const r = (version: number, decision: string, created_at: string, reviewer = 'Victor') => ({ item_id: ID, version, decision, reviewer, created_at });
+    const returned = async (version: number, reviews: ReturnType<typeof r>[]) => {
+      const deps = fakeDeps({ listItems: vi.fn(async () => [row({ version })]), reviewItemIds: vi.fn(async () => reviews) });
+      return ((await call({ action: 'list' }, deps)).body as any).items[0].returned;
+    };
+    expect(await returned(2, [r(1, 'adjust', '2026-12-01T12:00:00Z')]))
+      .toEqual({ from_version: 1, decision: 'adjust', reviewer: 'Victor', at: '2026-12-01T12:00:00Z' });
+    // Vale a última decisão da versão anterior.
+    expect(await returned(3, [r(1, 'adjust', '2026-12-01T12:00:00Z'), r(2, 'reject', '2026-12-02T10:00:00Z', 'Felipe')]))
+      .toMatchObject({ from_version: 2, decision: 'reject', reviewer: 'Felipe' });
+    expect(await returned(2, [r(1, 'adjust', '2026-12-01T12:00:00Z'), r(1, 'approve', '2026-12-01T13:00:00Z')])).toBeNull();
+    // Alguém já decidiu sobre a versão atual: deixa de ser novidade.
+    expect(await returned(2, [r(1, 'adjust', '2026-12-01T12:00:00Z'), r(2, 'approve', '2026-12-02T12:00:00Z')])).toBeNull();
+    expect(await returned(1, [])).toBeNull();
+  });
+
   it('news: valida since e devolve as novidades', async () => {
     const news = [{ item_id: ID, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R03', kind: 'nova_versao' as const, version: 2, at: '2026-12-02T10:00:00Z', detail: null }];
     const deps = fakeDeps({ news: vi.fn(async () => news) });

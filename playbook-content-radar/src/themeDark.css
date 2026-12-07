@@ -223,6 +223,7 @@
 .app-shell.theme-dark .brq .brq-timeline li.is-next { background: transparent; border-color: var(--cl-line-strong); }
 .app-shell.theme-dark .brq .brq-progress:not(.is-bloqueado) { background: var(--cl-panel-3); color: var(--cl-accent); }
 .app-shell.theme-dark .brq .brq-blocked p { color: var(--cl-text); }
+.app-shell.theme-dark .brq .brq-revision-note { color: var(--cl-text); }
 .app-shell.theme-dark .brq .brq-news-button { border-color: var(--cl-line-strong); background: var(--cl-panel-2); color: var(--cl-text); }
 .app-shell.theme-dark .brq .brq-news-panel,
 .app-shell.theme-dark .brq .brq-news-panel header { border-color: var(--cl-line-strong); background: var(--cl-panel); color: var(--cl-text); }

@@ -451,6 +451,19 @@ export function currentProgress(
   return row ? { status: row.status, message: row.message, bot: row.bot, version: row.version, created_at: row.created_at } : null;
 }
 
+export type ListReview = { item_id: string; version: number; created_at: string; decision?: string; reviewer?: string };
+
+/**
+ * A versão atual voltou de um ajuste ou reprovação na anterior e ninguém
+ * decidiu sobre ela ainda: o cartão da fila avisa que o bot refez.
+ */
+export function returnedFrom(item: Pick<ItemRow, 'version'>, reviews: ListReview[]) {
+  if (item.version <= 1 || reviews.some((r) => r.version === item.version)) return null;
+  const last = reviews.filter((r) => r.version === item.version - 1).sort((a, b) => later(a.created_at, b.created_at)).at(-1);
+  if (!last?.decision || last.decision === 'approve') return null;
+  return { from_version: last.version, decision: last.decision, reviewer: last.reviewer ?? null, at: last.created_at };
+}
+
 export type TimelineEvent = {
   kind: 'entregue' | 'decisao' | 'andamento' | 'agendado' | 'publicado';
   at: string | null;
@@ -761,7 +774,7 @@ export type RoomDeps = {
   /** status/tipo/bot/plataforma de todos os itens de bot (para contagens e filtros). */
   facetRows(): Promise<FacetRow[]>;
   /** Uma linha por review dos itens pedidos. */
-  reviewItemIds(itemIds: string[]): Promise<Array<{ item_id: string; version: number; created_at: string }>>;
+  reviewItemIds(itemIds: string[]): Promise<ListReview[]>;
   getItem(id: string): Promise<ItemRow | null>;
   getChildren(parentId: string): Promise<ItemRow[]>;
   getVersions(itemId: string): Promise<VersionRow[]>;
@@ -843,6 +856,7 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
         return {
           ...toCard(item, cover, reviewCount[item.id] ?? 0),
           progress: currentProgress(item, of(progress, item.id), of(reviews, item.id)),
+          returned: returnedFrom(item, of(reviews, item.id)),
         };
       }),
       facets: summarizeFacets(facets),

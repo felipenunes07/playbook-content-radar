@@ -16,6 +16,7 @@ import {
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff,
   PROGRESS_LABELS, RECORDING_KIND, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
+  returnedLabel, revisionNotice,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
@@ -59,6 +60,12 @@ function ProgressBadge({ progress }) {
       {progress.status === 'bloqueado' && <AlertTriangle size={11} />} {PROGRESS_LABELS[progress.status] || progress.status}
     </span>
   );
+}
+
+// O bot refez depois de um ajuste ou reprovação e a versão espera o Victor.
+function ReturnedBadge({ card }) {
+  const label = returnedLabel(card);
+  return label ? <span className="brq-returned"><GitCompare size={11} aria-hidden="true" /> {label}</span> : null;
 }
 
 // Foto do bot (a mesma do OpenBot). Sem foto conhecida, um ícone neutro.
@@ -108,6 +115,7 @@ function BotCard({ card, selected, onOpen, showStatus }) {
           {card.origin_bot} · {card.publish_date ? `para ${formatDay(card.publish_date)}` : 'sem data'} · v{card.version} · {mediaHint(card)}
           {card.review_count > 0 && ` · ${card.review_count} ${card.review_count === 1 ? 'revisão' : 'revisões'}`}
         </small>
+        <ReturnedBadge card={card} />
         <ProgressBadge progress={card.progress} />
       </span>
       <ChevronRight size={16} className="ipw-chevron" />
@@ -133,6 +141,7 @@ function GridCard({ card, onOpen }) {
           <span className="brq-grid-meta">{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)} · v{card.version}</span>
           <strong>{card.title}</strong>
           <span className="brq-grid-foot"><span className="brq-grid-bot"><BotAvatar name={card.origin_bot} size={18} /><span>{card.origin_bot}</span></span><StatusText status={card.status} /></span>
+          <ReturnedBadge card={card} />
           <ProgressBadge progress={card.progress} />
         </span>
       </button>
@@ -318,10 +327,10 @@ function DiffValue({ field, value }) {
   return value ? <p className="brq-pre">{value}</p> : <p className="brq-muted">Vazio</p>;
 }
 
-function WhatChanged({ diff }) {
+function WhatChanged({ diff, sectionRef }) {
   if (!diff) return null;
   return (
-    <section className="ipw-angle-block brq-diff" aria-label="O que mudou">
+    <section ref={sectionRef} className="ipw-angle-block brq-diff" aria-label="O que mudou">
       <span><GitCompare size={12} /> O que mudou da versão {diff.previousVersion} para a {diff.currentVersion}</span>
       {diff.editedBy && <p className="brq-edited-by"><PenLine size={12} /> {diff.editedBy} reescreveu o texto da versão {diff.previousVersion}.</p>}
       {diff.trigger && (
@@ -1008,6 +1017,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
 
   const item = data?.item;
   const diff = useMemo(() => (data ? versionDiff(data.item, data.versions, data.reviews) : null), [data]);
+  const revision = useMemo(() => (data ? revisionNotice(data.item, diff, data.reviews) : null), [data, diff]);
+  const diffRef = useRef(null);
   // Sem mídia (roteiro, ou entrega que ainda não subiu o arquivo), a coluna de
   // prévia ficaria vazia e espremeria o texto: o conteúdo ocupa a largura toda.
   const hasMedia = Boolean(item?.attachments?.length);
@@ -1033,6 +1044,14 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       </header>
 
       {item && <BlockedBanner progress={item.progress} />}
+      {item && revision && (
+        <div className="brq-revision-note" data-testid="revision-note">
+          <GitCompare size={15} aria-hidden="true" />
+          <span>{revision}</span>
+          <button type="button" className="ipw-secondary-action"
+            onClick={() => diffRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })}>Ver o que mudou</button>
+        </div>
+      )}
       {notice && !draft && <Notice tone={notice.tone}>{notice.text}</Notice>}
       {error && <Notice tone="error" onRetry={load}>{error}</Notice>}
       {loading && !item && <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando prévia…</strong></div>}
@@ -1049,7 +1068,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
           <section className="ipw-playbook-pane">
             {hasMedia && <div className="ipw-pane-label"><span>02</span><div><strong>Conteúdo</strong><small>Texto, fontes e histórico</small></div></div>}
             {!hasMedia && item.content_kind !== 'roteiro' && <Notice tone="warn">O bot ainda não enviou a mídia.</Notice>}
-            <WhatChanged diff={diff} />
+            <WhatChanged diff={diff} sectionRef={diffRef} />
             <ReferenceVideos items={item.inspiration} />
             <TextBlocks item={item} currentUser={currentUser} draft={draft} setDraft={setDraft} saving={saving}
               notice={draft ? notice : null} onStart={startEdit} onCancel={cancelEdit} onSave={saveText} />
@@ -1141,8 +1160,8 @@ function NewsBell({ api, currentUser, onOpenItem, refreshKey }) {
                 const line = newsLine(n);
                 return (
                   <li key={`${n.item_id}-${n.kind}-${n.at}-${i}`}>
-                    <button type="button" className={`is-${n.kind}`} onClick={() => { setOpen(false); onOpenItem(n.item_id); }}>
-                      <span className="brq-news-what">{n.kind === 'bloqueado' && <AlertTriangle size={12} />} {line.what}<small>{formatDateTime(n.at)}</small></span>
+                    <button type="button" className={`is-${n.kind}${line.revision ? ' is-revision' : ''}`} onClick={() => { setOpen(false); onOpenItem(n.item_id); }}>
+                      <span className="brq-news-what">{n.kind === 'bloqueado' && <AlertTriangle size={12} />}{line.revision && <GitCompare size={12} />} {line.what}<small>{formatDateTime(n.at)}</small></span>
                       <strong>{line.title}</strong>
                       {line.detail && <small>{line.detail}</small>}
                     </button>

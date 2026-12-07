@@ -23,7 +23,7 @@ const card = (over) => ({
 const LIST = {
   ok: true,
   items: [
-    card({ id: REELS }),
+    card({ id: REELS, returned: { from_version: 1, decision: 'adjust', reviewer: 'Victor', at: '2026-12-01T12:00:00Z' } }),
     card({ id: CARROSSEL, code: 'C12', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C12 carrossel', version: 1, media_kind: 'carousel', media_count: 7, cover_url: 'https://signed/1.png', review_count: 0 }),
     card({ id: VIDEO, code: 'V01', content_kind: 'video_longo', title: 'V01 vídeo longo', version: 1, media_kind: 'link', platform: 'YouTube' }),
   ],
@@ -143,6 +143,21 @@ describe('BotReviewQueue', () => {
     expect(within(diff).getByText('Legenda velha')).toBeInTheDocument();
     expect(within(diff).getByText('Legenda nova')).toBeInTheDocument();
     expect(within(diff).getAllByTestId('bot-video').map((v) => v.getAttribute('src'))).toEqual(['https://signed/velho.mp4', 'https://signed/final.mp4']);
+  });
+
+  it('v2 que voltou do ajuste: selo no cartão e, no topo do item, quem refez e um atalho para o que mudou', async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    render(<BotReviewQueue api={fakeApi()} currentUser="Victor" />);
+    expect(await screen.findByRole('button', { name: /R03 reels/ })).toHaveTextContent('Ajuste feito · v2');
+    expect(screen.getByRole('button', { name: /C12 carrossel/ })).not.toHaveTextContent(/Ajuste feito|Refeito/);
+    const article = await openCard('R03 reels');
+    const note = within(article).getByTestId('revision-note');
+    expect(note).toHaveTextContent(/Versão 2 pronta: o Reels Editor refez depois do ajuste que Victor pediu em/);
+    fireEvent.click(within(note).getByRole('button', { name: 'Ver o que mudou' }));
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.contexts[0]).toBe(within(article).getByRole('region', { name: 'O que mudou' }));
+    delete Element.prototype.scrollIntoView;
   });
 
   it('Pedir ajuste e Reprovar ficam desabilitados sem comentário; ajuste manda o payload certo', async () => {
@@ -916,7 +931,8 @@ describe('Andamento dos bots e novidades', () => {
     fireEvent.click(screen.getByRole('button', { name: /Novidades/ }));
     const panel = screen.getByRole('dialog', { name: 'Novidades' });
     expect(within(panel).getByText('Carrossel Twitter: Sem a logo')).toBeInTheDocument();
-    expect(within(panel).getByText(/Nova versão para revisar \(v2\)/)).toBeInTheDocument();
+    expect(within(panel).getByText(/Versão 2 pronta para revisar/).closest('button')).toHaveClass('is-revision');
+    expect(within(panel).getByRole('button', { name: /C12 carrossel/ })).not.toHaveClass('is-revision');
     fireEvent.click(within(panel).getByRole('button', { name: /C12 carrossel/ }));
     const article = await screen.findByRole('article', { name: 'Detalhe do conteúdo' });
     expect(await within(article).findByRole('heading', { name: 'C12 carrossel' })).toBeInTheDocument();
