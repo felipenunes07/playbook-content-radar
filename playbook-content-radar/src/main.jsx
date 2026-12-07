@@ -1377,7 +1377,7 @@ function App({ roomApiOverride = null, initialUser = null }) {
                 onOpenStudio={(idea) => setStudioIdea(idea)}
                 onSchedule={(idea) => setSchedulingIdea(idea)}
                 ideaApi={isDemo ? null : ideaRequestApi}
-                onOpenBotReview={() => leaveMetrics('bot-review')}
+                roomApi={roomApi}
               />
             </React.Suspense>
           )}

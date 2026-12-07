@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stageOf } from './IdeaProductionWorkspace.jsx';
+import { stageOf } from './leadMagnetBoard.js';
 
 describe('stageOf', () => {
   it('mantém na produção quando existe copy mas o status continua Em Produção', () => {

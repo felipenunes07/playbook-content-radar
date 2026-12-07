@@ -321,7 +321,7 @@ describe('Sala de produção', () => {
   it('não carrega mais a revisão dos bots no topo (ela tem tela própria no menu)', () => {
     render(<IdeaProductionWorkspace ideas={[]} currentUser="Victor" updateState={() => {}} onOpenStudio={() => {}} onSchedule={() => {}} />);
     expect(screen.queryByText('Revisão dos bots')).not.toBeInTheDocument();
-    expect(screen.getByText('Do radar ao post publicado')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Lead Magnet' })).toBeInTheDocument();
   });
 });
 
