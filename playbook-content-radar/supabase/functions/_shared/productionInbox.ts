@@ -3,6 +3,7 @@
 // `InboxDeps`, e os testes do Vitest injetam versões falsas.
 
 import { handleIdea, IDEA_ACTIONS, type IdeaDeps, isIdeaAction } from './ideaInbox.ts';
+import { handleLessons, type LessonDeps, LESSONS_ACTION } from './botLessons.ts';
 
 export const BUCKET = 'bot-deliveries';
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -354,7 +355,7 @@ export function parseInboxRequest(body: unknown): InboxRequest {
   if (!isObj(body)) throw new InboxError('O corpo precisa ser um objeto JSON');
   const action = body.action;
   if (typeof action !== 'string' || !ACTIONS.includes(action)) {
-    throw new InboxError(`Ação desconhecida. Use uma destas: ${[...ACTIONS, ...IDEA_ACTIONS].join(', ')}`);
+    throw new InboxError(`Ação desconhecida. Use uma destas: ${[...ACTIONS, LESSONS_ACTION, ...IDEA_ACTIONS].join(', ')}`);
   }
 
   if (action === 'upsert_item') return { action, item: parseItem(body.item) };
@@ -580,7 +581,7 @@ export type InboxDeps = {
   feed(since: string, originBot: string | null, limit: number): Promise<FeedRow[]>;
   /** v_content_request_feed do bot com created_at > since, em ordem crescente. */
   requests(since: string, targetBot: string, limit: number): Promise<RequestFeedRow[]>;
-  /** Itens com status Aprovado e code, por data sugerida. */
+  /** Itens com status Aprovado e code, menos roteiro, por data sugerida. */
   listApproved(limit: number): Promise<ApprovedItem[]>;
   /** Links assinados de leitura. Path sem link fica fora do mapa. */
   createSignedUrls(paths: string[], expiresIn: number): Promise<Record<string, string>>;
@@ -591,6 +592,10 @@ export type InboxDeps = {
   setProgress(bot: string, key: ItemKey, status: ProgressStatus, message: string | null): Promise<ProgressRow>;
   /** Ideias de post (tabela ideas): upsert_idea e request_idea_upload. */
   ideas?: IdeaDeps;
+  /** Ação lessons: o que o Victor gostou e não gostou. */
+  lessons?: LessonDeps;
+  /** Relógio (testes passam um fixo). */
+  now?: () => Date;
 };
 
 export type InboxResponse = { status: number; body: Record<string, unknown> };
@@ -724,6 +729,10 @@ export async function handleInbox(
       if (!deps.ideas) return fail(500, 'Entrada de ideias não configurada');
       return await handleIdea(bot, body as Record<string, unknown>, deps.ideas);
     }
+    if (body && typeof body === 'object' && !Array.isArray(body) && (body as Record<string, unknown>).action === LESSONS_ACTION) {
+      if (!deps.lessons) return fail(500, 'Ação lessons não configurada');
+      return await handleLessons(bot, body as Record<string, unknown>, deps.lessons, deps.now?.() ?? new Date());
+    }
     req = parseInboxRequest(body);
   } catch (error) {
     if (error instanceof InboxError) return fail(error.status, error.message);
@@ -847,7 +856,8 @@ export async function handleInbox(
       }
 
       case 'list_approved': {
-        const items = await deps.listApproved(req.limit);
+        // Roteiro é só texto: aprovado, vira Reels ou carrossel, não post.
+        const items = (await deps.listApproved(req.limit)).filter((i) => i.content_kind !== 'roteiro');
         const paths = [...new Set(items.flatMap((i) => storagePaths(postMedia(i.attachments ?? [], i.cover_path))))];
         const signed = paths.length ? await deps.createSignedUrls(paths, SIGNED_URL_TTL_SECONDS) : {};
         return {

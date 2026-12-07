@@ -236,7 +236,7 @@ export function createDemoRoomApi() {
       return { ...req, created: true };
     },
     async getRequest(id) { return db.requests.find((r) => r.id === id) ?? null; },
-    webhooks: Object.fromEntries(Object.values(DERIVATIVE_BOTS).map((bot) => [bot, { url: 'https://demo.invalid/rotina', secret: 'demo' }])),
+    webhooks: Object.fromEntries([...Object.values(DERIVATIVE_BOTS), 'Showrunner', 'Social Media'].map((bot) => [bot, { url: 'https://demo.invalid/rotina', secret: 'demo' }])),
     async postWebhook() { return { status: 200 }; },
     warn() {},
     // Mesmas regras de edit_content_text.

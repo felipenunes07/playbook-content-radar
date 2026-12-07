@@ -191,6 +191,13 @@ describe('productionInbox: list_approved', () => {
     expect(item.media.map((m: any) => m.path)).toEqual([mp4, capa]);
   });
 
+  it('roteiro aprovado não entra: é só texto, não vai para o Instagram', async () => {
+    const roteiro: ApprovedItem = { ...approved[1], id: 'r10', code: 'R10', content_kind: 'roteiro', attachments: [] };
+    const { deps } = fakeDeps({ approved: [roteiro, approved[0]] });
+    const res = await call(deps, { action: 'list_approved' });
+    expect((res.body.items as Array<{ code: string }>).map((i) => i.code)).toEqual(['R03']);
+  });
+
   it('sem mídia do bucket não pede link assinado; qualquer bot pode listar', async () => {
     const { deps, signCalls } = fakeDeps({ approved: [approved[1]] });
     const res = await call(deps, { action: 'list_approved' }, KEY_REELS);

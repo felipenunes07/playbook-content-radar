@@ -696,6 +696,75 @@ describe('aviso ao bot (rotina de webhook)', () => {
     });
   });
 
+  describe('decisão do Victor acorda os bots na hora', () => {
+    const KEY_SHOW = 'segredo-de-assinatura-showrunner-03';
+    const KEY_SOCIAL = 'segredo-de-assinatura-social-media-04';
+    const URL_SHOW = 'https://bots.example/rotinas/showrunner';
+    const URL_SOCIAL = 'https://bots.example/rotinas/social-media';
+    const HOOKS = { ...WEBHOOKS, Showrunner: { url: URL_SHOW, secret: KEY_SHOW }, 'Social Media': { url: URL_SOCIAL, secret: KEY_SOCIAL } };
+    const decidir = (deps: RoomDeps, over: Record<string, unknown> = {}) =>
+      call({ action: 'review', id: ID, version: 2, decision: 'adjust', comment: 'Gancho mais curto', reviewer: 'Victor', ...over }, deps);
+    const posts = (deps: RoomDeps) => (deps.postWebhook as any).mock.calls.map(([url, init]: [string, any]) => ({ url, init, body: JSON.parse(init.body) }));
+    const semSegredos = (text: string) => {
+      semSegredo(text);
+      for (const s of [KEY_SHOW, KEY_SOCIAL, URL_SHOW, URL_SOCIAL]) expect(text).not.toContain(s);
+    };
+
+    it('ajuste: acorda o Showrunner (ele refaz ou repassa ao bot dono) com a decisão e o comentário', async () => {
+      const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => row({ status: 'Ajustar' })) });
+      const res = await decidir(deps);
+      expect(res).toMatchObject({ status: 200, body: { ok: true, item: { status: 'Ajustar' }, notified: { Showrunner: true } } });
+      const [post] = posts(deps);
+      expect(posts(deps)).toHaveLength(1);
+      expect(post.url).toBe(URL_SHOW);
+      await assinado(post.init, KEY_SHOW);
+      expect(post.body).toEqual({
+        type: 'decisao_do_victor', timestamp: expect.any(String), event: 'decisao_do_victor', item_id: ID, code: 'R03',
+        content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R03 reels', version: 2,
+        decision: 'adjust', comment: 'Gancho mais curto', reviewer: 'Victor',
+      });
+      semSegredos(JSON.stringify(res));
+    });
+
+    it('aprovar um post: acorda o Showrunner e o Social Media, que vai agendar', async () => {
+      const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => row({ status: 'Aprovado', cover_path: 'items/x/capa2.png' } as Partial<ItemRow>)) });
+      const res = await decidir(deps, { decision: 'approve', comment: null, cover_path: 'items/x/capa2.png' });
+      expect(res.body.notified).toEqual({ Showrunner: true, 'Social Media': true });
+      const social = posts(deps).find((p: any) => p.url === URL_SOCIAL);
+      await assinado(social.init, KEY_SOCIAL);
+      expect(social.body).toEqual({
+        type: 'aprovado_para_agendar', timestamp: expect.any(String), event: 'aprovado_para_agendar', item_id: ID, code: 'R03',
+        content_kind: 'reels_editado', title: 'R03 reels', version: 2, publish_date: '2026-12-10', cover_path: 'items/x/capa2.png',
+      });
+      expect(posts(deps).find((p: any) => p.url === URL_SHOW).body).toMatchObject({ decision: 'approve', comment: null });
+    });
+
+    it('aprovar um roteiro: só o Showrunner (roteiro não vai para o Instagram)', async () => {
+      const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => row({ content_kind: 'roteiro', origin_bot: 'Showrunner', status: 'Aprovado' })) });
+      const res = await decidir(deps, { decision: 'approve', comment: null });
+      expect(res.body.notified).toEqual({ Showrunner: true });
+      expect(posts(deps).map((p: any) => p.url)).toEqual([URL_SHOW]);
+    });
+
+    it('rotina fora do ar ou sem rotina: a decisão fica gravada (200) e notified diz quem não foi avisado', async () => {
+      const semRotina = fakeDeps({ webhooks: {} });
+      const res = await decidir(semRotina, { decision: 'approve', comment: null });
+      expect(res).toMatchObject({ status: 200, body: { ok: true, notified: { Showrunner: false, 'Social Media': false } } });
+      expect(logged(semRotina)).toMatch(/sem rotina de webhook para "Showrunner"/);
+
+      const fora = fakeDeps({ webhooks: HOOKS, postWebhook: vi.fn(async () => { throw new TypeError(`falhou ${URL_SHOW} ${KEY_SHOW}`); }) });
+      const res2 = await decidir(fora);
+      expect(res2).toMatchObject({ status: 200, body: { ok: true, notified: { Showrunner: false } } });
+      semSegredos(logged(fora));
+    });
+
+    it('decisão que o banco recusa não acorda ninguém', async () => {
+      const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => { throw { code: 'PV409', message: 'versão desatualizada' }; }) });
+      expect((await decidir(deps)).status).toBe(409);
+      expect(deps.postWebhook).not.toHaveBeenCalled();
+    });
+  });
+
   describe('notify_request: avisar o bot de novo', () => {
     const avisar = (deps: RoomDeps, over: Record<string, unknown> = {}) =>
       call({ action: 'notify_request', request_id: REQ, reviewer: 'Victor', ...over }, deps);

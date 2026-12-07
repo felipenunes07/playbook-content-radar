@@ -512,6 +512,16 @@ describe('Revisão dos bots em grade', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(await screen.findByRole('status')).toHaveTextContent(/R03 · Aprovado às \d\d:\d\d\. Vai para a lista de aprovados do Social Media/);
   });
+
+  it('aprovar com o Social Media acordado na hora: o aviso diz que ele vai agendar agora', async () => {
+    const api = fakeApi({ review: vi.fn(async () => ({ ok: true, item: { status: 'Aprovado' }, notified: { Showrunner: true, 'Social Media': true } })) });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Grade' }));
+    fireEvent.click(within(await screen.findByRole('list', { name: 'Conteúdos em grade' })).getByRole('button', { name: /R03 reels/ }));
+    const modal = await screen.findByRole('dialog', { name: 'R03 reels' });
+    fireEvent.click(await within(modal).findByRole('button', { name: /Aprovar/ }));
+    expect(await screen.findByRole('status')).toHaveTextContent(/R03 · Aprovado às \d\d:\d\d\. O Social Media foi avisado agora e vai agendar no Zernio\./);
+  });
 });
 
 describe('Criar a partir deste roteiro', () => {

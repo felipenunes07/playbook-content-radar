@@ -489,6 +489,14 @@ export type BotWebhooks = Record<string, BotWebhook>;
 /** A plataforma dos bots: até 8 s, uma tentativa, sem nova tentativa. */
 export const WEBHOOK_TIMEOUT_MS = 8_000;
 export const WEBHOOK_EVENT = 'pedido_do_roteiro';
+export const DECISION_EVENT = 'decisao_do_victor';
+export const APPROVED_EVENT = 'aprovado_para_agendar';
+/** Acorda a cada decisão: refaz o roteiro dele e repassa o ajuste ao bot dono do item. */
+export const DECISION_BOT = 'Showrunner';
+/** Acorda quando o Victor aprova um post: agenda no Zernio. */
+export const SCHEDULING_BOT = 'Social Media';
+/** Só texto: aprovado, não vai para o Instagram. */
+const NOT_POSTED_KINDS = ['roteiro'];
 
 /** Corpo do aviso, pequeno de propósito: o roteiro inteiro o bot lê na ação `requests`. */
 export type WebhookPayload = {
@@ -503,6 +511,37 @@ export type WebhookPayload = {
   comment: string | null;
   requested_by: string;
 };
+
+/** Aviso de decisão: o bot lê o resto (versão inteira, capa, mídia) pela production-inbox. */
+export type DecisionPayload = {
+  type: typeof DECISION_EVENT;
+  timestamp: string;
+  event: typeof DECISION_EVENT;
+  item_id: string;
+  code: string | null;
+  content_kind: string | null;
+  origin_bot: string | null;
+  title: string;
+  version: number;
+  decision: Decision;
+  comment: string | null;
+  reviewer: string;
+};
+
+export type ApprovedPayload = {
+  type: typeof APPROVED_EVENT;
+  timestamp: string;
+  event: typeof APPROVED_EVENT;
+  item_id: string;
+  code: string | null;
+  content_kind: string | null;
+  title: string;
+  version: number;
+  publish_date: string | null;
+  cover_path: string | null;
+};
+
+type BotEvent = WebhookPayload | DecisionPayload | ApprovedPayload;
 
 const SECRET_PREFIX = 'whsec_';
 
@@ -592,10 +631,10 @@ export function webhookPayload(request: RequestRow, roteiro: Pick<ItemRow, 'code
  * resposta de erro, rede fora ou mais de 8 s: false, e o bot vê o pedido na
  * próxima consulta de `requests`. Nunca lança.
  */
-export async function notifyBot(deps: RoomDeps, bot: string, payload: WebhookPayload): Promise<boolean> {
+export async function notifyBot(deps: RoomDeps, bot: string, payload: BotEvent): Promise<boolean> {
   const hook = deps.webhooks[bot];
   if (!hook) {
-    deps.warn(`production-room: sem rotina de webhook para "${bot}" no BOT_WEBHOOKS; o bot vê o pedido na próxima consulta`);
+    deps.warn(`production-room: sem rotina de webhook para "${bot}" no BOT_WEBHOOKS; o bot vê na próxima consulta`);
     return false;
   }
   // Assina exatamente o texto que vai no corpo.
@@ -604,7 +643,7 @@ export async function notifyBot(deps: RoomDeps, bot: string, payload: WebhookPay
   try {
     signature = await signWebhook(body, hook.secret, Date.now(), `msg_${crypto.randomUUID()}`);
   } catch (error) {
-    deps.warn(`production-room: não consegui assinar o aviso para "${bot}" (${(error as Error)?.name || 'erro'}); o bot vê o pedido na próxima consulta`);
+    deps.warn(`production-room: não consegui assinar o aviso para "${bot}" (${(error as Error)?.name || 'erro'}); o bot vê na próxima consulta`);
     return false;
   }
   // Os 8 s contam só o POST.
@@ -629,12 +668,12 @@ export async function notifyBot(deps: RoomDeps, bot: string, payload: WebhookPay
     if (res.status >= 200 && res.status < 300) return true;
     // O motivo da recusa vem no corpo da resposta (texto do OpenBot, não tem o nosso segredo).
     const detail = res.detail ? `: ${res.detail.slice(0, 300)}` : '';
-    deps.warn(`production-room: a rotina de "${bot}" respondeu HTTP ${res.status}${detail}; o bot vê o pedido na próxima consulta`);
+    deps.warn(`production-room: a rotina de "${bot}" respondeu HTTP ${res.status}${detail}; o bot vê na próxima consulta`);
     return false;
   } catch (error) {
     // Só o tipo do erro: a mensagem do fetch pode trazer a URL da rotina.
     const why = controller.signal.aborted ? `passou de ${WEBHOOK_TIMEOUT_MS / 1000} s` : `falhou (${(error as Error)?.name || 'erro'})`;
-    deps.warn(`production-room: o aviso para "${bot}" ${why}; o bot vê o pedido na próxima consulta`);
+    deps.warn(`production-room: o aviso para "${bot}" ${why}; o bot vê na próxima consulta`);
     return false;
   } finally {
     clearTimeout(timer);
@@ -812,6 +851,59 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
   };
 }
 
+function decisionPayload(item: ItemRow, input: ReviewInput): DecisionPayload {
+  return {
+    type: DECISION_EVENT,
+    timestamp: new Date().toISOString(),
+    event: DECISION_EVENT,
+    item_id: item.id,
+    code: item.code,
+    content_kind: item.content_kind,
+    origin_bot: item.origin_bot,
+    title: item.title,
+    version: input.version,
+    decision: input.decision,
+    comment: input.comment,
+    reviewer: input.reviewer,
+  };
+}
+
+function approvedPayload(item: ItemRow, input: ReviewInput): ApprovedPayload {
+  return {
+    type: APPROVED_EVENT,
+    timestamp: new Date().toISOString(),
+    event: APPROVED_EVENT,
+    item_id: item.id,
+    code: item.code,
+    content_kind: item.content_kind,
+    title: item.title,
+    version: input.version,
+    publish_date: item.publish_date,
+    cover_path: input.cover_path ?? item.cover_path ?? null,
+  };
+}
+
+/**
+ * Grava a decisão e acorda, ao mesmo tempo, o Showrunner (toda decisão) e o
+ * Social Media (post aprovado). Aviso que falha não desfaz a decisão: o bot
+ * vê na próxima leitura do feed. `notified` diz quem foi avisado.
+ */
+async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse> {
+  let saved: ItemRow;
+  try {
+    saved = await deps.reviewItem(input);
+  } catch (error) {
+    return reviewErrorToResponse(error);
+  }
+  const events: Array<[string, BotEvent]> = [[DECISION_BOT, decisionPayload(saved, input)]];
+  if (input.decision === 'approve' && !NOT_POSTED_KINDS.includes(saved.content_kind ?? '')) {
+    events.push([SCHEDULING_BOT, approvedPayload(saved, input)]);
+  }
+  const results = await Promise.all(events.map(([bot, payload]) => notifyBot(deps, bot, payload)));
+  const notified = Object.fromEntries(events.map(([bot], i) => [bot, results[i]]));
+  return { status: 200, body: { ok: true, item: toCard(saved, null, 0), notified } };
+}
+
 async function save(write: () => Promise<ItemRow>, failMessage?: string): Promise<RoomResponse> {
   let saved: ItemRow;
   try {
@@ -886,7 +978,7 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
     case 'get': return await get(deps, req.id);
     case 'review': {
       const { action: _action, ...rest } = req;
-      return await save(() => deps.reviewItem(rest));
+      return await review(deps, rest);
     }
     case 'edit': {
       const { action: _action, ...rest } = req;

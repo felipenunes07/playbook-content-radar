@@ -856,9 +856,9 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     setNotice(null);
     try {
       const options = coverOptions(data.item.attachments);
-      await api.review(reviewPayload(data.item, decision, comment, currentUser, options.length ? cover : null));
+      const res = await api.review(reviewPayload(data.item, decision, comment, currentUser, options.length ? cover : null));
       setComment('');
-      onDecided(decision, data.item);
+      onDecided(decision, data.item, res?.notified);
       await load();
     } catch (err) {
       if (err?.code === 'version_conflict') {
@@ -1162,9 +1162,9 @@ export default function BotReviewQueue({ api, currentUser }) {
     }
   };
 
-  const onDecided = (decision, item) => {
+  const onDecided = (decision, item, notified) => {
     setModalId(null);
-    setToast(decisionToast(decision, item));
+    setToast(decisionToast(decision, item, new Date(), notified));
     setNewsKey((k) => k + 1);
     load();
   };

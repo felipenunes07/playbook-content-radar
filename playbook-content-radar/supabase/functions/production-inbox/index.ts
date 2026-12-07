@@ -18,7 +18,9 @@ import {
   parseBotKeys,
   type RequestFeedRow,
 } from '../_shared/productionInbox.ts';
-import { IDEA_BUCKET } from '../_shared/ideaInbox.ts';
+import { IDEA_BUCKET, parsePublicPost } from '../_shared/ideaInbox.ts';
+import type { IdeaVoteRow, LessonDecisionRow, RewriteRow } from '../_shared/botLessons.ts';
+import { REVIEWERS } from '../_shared/productionRoom.ts';
 
 const ITEM_COLUMNS = 'id, code, content_kind, origin_bot, version, status, updated_at, title, parent_id, attachments';
 
@@ -89,6 +91,7 @@ function deps(keys: Array<[string, string]>): InboxDeps {
         .select('id, code, content_kind, origin_bot, title, platform, caption, publish_date, version, attachments, cover_path')
         .eq('status', 'Aprovado')
         .not('code', 'is', null)
+        .neq('content_kind', 'roteiro')
         .order('publish_date', { ascending: true, nullsFirst: false })
         .order('created_at', { ascending: true })
         .limit(limit);
@@ -141,6 +144,62 @@ function deps(keys: Array<[string, string]>): InboxDeps {
       },
       ideaImageUrl: (path) => ideaStorage.getPublicUrl(path).data.publicUrl,
       uuid: () => crypto.randomUUID(),
+      lookupPublicPost,
+    },
+    lessons: {
+      async decisions(since, originBot, limit) {
+        let query = client
+          .from('v_content_review_feed')
+          .select('created_at, decision, comment, reviewer, version, item_id, code, content_kind, origin_bot, title')
+          .gt('created_at', since)
+          .order('created_at', { ascending: false })
+          .limit(limit);
+        if (originBot) query = query.eq('origin_bot', originBot);
+        const { data, error } = await query;
+        if (error) throw error;
+        return (data ?? []) as LessonDecisionRow[];
+      },
+      async itemTexts(ids) {
+        const { data, error } = await client.from('content_production_items').select('id, script, caption').in('id', ids);
+        if (error) throw error;
+        return data ?? [];
+      },
+      async rewrites(since, originBot, limit) {
+        let query = client
+          .from('v_content_text_rewrites')
+          .select('item_id, version, editor, created_at, code, content_kind, origin_bot, title, before_script, after_script, before_caption, after_caption')
+          .in('editor', [...REVIEWERS])
+          .gt('created_at', since)
+          .order('created_at', { ascending: false })
+          .limit(limit);
+        if (originBot) query = query.eq('origin_bot', originBot);
+        const { data, error } = await query;
+        if (error) throw error;
+        return (data ?? []) as RewriteRow[];
+      },
+      async ideaVotes(voter, since, limit) {
+        const { data: votes, error } = await client
+          .from('votes')
+          .select('idea_id, vote, comment, created_at')
+          .eq('voter_name', voter)
+          .in('vote', ['like', 'dislike'])
+          .gt('created_at', since)
+          .order('created_at', { ascending: false })
+          .limit(limit);
+        if (error) throw error;
+        const ids = [...new Set((votes ?? []).map((v) => v.idea_id))];
+        if (!ids.length) return [];
+        const { data: ideas, error: ideasError } = await client
+          .from('ideas')
+          .select('id, title, summary, playbook_angle, category')
+          .in('id', ids);
+        if (ideasError) throw ideasError;
+        const byId = new Map((ideas ?? []).map((i) => [i.id, i]));
+        return (votes ?? []).flatMap((v): IdeaVoteRow[] => {
+          const idea = byId.get(v.idea_id);
+          return idea ? [{ vote: v.vote, comment: v.comment, created_at: v.created_at, title: idea.title, summary: idea.summary, playbook_angle: idea.playbook_angle, category: idea.category }] : [];
+        });
+      },
     },
   };
 }
@@ -163,3 +222,19 @@ Deno.serve(async (request) => {
     return respond(500, { ok: false, error: 'Erro interno' });
   }
 });
+
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36';
+
+// Página pública do post (sem login). Curto de propósito: não pode segurar a gravação da ideia.
+async function lookupPublicPost(url: string) {
+  const page = await fetch(url, { headers: { 'User-Agent': BROWSER_UA, 'Accept-Language': 'pt-BR' }, signal: AbortSignal.timeout(6000) });
+  if (!page.ok) return null;
+  const found = parsePublicPost(await page.text());
+  if (!found) return null;
+  let gifUrl: string | undefined;
+  if (found.imageUrl) {
+    const head = await fetch(found.imageUrl, { method: 'HEAD', headers: { 'User-Agent': BROWSER_UA }, signal: AbortSignal.timeout(4000) }).catch(() => null);
+    if (head?.headers.get('content-type')?.includes('image/gif')) gifUrl = found.imageUrl;
+  }
+  return { authorAvatar: found.authorAvatar, gifUrl };
+}

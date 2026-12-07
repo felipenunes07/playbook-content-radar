@@ -121,6 +121,21 @@ describe('andamento e novidades', () => {
     expect(decisionToast('approve', item({ content_kind: 'roteiro', origin_bot: 'Showrunner' }), at)).toMatch(/Roteiro aprovado às 14:32\. O Showrunner/);
   });
 
+  it('decisionToast diz quem já foi acordado na hora (notified da production-room)', () => {
+    const at = new Date(2026, 11, 5, 14, 32);
+    expect(decisionToast('adjust', item(), at, { Showrunner: true }))
+      .toBe('R03 · Ajuste enviado às 14:32. O Showrunner foi avisado agora e passa para o Reels Editor refazer; a linha do tempo mostra quando ele pegar.');
+    expect(decisionToast('adjust', item({ content_kind: 'roteiro', origin_bot: 'Showrunner' }), at, { Showrunner: true }))
+      .toBe('R03 · Ajuste enviado às 14:32. O Showrunner foi avisado agora e já vai refazer; a linha do tempo mostra quando ele pegar.');
+    expect(decisionToast('approve', item(), at, { Showrunner: true, 'Social Media': true }))
+      .toBe('R03 · Aprovado às 14:32. O Social Media foi avisado agora e vai agendar no Zernio.');
+    expect(decisionToast('reject', item(), at, { Showrunner: true }))
+      .toBe('R03 · Reprovado às 14:32. O Showrunner foi avisado agora e guarda o motivo para os próximos.');
+    // Aviso que falhou: volta para o texto de "na próxima leitura".
+    expect(decisionToast('approve', item(), at, { Showrunner: true, 'Social Media': false })).toMatch(/lista de aprovados do Social Media agendar/);
+    expect(decisionToast('adjust', item(), at, { Showrunner: false })).toMatch(/Ele vê na próxima vez que ler as decisões/);
+  });
+
   it('timelineLabel e newsLine', () => {
     expect(timelineLabel({ kind: 'andamento', status: 'bloqueado', by: 'Reels Avatar', text: 'sem roteiro' }))
       .toEqual({ title: 'Bot travou', detail: 'Reels Avatar: sem roteiro', tone: 'bad' });
