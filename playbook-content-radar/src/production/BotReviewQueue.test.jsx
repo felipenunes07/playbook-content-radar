@@ -91,6 +91,16 @@ describe('BotReviewQueue', () => {
     expect(screen.getByText(/7 imagens/)).toBeInTheDocument();
   });
 
+  it('na aba de um status o item da lista não repete o status; em Todos, mostra', async () => {
+    const api = fakeApi();
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const item = () => screen.getByText('R03 reels').closest('button');
+    await screen.findByText('R03 reels');
+    expect(within(item()).queryByText(/Aguardando Victor/)).not.toBeInTheDocument();
+    fireEvent.click(statusTab(/Todos/));
+    await waitFor(() => expect(within(item()).getByText(/Aguardando Victor/)).toBeInTheDocument());
+  });
+
   it('filtros por status, tipo, bot e plataforma vão para a função', async () => {
     const api = fakeApi();
     render(<BotReviewQueue api={api} currentUser="Victor" />);
