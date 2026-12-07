@@ -335,11 +335,25 @@ export function nextStep(item) {
   }
 }
 
-/** Aviso logo depois de aprovar, pedir ajuste ou reprovar: para quem foi e quando o bot vê. */
-export function decisionToast(decision, item, when = new Date()) {
+/**
+ * Aviso logo depois de aprovar, pedir ajuste ou reprovar: para quem foi e quando o bot vê.
+ * `notified` vem da production-room: quem foi acordado na hora pela rotina de webhook.
+ */
+export function decisionToast(decision, item, when = new Date(), notified = null) {
   const code = item.code ? `${item.code} · ` : '';
   const bot = item.origin_bot || 'o bot';
   const at = hourOf(when);
+  const now = (who) => notified?.[who] === true;
+  if (decision === 'adjust' && now('Showrunner')) {
+    const who = bot === 'Showrunner' ? 'já vai refazer' : `passa para o ${bot} refazer`;
+    return `${code}Ajuste enviado às ${at}. O Showrunner foi avisado agora e ${who}; a linha do tempo mostra quando ele pegar.`;
+  }
+  if (decision === 'reject' && now('Showrunner')) {
+    return `${code}Reprovado às ${at}. O Showrunner foi avisado agora e guarda o motivo para os próximos.`;
+  }
+  if (decision === 'approve' && item.content_kind !== 'roteiro' && now('Social Media')) {
+    return `${code}Aprovado às ${at}. O Social Media foi avisado agora e vai agendar no Zernio.`;
+  }
   if (decision === 'adjust') {
     return `${code}Ajuste enviado ao ${bot} às ${at}. Ele vê na próxima vez que ler as decisões; quando abrir, a linha do tempo mostra "Bot recebeu".`;
   }

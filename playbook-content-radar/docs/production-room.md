@@ -36,7 +36,7 @@ Pedido do Victor no Squad Sync de 04/12: reescrever o roteiro e a legenda com as
 |---|---|---|
 | `list` | `status`, `content_kind`, `origin_bot`, `platform` (todos opcionais) | Até 200 itens de bot, mais recentes primeiro, com os campos do cartão, a contagem de revisões e a capa (primeira imagem, com link assinado, ou a `cover_url`). Também devolve a contagem por status e as listas de bots e plataformas para os filtros. |
 | `get` | `id` | O item completo, com link assinado de 1 hora para cada mídia do bucket `bot-deliveries`, as versões anteriores (com as mídias delas assinadas), as revisões e o roteiro pai ou os itens filhos (`parent_id`). |
-| `review` | `id`, `version`, `decision` (`approve`, `adjust`, `reject`), `comment`, `reviewer` | O item com o status novo. |
+| `review` | `id`, `version`, `decision` (`approve`, `adjust`, `reject`), `comment`, `reviewer` | O item com o status novo e `notified` (quem foi acordado na hora: `Showrunner` sempre, `Social Media` quando aprova um post; `false` = vê na próxima leitura). Veja "Aviso de decisão" em production-inbox.md. |
 | `edit` | `id`, `version`, `script`, `caption`, `editor` (os dois textos sempre vão; vazio ou `null` apaga) | O item na versão nova. |
 
 Campo desconhecido ou ação desconhecida: `400`. Revisor fora da lista: `403`.
