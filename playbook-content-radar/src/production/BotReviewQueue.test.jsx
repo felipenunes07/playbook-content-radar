@@ -340,28 +340,31 @@ describe('Capas e vídeo de referência', () => {
   });
   const api = () => fakeApi({ list: vi.fn(async () => capasList), get: vi.fn(async () => capasDetail) });
 
-  it('mostra as opções lado a lado; aprovar só depois de escolher; a escolhida vira o card 1 e vai no payload', async () => {
+  it('capa no card grande: setas passam pelas opções no mesmo lugar; Usar esta capa vira o card 1 e libera o Aprovar', async () => {
     const a = api();
     render(<BotReviewQueue api={a} currentUser="Victor" />);
     const dialog = await openCard('C20 capas');
     const picker = within(dialog).getByRole('region', { name: 'Escolha a capa' });
-    const options = within(picker).getAllByRole('radio');
-    expect(options).toHaveLength(3);
-    // O seletor fica em cima da prévia: a capa aparece no card 1 logo abaixo, no tamanho real.
+    // Em cima do carrossel, uma opção por vez, em tamanho real.
     const carousel = within(dialog).getByLabelText(/Carrossel com/);
     expect(picker.compareDocumentPosition(carousel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(picker).getByText('Escolha 1 de 3')).toBeInTheDocument();
-    // Miniatura de verdade em cada opção, não só número.
-    expect(options[0].querySelector('img')).toHaveAttribute('src', 'https://signed/capa1.png');
+    expect(within(picker).getByText('Opção 1 de 3')).toBeInTheDocument();
+    expect(within(picker).getByAltText('Opção de capa 1')).toHaveAttribute('src', 'https://signed/capa1.png');
+    expect(within(picker).getByRole('button', { name: 'Opção de capa anterior' })).toBeDisabled();
     // Antes de escolher: carrossel só com os 2 cards, e Aprovar travado.
     expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/2');
     const approve = within(dialog).getByRole('button', { name: /Aprovar/ });
     expect(approve).toBeDisabled();
     expect(within(dialog).getByTestId('cover-hint')).toBeInTheDocument();
 
-    fireEvent.click(options[1]);
-    expect(options[1]).toHaveAttribute('aria-checked', 'true');
-    expect(within(picker).getByText('Opção 2')).toBeInTheDocument();
+    fireEvent.click(within(picker).getByRole('button', { name: 'Próxima opção de capa' }));
+    expect(within(picker).getByText('Opção 2 de 3')).toBeInTheDocument();
+    expect(within(picker).getByAltText('Opção de capa 2')).toHaveAttribute('src', 'https://signed/capa2.png');
+    fireEvent.click(within(picker).getByRole('button', { name: /Usar esta capa/ }));
+
+    const done = within(dialog).getByRole('region', { name: 'Escolha a capa' });
+    expect(done).toHaveTextContent('Capa: opção 2 de 3');
+    expect(within(done).queryByRole('img')).toBeNull();
     expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/3');
     expect(within(dialog).getByAltText('Imagem 1 de 3')).toHaveAttribute('src', 'https://signed/capa2.png');
     expect(within(dialog).getByTestId('cover-tag')).toHaveTextContent('Capa');
@@ -372,35 +375,40 @@ describe('Capas e vídeo de referência', () => {
     }));
   });
 
-  it('comparar lado a lado: abre todas grandes, um clique escolhe e fecha; clicar na escolhida desfaz', async () => {
+  it('Ver todas abre as opções lado a lado e um clique escolhe; Trocar capa reabre; Desfazer volta ao carrossel sem capa', async () => {
     render(<BotReviewQueue api={api()} currentUser="Victor" />);
     const dialog = await openCard('C20 capas');
     const picker = within(dialog).getByRole('region', { name: 'Escolha a capa' });
-    fireEvent.click(within(picker).getByRole('button', { name: /Comparar lado a lado/ }));
+    fireEvent.click(within(picker).getByRole('button', { name: /Ver todas/ }));
     const compare = screen.getByRole('dialog', { name: 'Comparar capas' });
     const cards = within(compare).getAllByRole('button', { name: /Usar a opção \d como capa/ });
     expect(cards).toHaveLength(3);
-    expect(cards[2].querySelector('img')).toHaveAttribute('src', 'https://signed/capa3.png');
     fireEvent.click(cards[2]);
     expect(screen.queryByRole('dialog', { name: 'Comparar capas' })).not.toBeInTheDocument();
-    const options = within(picker).getAllByRole('radio');
-    expect(options[2]).toHaveAttribute('aria-checked', 'true');
+    expect(within(dialog).getByRole('region', { name: 'Escolha a capa' })).toHaveTextContent('Capa: opção 3 de 3');
     expect(within(dialog).getByAltText('Imagem 1 de 3')).toHaveAttribute('src', 'https://signed/capa3.png');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /Trocar capa/ }));
+    const open = within(dialog).getByRole('region', { name: 'Escolha a capa' });
+    expect(within(open).getByText('Opção 3 de 3')).toBeInTheDocument();
+    expect(within(open).getByText('Capa escolhida')).toBeInTheDocument();
     // Esc fecha só a comparação, não o card aberto.
-    fireEvent.click(within(picker).getByRole('button', { name: /Comparar lado a lado/ }));
+    fireEvent.click(within(open).getByRole('button', { name: /Ver todas/ }));
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Comparar capas' })).not.toBeInTheDocument();
-    expect(within(dialog).getByRole('region', { name: 'Escolha a capa' })).toBeInTheDocument();
-    fireEvent.click(options[2]);
-    expect(options.every((o) => o.getAttribute('aria-checked') === 'false')).toBe(true);
+    fireEvent.click(within(open).getByRole('button', { name: 'Desfazer escolha' }));
+    expect(within(open).getByRole('button', { name: /Usar esta capa/ })).toBeInTheDocument();
     expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/2');
+    expect(within(dialog).getByRole('button', { name: /Aprovar/ })).toBeDisabled();
   });
 
   it('pedir ajuste com capa escolhida manda a capa junto; sem opções, payload não leva cover_path', async () => {
     const a = api();
     render(<BotReviewQueue api={a} currentUser="Victor" />);
     const dialog = await openCard('C20 capas');
-    fireEvent.click(within(dialog).getAllByRole('radio')[2]);
+    const picker = within(dialog).getByRole('region', { name: 'Escolha a capa' });
+    fireEvent.click(within(picker).getByRole('button', { name: 'Ver opção de capa 3' }));
+    fireEvent.click(within(picker).getByRole('button', { name: /Usar esta capa/ }));
     fireEvent.change(within(dialog).getByLabelText('Comentário para o bot'), { target: { value: 'Card 2 mais curto' } });
     fireEvent.click(within(dialog).getByRole('button', { name: /Pedir ajuste/ }));
     await waitFor(() => expect(a.review).toHaveBeenCalledWith(expect.objectContaining({ decision: 'adjust', cover_path: 'items/c/v1/capa3.png' })));
@@ -462,7 +470,7 @@ describe('Revisão dos bots em grade', () => {
     const api = fakeApi({
       list: vi.fn(async () => ({
         ...LIST,
-        items: [...LIST.items, card({ id: '55555555-5555-4555-8555-555555555555', code: 'R10', content_kind: 'roteiro', title: 'R10 roteiro', media_kind: 'none', media_count: 0, excerpt: 'Esses quatro repositórios grátis' })],
+        items: [...LIST.items, card({ id: '55555555-5555-4555-8555-555555555555', code: 'R10', content_kind: 'roteiro', title: 'R10 roteiro', media_kind: 'none', media_count: 0, excerpt: 'GANCHO (0-3s): "Esses quatro repositórios grátis valem um curso." 1. O primeiro organiza seus prompts.' })],
       })),
     });
     render(<BotReviewQueue api={api} currentUser="Victor" />);
@@ -473,7 +481,9 @@ describe('Revisão dos bots em grade', () => {
     const grid = await screen.findByRole('list', { name: 'Conteúdos em grade' });
     expect(screen.queryByRole('article', { name: 'Detalhe do conteúdo' })).not.toBeInTheDocument();
     expect(within(grid).getByRole('img', { name: 'Capa de C12 carrossel' })).toHaveAttribute('src', 'https://signed/1.png');
-    expect(within(grid).getByText('Esses quatro repositórios grátis')).toBeInTheDocument();
+    expect(within(grid).getByText('Esses quatro repositórios grátis valem um curso.')).toBeInTheDocument();
+    expect(within(grid).getByText('1. O primeiro organiza seus prompts.')).toBeInTheDocument();
+    expect(within(grid).queryByText(/GANCHO/)).not.toBeInTheDocument();
     expect(within(grid).getByText('7 imagens')).toBeInTheDocument();
 
     fireEvent.click(within(grid).getByRole('button', { name: /C12 carrossel/ }));
