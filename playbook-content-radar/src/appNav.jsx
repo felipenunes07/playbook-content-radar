@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import {
-  BarChart3, Bot, Calendar, Download, FileText, KanbanSquare, ListTodo, Plus,
-  RotateCcw, Sparkles, Target, ThumbsUp, TrendingUp, Users, Zap,
+  BarChart3, Bot, Calendar, ChevronDown, Download, FileText, KanbanSquare, ListTodo,
+  Plus, RotateCcw, Sparkles, Target, ThumbsUp, TrendingUp, Users, Zap,
 } from 'lucide-react';
 import LinkedinIcon from './LinkedinIcon.jsx';
 
@@ -60,29 +60,76 @@ export function navSectionsFor(roles, sections = NAV_SECTIONS) {
     .filter((section) => section.items.length > 0);
 }
 
-export function SidebarNav({ sections, view, onNavigate }) {
+// Clicar no título de um bloco recolhe os itens dele (pedido do Felipe, 06/12/2026).
+// O que ficou recolhido vale entre visitas, neste navegador.
+const COLLAPSED_KEY = 'pb_nav_collapsed';
+
+function readCollapsed() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(COLLAPSED_KEY));
+    return new Set(Array.isArray(stored) ? stored : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Blocos recolhidos ({ collapsed: Set de ids, toggle(id) }), lembrados no localStorage. */
+export function useCollapsedSections() {
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const toggle = useCallback((id) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next])); } catch { /* sem localStorage: só não lembra */ }
+      return next;
+    });
+  }, []);
+  return { collapsed, toggle };
+}
+
+/** Título de bloco da sidebar: clicar recolhe ou mostra o que está embaixo. */
+export function NavSectionHeader({ id, title, collapsed, onToggle }) {
+  return (
+    <button
+      type="button"
+      className="nav-section-title"
+      id={`nav-section-${id}`}
+      aria-expanded={!collapsed}
+      onClick={() => onToggle(id)}
+    >
+      {title}
+      <ChevronDown size={13} className="nav-section-chevron" />
+    </button>
+  );
+}
+
+export function SidebarNav({ sections, view, onNavigate, collapsed, onToggleSection }) {
   return (
     <nav className="nav-group" aria-label="Menu">
-      {sections.map((section) => (
-        <div key={section.id} className="nav-section" role="group" aria-labelledby={`nav-section-${section.id}`}>
-          <p className="nav-section-title" id={`nav-section-${section.id}`}>{section.title}</p>
-          {section.items.map((item) => {
-            const Icon = item.icon;
-            const active = view === item.view;
-            return (
-              <button
-                key={item.label}
-                type="button"
-                className={active ? 'nav-link active' : 'nav-link'}
-                aria-current={active ? 'page' : undefined}
-                onClick={() => onNavigate(item)}
-              >
-                <Icon size={item.iconSize ?? 16} /> {item.label}
-              </button>
-            );
-          })}
-        </div>
-      ))}
+      {sections.map((section) => {
+        const isCollapsed = collapsed.has(section.id);
+        return (
+          <div key={section.id} className="nav-section" role="group" aria-labelledby={`nav-section-${section.id}`}>
+            <NavSectionHeader id={section.id} title={section.title} collapsed={isCollapsed} onToggle={onToggleSection} />
+            {!isCollapsed && section.items.map((item) => {
+              const Icon = item.icon;
+              const active = view === item.view;
+              return (
+                <button
+                  key={item.label}
+                  type="button"
+                  className={active ? 'nav-link active' : 'nav-link'}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => onNavigate(item)}
+                >
+                  <Icon size={item.iconSize ?? 16} /> {item.label}
+                </button>
+              );
+            })}
+          </div>
+        );
+      })}
     </nav>
   );
 }

@@ -73,9 +73,9 @@
 }
 .app-shell.theme-dark .nav-link.active svg { color: var(--cl-accent); }
 .app-shell.theme-dark .nav-section-title { color: var(--cl-muted); }
+.app-shell.theme-dark .nav-section-title:hover { background: var(--cl-panel-2); color: var(--cl-text); }
 .app-shell.theme-dark .sidebar-votes-section,
 .app-shell.theme-dark .sidebar-footer { border-top-color: var(--cl-line); }
-.app-shell.theme-dark .sidebar-votes-section h3 { color: var(--cl-muted); }
 .app-shell.theme-dark .sidebar-vote-item { background: var(--cl-panel-2); border: 1px solid var(--cl-line); }
 .app-shell.theme-dark .sidebar-vote-item.like { color: var(--cl-green); }
 .app-shell.theme-dark .sidebar-vote-item.maybe { color: var(--cl-amber); }

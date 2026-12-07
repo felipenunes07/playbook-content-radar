@@ -21,7 +21,7 @@ import { filterContent, contasInativas, semContasInativas } from './contentMetri
 import { CURATORS, TEAM_MEMBERS } from './teamConfig.js';
 import { createProductionRoomApi } from './production/productionRoomApi.js';
 import LinkedinIcon from './LinkedinIcon.jsx';
-import { MobileNav, SidebarNav, navSectionsFor } from './appNav.jsx';
+import { MobileNav, NavSectionHeader, SidebarNav, navSectionsFor, useCollapsedSections } from './appNav.jsx';
 
 const SUPABASE_URL = 'https://xcihctupmfawtawbzwvm.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhjaWhjdHVwbWZhd3Rhd2J6d3ZtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAyNTY1MTIsImV4cCI6MjA5NTgzMjUxMn0.GFVSHYY0S9nwfunxUyGGio5EQgsZE04nvFZAFz-L4Ow';
@@ -858,6 +858,7 @@ function App({ roomApiOverride = null, initialUser = null }) {
   }
 
   const navSections = useMemo(() => navSectionsFor({ admin: isAdmin(user), curator: isCurator(user) }), [user]);
+  const { collapsed: collapsedSections, toggle: toggleSection } = useCollapsedSections();
 
   // Clique num item do menu (lateral ou do celular).
   function navigate(item) {
@@ -1227,11 +1228,12 @@ function App({ roomApiOverride = null, initialUser = null }) {
             </div>
           </div>
 
-          <SidebarNav sections={navSections} view={view} onNavigate={navigate} />
+          <SidebarNav sections={navSections} view={view} onNavigate={navigate} collapsed={collapsedSections} onToggleSection={toggleSection} />
 
           {userCurationStats && (
             <div className="sidebar-votes-section">
-              <h3>Suas decisões</h3>
+              <NavSectionHeader id="decisions" title="Suas decisões" collapsed={collapsedSections.has('decisions')} onToggle={toggleSection} />
+              {!collapsedSections.has('decisions') && (
               <div className="sidebar-vote-items">
                 <button
                   type="button"
@@ -1279,6 +1281,7 @@ function App({ roomApiOverride = null, initialUser = null }) {
                   <span className="count">{userCurationStats.dislike}</span>
                 </button>
               </div>
+              )}
             </div>
           )}
 

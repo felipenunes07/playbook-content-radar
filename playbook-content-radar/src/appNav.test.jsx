@@ -3,13 +3,22 @@ import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MobileNav, NAV_SECTIONS, SidebarNav, navSectionsFor } from './appNav.jsx';
+import { MobileNav, NAV_SECTIONS, SidebarNav, navSectionsFor, useCollapsedSections } from './appNav.jsx';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 const VICTOR = { admin: false, curator: true };
 const FELIPE = { admin: true, curator: false };
 const JUNIOR = { admin: false, curator: false };
+
+// O menu lateral como o App monta: o estado de blocos recolhidos vem do hook.
+function Sidebar({ view = 'vote', onNavigate = () => {} }) {
+  const { collapsed, toggle } = useCollapsedSections();
+  return <SidebarNav sections={navSectionsFor(VICTOR)} view={view} onNavigate={onNavigate} collapsed={collapsed} onToggleSection={toggle} />;
+}
 
 const outline = (sections) => sections.map((section) => [section.title, section.items.map((item) => item.label)]);
 
@@ -59,7 +68,7 @@ describe('menu em blocos', () => {
 describe('menu lateral', () => {
   it('mostra o título de cada bloco com os itens dele, marca a tela aberta e navega no clique', () => {
     const onNavigate = vi.fn();
-    render(<SidebarNav sections={navSectionsFor(VICTOR)} view="production" onNavigate={onNavigate} />);
+    render(<Sidebar view="production" onNavigate={onNavigate} />);
 
     const studio = screen.getByRole('group', { name: 'Content Studio' });
     const commercial = screen.getByRole('group', { name: 'Comercial' });
@@ -72,6 +81,34 @@ describe('menu lateral', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Leads ICP' }));
     expect(onNavigate).toHaveBeenCalledWith(expect.objectContaining({ view: 'leads' }));
+  });
+});
+
+describe('blocos recolhíveis', () => {
+  it('clicar no título recolhe só os itens daquele bloco, e clicar de novo mostra', () => {
+    render(<Sidebar />);
+    const commercial = screen.getByRole('button', { name: 'Comercial' });
+    expect(commercial).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(commercial);
+    expect(commercial).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Leads ICP' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Votar ideias' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tarefas & Notas' })).toBeInTheDocument();
+
+    fireEvent.click(commercial);
+    expect(screen.getByRole('button', { name: 'Leads ICP' })).toBeInTheDocument();
+  });
+
+  it('lembra o que ficou recolhido depois de recarregar a página', () => {
+    const { unmount } = render(<Sidebar />);
+    fireEvent.click(screen.getByRole('button', { name: 'Content Studio' }));
+    unmount();
+
+    render(<Sidebar />);
+    expect(screen.getByRole('button', { name: 'Content Studio' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Produção' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kanban' })).toBeInTheDocument();
   });
 });
 

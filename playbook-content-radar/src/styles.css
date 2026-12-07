@@ -350,12 +350,33 @@ button:active {
 }
 
 .nav-section-title {
-  padding: 0 14px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 5px 10px 5px 14px;
+  border-radius: var(--radius-sm);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  text-align: left;
   color: #94a3b8;
+}
+
+.nav-section-title:hover {
+  background: #f3f3f3;
+  color: var(--linkedin-dark-gray);
+}
+
+/* Clicar no título recolhe o bloco; a seta vira para o lado. */
+.nav-section-chevron {
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.nav-section-title[aria-expanded="false"] .nav-section-chevron {
+  transform: rotate(-90deg);
 }
 
 .nav-link {
@@ -405,15 +426,8 @@ button:active {
   padding-top: 18px;
 }
 
-/* Mesmo título dos blocos do menu (.nav-section-title). */
-.sidebar-votes-section h3 {
-  font-size: 10.5px;
-  text-transform: uppercase;
-  color: #94a3b8;
-  font-weight: 700;
-  margin-bottom: 12px;
-  letter-spacing: 0.08em;
-  padding: 0 14px;
+.sidebar-votes-section .nav-section-title {
+  margin-bottom: 8px;
 }
 
 .sidebar-vote-items {
