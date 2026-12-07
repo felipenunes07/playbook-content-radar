@@ -261,10 +261,10 @@ describe('Capas e vídeo de referência', () => {
     const picker = within(dialog).getByRole('region', { name: 'Escolha a capa' });
     const options = within(picker).getAllByRole('radio');
     expect(options).toHaveLength(3);
-    // A faixa fica embaixo da prévia, para a capa escolhida aparecer logo acima dela.
+    // O seletor fica em cima da prévia: a capa aparece no card 1 logo abaixo, no tamanho real.
     const carousel = within(dialog).getByLabelText(/Carrossel com/);
-    expect(carousel.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(picker).getByText('Escolha uma das 3 opções')).toBeInTheDocument();
+    expect(picker.compareDocumentPosition(carousel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(picker).getByText(/Escolha uma das 3 capas para aprovar/)).toBeInTheDocument();
     // Antes de escolher: carrossel só com os 2 cards, e Aprovar travado.
     expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/2');
     const approve = within(dialog).getByRole('button', { name: /Aprovar/ });
@@ -273,7 +273,7 @@ describe('Capas e vídeo de referência', () => {
 
     fireEvent.click(options[1]);
     expect(options[1]).toHaveAttribute('aria-checked', 'true');
-    expect(within(picker).getByText('Opção 2 escolhida · é o card 1 acima')).toBeInTheDocument();
+    expect(within(picker).getByText('Opção 2 de 3 é a capa · card 1 abaixo')).toBeInTheDocument();
     expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/3');
     expect(within(dialog).getByAltText('Imagem 1 de 3')).toHaveAttribute('src', 'https://signed/capa2.png');
     expect(within(dialog).getByTestId('cover-tag')).toHaveTextContent('Capa');
@@ -282,6 +282,26 @@ describe('Capas e vídeo de referência', () => {
     await waitFor(() => expect(a.review).toHaveBeenCalledWith({
       id: CAPAS, version: 1, decision: 'approve', comment: null, reviewer: 'Victor', cover_path: 'items/c/v1/capa2.png',
     }));
+  });
+
+  it('setas passam pelas capas em ordem: sem escolha, a próxima é a 1; clicar na escolhida desfaz', async () => {
+    render(<BotReviewQueue api={api()} currentUser="Victor" />);
+    const dialog = await openCard('C20 capas');
+    const picker = within(dialog).getByRole('region', { name: 'Escolha a capa' });
+    const options = within(picker).getAllByRole('radio');
+    const next = within(picker).getByRole('button', { name: 'Próxima capa' });
+    fireEvent.click(next);
+    expect(options[0]).toHaveAttribute('aria-checked', 'true');
+    expect(within(dialog).getByAltText('Imagem 1 de 3')).toHaveAttribute('src', 'https://signed/capa1.png');
+    fireEvent.click(next);
+    fireEvent.click(next);
+    expect(options[2]).toHaveAttribute('aria-checked', 'true');
+    expect(next).toBeDisabled();
+    fireEvent.click(within(picker).getByRole('button', { name: 'Capa anterior' }));
+    expect(options[1]).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(options[1]);
+    expect(options.every((o) => o.getAttribute('aria-checked') === 'false')).toBe(true);
+    expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/2');
   });
 
   it('pedir ajuste com capa escolhida manda a capa junto; sem opções, payload não leva cover_path', async () => {

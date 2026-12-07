@@ -307,34 +307,42 @@ function WhatChanged({ diff }) {
 
 // ─── capa e referência ──────────────────────────────────────────────────────
 
-// Faixa logo abaixo da prévia: escolher troca o card 1 na hora, então o
-// Victor vê a capa no tamanho real enquanto decide.
+// Seletor de capa em cima da prévia. Miniatura não serve: as opções são prints
+// de tweet com o mesmo cabeçalho e só diferem na frase e na imagem do meio.
+// Cada número põe aquela opção como card 1 no tamanho real; as setas passam
+// pelas opções em ordem. Clicar de novo na escolhida desfaz.
 export function CoverPicker({ options, selected, onSelect, disabled }) {
   if (!options.length) return null;
   const chosen = options.findIndex((o) => o.path === selected);
+  const last = options.length - 1;
+  const step = (delta) => {
+    const next = chosen < 0 ? (delta > 0 ? 0 : last) : Math.max(0, Math.min(last, chosen + delta));
+    onSelect(options[next].path);
+  };
   return (
-    <section className="brq-cover-picker" aria-label="Escolha a capa">
-      <div className="brq-cover-head">
-        <strong><ImageIcon size={13} /> Capa</strong>
-        <small className={chosen < 0 ? 'is-pending' : ''}>
-          {chosen < 0 ? `Escolha uma das ${options.length} opções` : `Opção ${chosen + 1} escolhida · é o card 1 acima`}
-        </small>
+    <section className={`brq-cover-picker ${chosen < 0 ? 'is-pending' : 'is-chosen'}`} aria-label="Escolha a capa">
+      <div className="brq-cover-row">
+        <strong className="brq-cover-label"><ImageIcon size={14} /> Capa</strong>
+        <div className="brq-cover-pills" role="radiogroup" aria-label="Opções de capa">
+          {options.map((opt, i) => {
+            const isOn = i === chosen;
+            return (
+              <button type="button" key={opt.path || i} role="radio" aria-checked={isOn} disabled={disabled}
+                aria-label={`Opção de capa ${i + 1}`} title={isOn ? 'Clique de novo para desfazer' : `Ver a opção ${i + 1} como capa`}
+                className={`brq-cover-pill ${isOn ? 'is-selected' : ''}`} onClick={() => onSelect(isOn ? null : opt.path)}>
+                {isOn && <Check size={13} aria-hidden="true" />}{i + 1}
+              </button>
+            );
+          })}
+        </div>
+        <div className="brq-cover-steps">
+          <button type="button" onClick={() => step(-1)} disabled={disabled || chosen === 0} aria-label="Capa anterior"><ChevronLeft size={16} /></button>
+          <button type="button" onClick={() => step(1)} disabled={disabled || chosen === last} aria-label="Próxima capa"><ChevronRight size={16} /></button>
+        </div>
       </div>
-      <div className="brq-cover-strip" role="radiogroup" aria-label="Opções de capa">
-        {options.map((opt, i) => {
-          const src = mediaSrc(opt);
-          const isOn = opt.path === selected;
-          return (
-            <button type="button" key={opt.path || i} role="radio" aria-checked={isOn} disabled={disabled}
-              aria-label={`Opção de capa ${i + 1}`} title={isOn ? 'Clique de novo para desfazer' : `Usar a opção ${i + 1} como capa`}
-              className={`brq-cover-option ${isOn ? 'is-selected' : ''}`} onClick={() => onSelect(isOn ? null : opt.path)}>
-              {src ? <img src={src} alt={`Opção de capa ${i + 1}`} loading="lazy" draggable={false} /> : <Missing label="Sem imagem" />}
-              <span className="brq-cover-num" aria-hidden="true">{i + 1}</span>
-              {isOn && <span className="brq-cover-check" aria-hidden="true"><Check size={13} /></span>}
-            </button>
-          );
-        })}
-      </div>
+      <p className="brq-cover-status" aria-live="polite">
+        {chosen < 0 ? `Escolha uma das ${options.length} capas para aprovar. Cada número mostra a opção no card 1.` : `Opção ${chosen + 1} de ${options.length} é a capa · card 1 abaixo`}
+      </p>
     </section>
   );
 }
@@ -732,8 +740,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
           {hasMedia && (
             <section className="ipw-original-pane" aria-label="Prévia">
               <div className="ipw-pane-label"><span>01</span><div><strong>Prévia</strong><small>Clique na imagem para ver grande</small></div></div>
-              <MediaPreview attachments={media} kind={item.content_kind} title={item.title} />
               <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />
+              <MediaPreview attachments={media} kind={item.content_kind} title={item.title} />
             </section>
           )}
           <section className="ipw-playbook-pane">
