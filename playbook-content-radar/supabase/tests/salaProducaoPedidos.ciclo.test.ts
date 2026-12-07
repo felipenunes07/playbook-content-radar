@@ -6,11 +6,13 @@
 //   aqui) → lê em `requests` → entrega com upsert_item usando o code do roteiro
 //   → a tela mostra "Já criado" e o feed marca delivered.
 //   Gravação: o Victor sobe o vídeo → pedido de Reels editado → o Reels Editor
-//   é avisado, baixa pelo link do `requests` e entrega.
+//   é avisado, baixa pelo link do `requests` e entrega → a limpeza apaga o
+//   vídeo 30 dias depois de o Reels editado ficar Published.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { type CleanupDeps, handleCleanup } from '../functions/_shared/productionCleanup.ts';
 import { handleInbox, type InboxDeps, parseBotKeys } from '../functions/_shared/productionInbox.ts';
 import { DETAIL_COLUMNS, handleRoom, LIST_COLUMNS, type RoomDeps } from '../functions/_shared/productionRoom.ts';
 
@@ -34,7 +36,7 @@ describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entr
   // Avisos que a production-room mandou (url + corpo), no lugar do fetch.
   const avisos: Array<{ url: string; body: Record<string, unknown> }> = [];
   // Storage falso: path -> arquivo que "subiu".
-  const stored: Record<string, { size: number; mime: string }> = {};
+  const stored: Record<string, { size: number; mime: string; created_at?: string }> = {};
   const signed = async (paths: string[]) => Object.fromEntries(paths.filter((p) => stored[p]).map((p) => [p, `https://signed/${p}`]));
 
   // Como o PostgREST: roda como service_role e o JSON sai do to_jsonb.
@@ -101,12 +103,45 @@ describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entr
     warn: () => {},
   };
 
+  // Limpeza: candidatos e marcação pelas funções SQL; os donos das pastas de
+  // recordings/ com as mesmas três leituras que o index.ts faz pelo PostgREST.
+  const CRON_KEY = 'cron-key-de-teste-com-mais-de-24';
+  let clock = new Date();
+  const folderOf = (prefix: string, p: string) => (p.startsWith(`${prefix}/`) ? p.slice(prefix.length + 1) : null);
+  const cleanupDeps: CleanupDeps = {
+    cronKey: CRON_KEY,
+    now: () => clock,
+    candidates: (cutoff, limit) => rows(
+      `select * from public.production_cleanup_candidates($1::timestamptz, $2)`, [cutoff, limit]),
+    listFolder: async (prefix) => Object.entries(stored)
+      .filter(([p]) => folderOf(prefix, p) && !folderOf(prefix, p)!.includes('/'))
+      .map(([p, f]) => ({ name: folderOf(prefix, p)!, mime: f.mime, size: f.size, created_at: f.created_at ?? null })),
+    listSubfolders: async (prefix) => [...new Set(Object.keys(stored)
+      .map((p) => folderOf(prefix, p))
+      .filter((rest): rest is string => !!rest && rest.includes('/'))
+      .map((rest) => rest.split('/')[0]))],
+    recordingOwners: (ids) => rows(`
+      select r.id as roteiro_id, r.code,
+             (select q.recording_path from public.content_production_requests q
+               where q.source_item_id = r.id and q.target_kind = 'reels_editado') as recording_path,
+             coalesce((select jsonb_agg(jsonb_build_object('status', e.status, 'status_changed_at', e.status_changed_at))
+                         from public.content_production_items e
+                        where e.content_kind = 'reels_editado' and e.code = r.code), '[]') as edits
+        from public.content_production_items r where r.id = any($1::uuid[])`, [ids]),
+    removeObjects: async (paths) => { for (const p of paths) delete stored[p]; },
+    markDeleted: (itemId, paths, status, at) => asService(
+      `select public.production_mark_media_deleted($1, $2::text[], $3, $4::timestamptz) as j`, [itemId, paths, status, at]),
+  };
+  const cleanup = async () =>
+    (await handleCleanup({ method: 'POST', cronKey: CRON_KEY, body: JSON.stringify({ dry_run: false }) }, cleanupDeps)) as { status: number; body: Record<string, any> };
+
   const inbox = async (key: string, body: Record<string, unknown>) =>
     (await handleInbox({ method: 'POST', botKey: key, body: JSON.stringify(body) }, inboxDeps)) as { status: number; body: Record<string, any> };
   const room = async (body: Record<string, unknown>) =>
     (await handleRoom({ method: 'POST', body: JSON.stringify(body) }, roomDeps)) as { status: number; body: Record<string, any> };
 
   let roteiroId = '';
+  let gravacao = '';
   const since = '2026-01-01T00:00:00Z';
 
   beforeAll(async () => {
@@ -215,6 +250,7 @@ describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entr
     const link = await room({ action: 'recording_upload', item_id: roteiroId, mime: 'video/quicktime', size: 20 * 1024 * 1024, reviewer: 'Victor' });
     expect(link.status).toBe(200);
     const path = link.body.path;
+    gravacao = path;
     expect(path).toMatch(new RegExp(`^recordings/${roteiroId}/[0-9a-f-]{36}\\.mov$`));
 
     // Antes do PUT terminar, não vira pedido.
@@ -260,5 +296,35 @@ describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entr
     const res = await room({ action: 'request_derivative', item_id: tweet.body.item.id, target_kind: 'reels_avatar', reviewer: 'Victor' });
     expect(res).toMatchObject({ status: 400, body: { code: 'invalid' } });
     expect(res.body.error).toMatch(/roteiro/);
+  });
+
+  it('8) limpeza: o vídeo fica enquanto o Reels editado está em revisão e sai 30 dias depois de Published; sobra de envio sai em 24 horas', async () => {
+    expect(stored[gravacao]).toBeDefined();
+    const sobra = `recordings/${roteiroId}/00000000-0000-4000-8000-000000000000.mp4`;
+    stored[sobra] = { size: 5, mime: 'video/mp4', created_at: new Date(Date.now() - 25 * 3600_000).toISOString() };
+
+    clock = new Date();
+    const hoje = await cleanup();
+    expect(hoje.status).toBe(200);
+    expect(hoje.body.recordings).toEqual([{ roteiro_id: roteiroId, code: 'R10', files: [{ path: sobra, size: 5, reason: 'sobra' }] }]);
+    expect(stored[sobra]).toBeUndefined();
+    expect(stored[gravacao]).toBeDefined();
+
+    await db.query(`update public.content_production_items set status = 'Published' where code = 'R10' and content_kind = 'reels_editado'`);
+    clock = new Date(Date.now() + 29 * 86_400_000);
+    expect((await cleanup()).body.recordings).toEqual([]);
+    expect(stored[gravacao]).toBeDefined();
+
+    clock = new Date(Date.now() + 31 * 86_400_000);
+    const depois = await cleanup();
+    expect(depois.body.recordings).toEqual([{ roteiro_id: roteiroId, code: 'R10', files: [{ path: gravacao, size: 20 * 1024 * 1024, reason: 'entregue' }] }]);
+    expect(stored[gravacao]).toBeUndefined();
+
+    // A tela segue mostrando "Já criado" e o bot vê o pedido entregue, sem link para o vídeo apagado.
+    const tela = await room({ action: 'get', id: roteiroId });
+    expect(tela.status).toBe(200);
+    expect(tela.body.derivatives.find((d: any) => d.target_kind === 'reels_editado')).toMatchObject({ delivered: { code: 'R10' }, recording: { path: gravacao, url: null } });
+    const feed = await inbox(KEY_EDITOR, { action: 'requests', since });
+    expect(feed.body.items[0]).toMatchObject({ delivered: true, recording: { path: gravacao, url: null } });
   });
 });

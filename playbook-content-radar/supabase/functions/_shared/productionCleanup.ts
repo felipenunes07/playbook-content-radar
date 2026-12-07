@@ -5,6 +5,13 @@
 // Reprovado, os mp4 dele saem do bucket bot-deliveries. O anexo continua na
 // lista com deleted_at, e o link do post (published_url) continua no item.
 // Imagens (carrossel, capa) ficam.
+//
+// Vídeo que o Victor gravou e subiu no hub (recordings/<id do roteiro>/): sai
+// 30 dias depois de o Reels editado daquele roteiro (mesmo code) ficar
+// Published ou Reprovado, o mesmo relógio dos mp4. Enquanto não houver Reels
+// editado entregue, ou ele estiver em revisão, o vídeo fica. Arquivo da pasta
+// que não é o vídeo do pedido (envio que caiu antes de virar pedido) sai
+// depois de 24 horas.
 import { constantTimeEqual } from './productionInbox.ts';
 
 export const CLEANUP_AFTER_DAYS = 30;
@@ -12,7 +19,13 @@ export const CLEANUP_DEFAULT_LIMIT = 50;
 export const CLEANUP_MAX_LIMIT = 100;
 /** Pastas v1..vN listadas por item; acima disso é dado estranho, não varre. */
 export const MAX_VERSION_FOLDERS = 50;
-const DAY_MS = 24 * 60 * 60 * 1000;
+export const RECORDINGS_PREFIX = 'recordings';
+/** Sobra de envio em recordings/ sai depois disso. O link de envio vale 2 horas. */
+export const ORPHAN_AFTER_HOURS = 24;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DONE = new Set(['Published', 'Reprovado']);
 
 export type CleanupCandidate = {
   id: string;
@@ -22,6 +35,16 @@ export type CleanupCandidate = {
   version: number;
   status_changed_at: string;
   attachments: unknown[];
+};
+
+/** Roteiro dono de uma pasta recordings/<id>. */
+export type RecordingOwner = {
+  roteiro_id: string;
+  code: string | null;
+  /** Vídeo do pedido de Reels editado; null quando não há pedido. */
+  recording_path: string | null;
+  /** Reels editado entregues com o code do roteiro. */
+  edits: Array<{ status: string; status_changed_at: string }>;
 };
 
 /** Objeto do bucket como a Storage API lista (só arquivos, sem pastas). */
@@ -35,6 +58,10 @@ export type CleanupDeps = {
   candidates(cutoffIso: string, limit: number): Promise<CleanupCandidate[]>;
   /** Arquivos dentro de uma pasta do bucket (ex.: items/<id>/v1). */
   listFolder(prefix: string): Promise<StoredFile[]>;
+  /** Nomes das pastas logo abaixo do prefixo (ex.: os ids em recordings/). */
+  listSubfolders(prefix: string): Promise<string[]>;
+  /** Pedido e Reels editado de cada roteiro; roteiro que não existe não volta. */
+  recordingOwners(roteiroIds: string[]): Promise<RecordingOwner[]>;
   removeObjects(paths: string[]): Promise<void>;
   /** public.production_mark_media_deleted. Devolve quantos anexos marcou. */
   markDeleted(itemId: string, paths: string[], status: string, deletedAtIso: string): Promise<number>;
@@ -53,6 +80,49 @@ export function liveMp4Paths(attachments: unknown[]): string[] {
     .filter(isObj)
     .filter((a) => a.provider === 'storage' && a.mime === 'video/mp4' && typeof a.path === 'string' && !a.deleted_at)
     .map((a) => a.path as string);
+}
+
+/** Há Reels editado com o code do roteiro, e todos estão Published ou Reprovado desde antes do corte. */
+function editDone(owner: RecordingOwner | undefined, cutoffMs: number): boolean {
+  const edits = owner?.edits ?? [];
+  return edits.length > 0 && edits.every((e) => DONE.has(e.status) && Date.parse(e.status_changed_at) < cutoffMs);
+}
+
+type RecordingFile = { path: string; size: number; reason: 'entregue' | 'sobra' };
+
+async function sweepRecordings(deps: CleanupDeps, dryRun: boolean, nowMs: number, cutoffMs: number) {
+  const entries: Array<Record<string, unknown>> = [];
+  const result = { entries, files: 0, bytes: 0, errors: 0 };
+  const folders = (await deps.listSubfolders(RECORDINGS_PREFIX)).filter((f) => UUID.test(f));
+  if (!folders.length) return result;
+  const owners = new Map((await deps.recordingOwners(folders)).map((o) => [o.roteiro_id, o]));
+  const orphanBefore = nowMs - ORPHAN_AFTER_HOURS * HOUR_MS;
+
+  for (const id of folders) {
+    const owner = owners.get(id);
+    const prefix = `${RECORDINGS_PREFIX}/${id}`;
+    try {
+      const files: RecordingFile[] = [];
+      for (const f of await deps.listFolder(prefix)) {
+        const path = `${prefix}/${f.name}`;
+        if (path === owner?.recording_path) {
+          if (editDone(owner, cutoffMs)) files.push({ path, size: f.size, reason: 'entregue' });
+        } else {
+          const created = f.created_at ? Date.parse(f.created_at) : NaN;
+          if (created < orphanBefore) files.push({ path, size: f.size, reason: 'sobra' });
+        }
+      }
+      if (!files.length) continue;
+      if (!dryRun) await deps.removeObjects(files.map((f) => f.path));
+      result.files += files.length;
+      result.bytes += files.reduce((sum, f) => sum + f.size, 0);
+      entries.push({ roteiro_id: id, code: owner?.code ?? null, files });
+    } catch (error) {
+      result.errors += 1;
+      entries.push({ roteiro_id: id, code: owner?.code ?? null, error: (error as Error).message ?? String(error) });
+    }
+  }
+  return result;
 }
 
 function parseBody(raw: string): { dryRun: boolean; limit: number } {
@@ -149,6 +219,18 @@ export async function handleCleanup(
     }
   }
 
+  let recordings: Array<Record<string, unknown>>;
+  try {
+    const swept = await sweepRecordings(deps, opts.dryRun, now.getTime(), Date.parse(cutoff));
+    recordings = swept.entries;
+    filesCount += swept.files;
+    bytes += swept.bytes;
+    errors += swept.errors;
+  } catch (error) {
+    errors += 1;
+    recordings = [{ error: (error as Error).message ?? String(error) }];
+  }
+
   return {
     status: errors ? 500 : 200,
     body: {
@@ -156,6 +238,7 @@ export async function handleCleanup(
       dry_run: opts.dryRun,
       cutoff,
       items,
+      recordings,
       files_count: filesCount,
       bytes,
       ...(errors ? { errors } : {}),
