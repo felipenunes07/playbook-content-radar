@@ -261,6 +261,10 @@ describe('Capas e vídeo de referência', () => {
     const picker = within(dialog).getByRole('region', { name: 'Escolha a capa' });
     const options = within(picker).getAllByRole('radio');
     expect(options).toHaveLength(3);
+    // A faixa fica embaixo da prévia, para a capa escolhida aparecer logo acima dela.
+    const carousel = within(dialog).getByLabelText(/Carrossel com/);
+    expect(carousel.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(picker).getByText('Escolha uma das 3 opções')).toBeInTheDocument();
     // Antes de escolher: carrossel só com os 2 cards, e Aprovar travado.
     expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/2');
     const approve = within(dialog).getByRole('button', { name: /Aprovar/ });
@@ -269,6 +273,7 @@ describe('Capas e vídeo de referência', () => {
 
     fireEvent.click(options[1]);
     expect(options[1]).toHaveAttribute('aria-checked', 'true');
+    expect(within(picker).getByText('Opção 2 escolhida · é o card 1 acima')).toBeInTheDocument();
     expect(within(dialog).getByTestId('carousel-counter')).toHaveTextContent('1/3');
     expect(within(dialog).getByAltText('Imagem 1 de 3')).toHaveAttribute('src', 'https://signed/capa2.png');
     expect(within(dialog).getByTestId('cover-tag')).toHaveTextContent('Capa');

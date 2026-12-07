@@ -220,16 +220,6 @@
 }
 
 /* escolha da capa */
-.brq-cover-picker{margin-bottom:14px}
-.brq-cover-picker .brq-muted{margin-top:4px}
-.brq-cover-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:8px;margin-top:10px}
-.brq-cover-option{display:flex;flex-direction:column;gap:4px;padding:4px;border:1px solid var(--linkedin-light-gray);border-radius:var(--radius-md);background:var(--li-bg-light);font-family:var(--font-body);cursor:pointer;transition:border-color .15s ease,box-shadow .15s ease}
-.brq-cover-option img{display:block;width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:var(--radius-sm);background:var(--linkedin-bg)}
-.brq-cover-option small{display:inline-flex;align-items:center;justify-content:center;gap:4px;color:var(--linkedin-mid-gray);font-size:11px;font-weight:700}
-.brq-cover-option:hover{border-color:var(--linkedin-blue)}
-.brq-cover-option.is-selected{border-color:var(--vote-green);box-shadow:0 0 0 2px var(--vote-green-bg)}
-.brq-cover-option.is-selected small{color:var(--vote-green)}
-.brq-cover-option:disabled{cursor:default;opacity:.6}
 .brq-cover-hint{flex-basis:100%;display:inline-flex;align-items:center;gap:6px;margin:0;color:var(--vote-amber);font-size:12px;font-weight:700}
 
 /* vídeo de referência */
@@ -289,9 +279,6 @@
 .brq-slide-zoom-hint{position:absolute;right:10px;bottom:10px;display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:rgba(20,32,51,.7);color:#fff;opacity:0;transition:opacity .15s ease}
 .brq-slide-zoom:hover .brq-slide-zoom-hint,.brq-slide-zoom:focus-visible .brq-slide-zoom-hint{opacity:1}
 .brq-slide-tag{position:absolute;top:10px;left:10px;display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:99px;background:var(--vote-green);color:#fff;font-size:11px;font-weight:800;box-shadow:0 2px 8px rgba(0,0,0,.18)}
-.brq-cover-picker .brq-cover-grid{grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:10px}
-.brq-cover-option{padding:5px;border-width:2px}
-.brq-cover-option.is-selected{border-color:var(--vote-green)}
 
 .brq-lightbox{position:fixed;inset:0;z-index:1100;display:flex;align-items:center;justify-content:center;gap:18px;padding:32px 72px;background:rgba(8,12,20,.88)}
 .brq-lightbox figure{display:flex;flex-direction:column;align-items:center;gap:10px;margin:0;max-width:100%;max-height:100%}
@@ -388,3 +375,20 @@
 .brq-embed-guarded iframe{position:relative;z-index:1;background:transparent}
 .brq-embed-blocked{position:absolute;inset:0;z-index:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;margin:0;padding:24px;color:#cfd6df;font-size:13px;line-height:1.5;text-align:center}
 .brq-embed-blocked a{display:inline-flex;align-items:center;gap:5px;padding:8px 12px;border-radius:8px;background:#fff;color:#142033;font-weight:800;text-decoration:none}
+
+/* faixa de capas embaixo da prévia (06/12). Prefixo para vencer o ipw-* no build. */
+.idea-production-workspace.brq .brq-cover-picker{margin-top:14px}
+.idea-production-workspace.brq .brq-cover-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px}
+.idea-production-workspace.brq .brq-cover-head strong{display:inline-flex;align-items:center;gap:6px;color:var(--linkedin-dark-gray);font-size:13px;font-weight:800}
+.idea-production-workspace.brq .brq-cover-head small{color:var(--linkedin-mid-gray);font-size:12px;text-align:right}
+.idea-production-workspace.brq .brq-cover-head small.is-pending{color:var(--vote-amber);font-weight:700}
+.idea-production-workspace.brq .brq-cover-strip{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 8px;scroll-snap-type:x proximity;overscroll-behavior-x:contain;scrollbar-width:thin}
+.idea-production-workspace.brq .brq-cover-option{position:relative;flex:0 0 104px;padding:0;border:2px solid var(--linkedin-light-gray);border-radius:10px;background:#fff;overflow:hidden;cursor:pointer;scroll-snap-align:start;transition:border-color .15s ease,box-shadow .15s ease,transform .15s ease}
+.idea-production-workspace.brq .brq-cover-option img{display:block;width:100%;aspect-ratio:4/5;object-fit:cover;object-position:top;background:var(--linkedin-bg)}
+.idea-production-workspace.brq .brq-cover-option:hover:not(:disabled){border-color:var(--linkedin-blue);transform:translateY(-2px)}
+.idea-production-workspace.brq .brq-cover-option:focus-visible{outline:2px solid var(--linkedin-blue);outline-offset:2px}
+.idea-production-workspace.brq .brq-cover-option.is-selected{border-color:var(--vote-green);box-shadow:0 0 0 3px var(--vote-green-bg)}
+.idea-production-workspace.brq .brq-cover-option:disabled{cursor:default;opacity:.6}
+.idea-production-workspace.brq .brq-cover-num{position:absolute;top:6px;left:6px;display:grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:6px;background:rgba(20,32,51,.78);color:#fff;font-size:12px;font-weight:800}
+.idea-production-workspace.brq .brq-cover-check{position:absolute;top:6px;right:6px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--vote-green);color:#fff}
+@media(max-width:760px){.idea-production-workspace.brq .brq-cover-option{flex-basis:88px}}

@@ -307,21 +307,30 @@ function WhatChanged({ diff }) {
 
 // ─── capa e referência ──────────────────────────────────────────────────────
 
+// Faixa logo abaixo da prévia: escolher troca o card 1 na hora, então o
+// Victor vê a capa no tamanho real enquanto decide.
 export function CoverPicker({ options, selected, onSelect, disabled }) {
   if (!options.length) return null;
+  const chosen = options.findIndex((o) => o.path === selected);
   return (
-    <section className="ipw-angle-block brq-cover-picker" aria-label="Escolha a capa">
-      <span><ImageIcon size={12} /> Escolha a capa · {options.length} {options.length === 1 ? 'opção' : 'opções'}</span>
-      <p className="brq-muted">{selected ? 'A capa escolhida vira o card 1 da prévia.' : 'Toque numa opção: ela vira o card 1 da prévia.'}</p>
-      <div className="brq-cover-grid" role="radiogroup" aria-label="Opções de capa">
+    <section className="brq-cover-picker" aria-label="Escolha a capa">
+      <div className="brq-cover-head">
+        <strong><ImageIcon size={13} /> Capa</strong>
+        <small className={chosen < 0 ? 'is-pending' : ''}>
+          {chosen < 0 ? `Escolha uma das ${options.length} opções` : `Opção ${chosen + 1} escolhida · é o card 1 acima`}
+        </small>
+      </div>
+      <div className="brq-cover-strip" role="radiogroup" aria-label="Opções de capa">
         {options.map((opt, i) => {
           const src = mediaSrc(opt);
           const isOn = opt.path === selected;
           return (
             <button type="button" key={opt.path || i} role="radio" aria-checked={isOn} disabled={disabled}
+              aria-label={`Opção de capa ${i + 1}`} title={isOn ? 'Clique de novo para desfazer' : `Usar a opção ${i + 1} como capa`}
               className={`brq-cover-option ${isOn ? 'is-selected' : ''}`} onClick={() => onSelect(isOn ? null : opt.path)}>
-              {src ? <img src={src} alt={`Opção de capa ${i + 1}`} loading="lazy" /> : <Missing />}
-              <small>{isOn ? <><Check size={12} /> Capa escolhida</> : `Opção ${i + 1}`}</small>
+              {src ? <img src={src} alt={`Opção de capa ${i + 1}`} loading="lazy" draggable={false} /> : <Missing label="Sem imagem" />}
+              <span className="brq-cover-num" aria-hidden="true">{i + 1}</span>
+              {isOn && <span className="brq-cover-check" aria-hidden="true"><Check size={13} /></span>}
             </button>
           );
         })}
@@ -723,8 +732,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
           {hasMedia && (
             <section className="ipw-original-pane" aria-label="Prévia">
               <div className="ipw-pane-label"><span>01</span><div><strong>Prévia</strong><small>Clique na imagem para ver grande</small></div></div>
-              <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />
               <MediaPreview attachments={media} kind={item.content_kind} title={item.title} />
+              <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />
             </section>
           )}
           <section className="ipw-playbook-pane">
