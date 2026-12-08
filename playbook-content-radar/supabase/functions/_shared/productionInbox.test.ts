@@ -41,6 +41,7 @@ function fakeDeps(opts: {
   noChange?: boolean;
 } = {}) {
   const calls: Array<{ bot: string; item: Record<string, unknown> }> = [];
+  const options: Array<{ bot: string; code: string; kind: string; options: string[] }> = [];
   const signed: string[] = [];
   let current = opts.item === undefined ? null : opts.item;
   const deps: InboxDeps = {
@@ -62,6 +63,7 @@ function fakeDeps(opts: {
     },
     statObject: async (path) => opts.objects?.[path] ?? null,
     uuid: () => FILE_UUID,
+    setCaptionOptions: async (bot, code, kind, list) => { options.push({ bot, code, kind, options: list }); },
     // Ações da Fase 4: testadas em productionInbox.saida.test.ts.
     feed: async () => [],
     requests: async () => [],
@@ -70,7 +72,7 @@ function fakeDeps(opts: {
     markScheduled: async () => { throw new Error('não usado aqui'); },
     markPublished: async () => { throw new Error('não usado aqui'); },
   };
-  return { deps, calls, signed };
+  return { deps, calls, signed, options };
 }
 
 const ownItem = (over: Partial<InboxItem> = {}): InboxItem => ({
@@ -189,6 +191,49 @@ describe('productionInbox: ação e corpo', () => {
     const { deps } = fakeDeps();
     const res = await call(deps, { action: 'upsert_item', item: { ...key, title: 'x', script: 'a'.repeat(600_000) } });
     expect(res.status).toBe(413);
+  });
+});
+
+describe('productionInbox: opções de post (caption_options)', () => {
+  const base = { code: 'LM-1', content_kind: 'roteiro', title: 'LM 1', script: 'material' };
+
+  it('grava as opções depois do item; sem caption, a primeira opção vira a legenda', async () => {
+    const { deps, calls, options } = fakeDeps();
+    const res = await call(deps, { action: 'upsert_item', item: { ...base, caption_options: [' Opção A ', 'Opção B', 'Opção C'] } });
+    expect(res.status).toBe(201);
+    expect(calls[0].item).toMatchObject({ caption: 'Opção A' });
+    expect(calls[0].item).not.toHaveProperty('caption_options');
+    expect(options).toEqual([{ bot: 'Reels Editor', code: 'LM-1', kind: 'roteiro', options: ['Opção A', 'Opção B', 'Opção C'] }]);
+  });
+
+  it('com caption mandada, a caption fica como veio', async () => {
+    const { deps, calls } = fakeDeps();
+    await call(deps, { action: 'upsert_item', item: { ...base, caption: 'Opção B', caption_options: ['Opção A', 'Opção B'] } });
+    expect(calls[0].item).toMatchObject({ caption: 'Opção B' });
+  });
+
+  it('null ou lista vazia apaga as opções; ausente não mexe', async () => {
+    for (const vazio of [null, []]) {
+      const { deps, options } = fakeDeps();
+      await call(deps, { action: 'upsert_item', item: { ...base, caption: 'x', caption_options: vazio } });
+      expect(options[0].options).toEqual([]);
+    }
+    const { deps, options } = fakeDeps();
+    await call(deps, { action: 'upsert_item', item: { ...base, caption: 'x' } });
+    expect(options).toEqual([]);
+  });
+
+  it('formato errado é recusado antes de gravar', () => {
+    for (const bad of [['só uma'], ['a', 'b', 'c', 'd', 'e', 'f'], ['a', 2], ['a', '   '], 'texto', ['a', 'x'.repeat(5001)]]) {
+      rejects({ action: 'upsert_item', item: { ...base, caption_options: bad } }, /caption_options/);
+    }
+  });
+
+  it('se o item não gravou, as opções não são gravadas', async () => {
+    const { deps, options } = fakeDeps({ upsertError: { code: '42501', message: 'item de outro bot' } });
+    const res = await call(deps, { action: 'upsert_item', item: { ...base, caption_options: ['a', 'b'] } });
+    expect(res.status).toBe(403);
+    expect(options).toEqual([]);
   });
 });
 

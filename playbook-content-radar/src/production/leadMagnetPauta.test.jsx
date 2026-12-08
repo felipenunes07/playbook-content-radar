@@ -132,6 +132,35 @@ describe('Entrega do bot Lead Magnet', () => {
     expect(within(atual()).queryByRole('textbox', { name: 'Post' })).not.toBeInTheDocument();
   });
 
+  it('com opções de post, mostra cada uma, marca a escolhida e "Usar esta opção" troca o post', async () => {
+    const room = fakeRoom(resposta({ caption: 'Post A', caption_options: ['Post A', 'Post B', 'Post C'] }));
+    render(<Board roomApi={room} />);
+    const pauta = await openDelivery();
+    const opcoes = within(pauta).getByRole('region', { name: 'Opções de post' });
+    expect(within(opcoes).getByRole('button', { name: /Opção 1/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(opcoes).getByText('Post A')).toBeInTheDocument();
+    expect(within(opcoes).getByText('Escolhida')).toBeInTheDocument();
+    expect(within(opcoes).queryByRole('button', { name: 'Usar esta opção' })).not.toBeInTheDocument();
+
+    fireEvent.click(within(opcoes).getByRole('button', { name: /Opção 2/ }));
+    expect(within(opcoes).getByText('Post B')).toBeInTheDocument();
+    fireEvent.click(within(opcoes).getByRole('button', { name: 'Usar esta opção' }));
+    expect(room.edit).toHaveBeenCalledWith({
+      id: 'item-1', version: 1, caption: 'Post B', script: 'Passo 1: liste 20 contas.\nPasso 2: escreva a primeira mensagem.', editor: 'Victor',
+    });
+    const atual = () => within(screen.getByRole('region', { name: IDEA.title })).getByRole('region', { name: 'Opções de post' });
+    await waitFor(() => expect(within(atual()).getByRole('button', { name: /Opção 2/ })).toHaveAttribute('aria-pressed', 'true'));
+    expect(within(atual()).getByText('Escolhida')).toBeInTheDocument();
+  });
+
+  it('quem não revisa vê as opções, mas não escolhe', async () => {
+    render(<Board roomApi={fakeRoom(resposta({ caption: 'Post A', caption_options: ['Post A', 'Post B'] }))} currentUser="Junior" />);
+    const pauta = await openDelivery();
+    const opcoes = within(pauta).getByRole('region', { name: 'Opções de post' });
+    fireEvent.click(within(opcoes).getByRole('button', { name: /Opção 2/ }));
+    expect(within(opcoes).queryByRole('button', { name: 'Usar esta opção' })).not.toBeInTheDocument();
+  });
+
   it('cancelar a edição volta ao texto do bot sem gravar', async () => {
     const room = fakeRoom();
     render(<Board roomApi={room} />);

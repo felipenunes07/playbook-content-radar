@@ -159,7 +159,8 @@ describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entr
       '../migrations/20261202150000_sala_producao_fase4.sql',
       '../migrations/20261203120000_sala_producao_capas.sql',
       '../migrations/20261204120000_sala_producao_pedidos.sql',
-      '../migrations/20261207130000_gravacao_do_victor.sql']) {
+      '../migrations/20261207130000_gravacao_do_victor.sql',
+      '../migrations/20261208200000_opcoes_de_post.sql']) {
       await db.exec(read(f));
     }
     const criado = await inbox(KEY_SHOW, { action: 'upsert_item', item: {

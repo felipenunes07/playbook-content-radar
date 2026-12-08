@@ -202,6 +202,46 @@ function Media({ images, videos }) {
   );
 }
 
+const same = (a, b) => String(a || '').trim() === String(b || '').trim();
+
+/**
+ * As versões do post que o bot mandou. A escolhida é a que está na legenda
+ * (caption); "Usar esta opção" grava a outra como legenda, numa versão nova.
+ */
+function PostOptions({ options, caption, canChoose, saving, onChoose }) {
+  const chosen = options.findIndex((option) => same(option, caption));
+  const [shown, setShown] = useState(chosen >= 0 ? chosen : 0);
+  const text = options[shown];
+  const isChosen = shown === chosen;
+  return (
+    <section className="lmp-block" aria-label="Opções de post">
+      <header className="lmp-block-head">
+        <div>
+          <h3>Post</h3>
+          <span>{chosen >= 0 ? `O bot mandou ${options.length} opções. Escolha a que vai para o LinkedIn.` : 'O post foi editado. As opções do bot continuam aqui.'}</span>
+        </div>
+        <CopyButton text={text} />
+      </header>
+      <div className="lmp-options" role="group" aria-label="Escolher a opção">
+        {options.map((option, index) => (
+          <button key={index} type="button" aria-pressed={index === shown} className={index === shown ? 'lmp-option is-active' : 'lmp-option'} onClick={() => setShown(index)}>
+            Opção {index + 1}{index === chosen && <Check size={12} aria-hidden="true" />}
+          </button>
+        ))}
+      </div>
+      <p className="lmp-text lmp-paper">{text}</p>
+      <div className="lmp-row lmp-option-foot">
+        {isChosen ? <span className="lmp-chosen"><Check size={13} /> Escolhida</span> : <span />}
+        {canChoose && !isChosen && (
+          <button type="button" className="lmp-btn lmp-btn-primary" disabled={saving} onClick={() => onChoose(text, shown)}>
+            {saving ? 'Salvando…' : 'Usar esta opção'}
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 /** O post e o material em campos, para o time reescrever o que o bot entregou. Salvar vira uma versão nova. */
 function TextEditor({ draft, saving, onChange, onCancel, onSave }) {
   const field = (key, title, hint, rows) => (
@@ -441,16 +481,16 @@ function DeliveryPanel({ request, roomApi, currentUser, onStatus }) {
     }
   };
 
-  const saveText = async () => {
+  const saveText = async (next = draft, message = 'Texto salvo como versão nova. Agora é só escolher a capa e aprovar.') => {
     const { item } = state.data;
     setSaving(true);
     setProblem(null);
     setDone(null);
     try {
-      await roomApi.edit(editPayload(item, draft, currentUser));
+      await roomApi.edit(editPayload(item, next, currentUser));
       if (!alive.current) return;
       setDraft(null);
-      setDone('Texto salvo como versão nova. Agora é só escolher a capa e aprovar.');
+      setDone(message);
       await load();
     } catch (error) {
       if (!alive.current) return;
@@ -486,6 +526,7 @@ function DeliveryPanel({ request, roomApi, currentUser, onStatus }) {
 
   const { item } = data;
   const options = coverOptions(item.attachments);
+  const postOptions = Array.isArray(item.caption_options) ? item.caption_options.filter((text) => typeof text === 'string' && text.trim()) : [];
   const media = groupMedia(postMedia(item.attachments, cover));
   const links = deliveryLinks(item, media.links);
   const next = nextStep(item);
@@ -513,7 +554,7 @@ function DeliveryPanel({ request, roomApi, currentUser, onStatus }) {
       )}
 
       {draft ? (
-        <TextEditor draft={draft} saving={saving} onChange={setDraft} onCancel={() => { setDraft(null); setProblem(null); }} onSave={saveText} />
+        <TextEditor draft={draft} saving={saving} onChange={setDraft} onCancel={() => { setDraft(null); setProblem(null); }} onSave={() => saveText()} />
       ) : (
         <>
           {!editBlock(item, currentUser) && (
@@ -523,7 +564,18 @@ function DeliveryPanel({ request, roomApi, currentUser, onStatus }) {
               </button>
             </div>
           )}
-          <TextBlock title="Post" hint="O texto que oferece o material no LinkedIn" text={item.caption} empty="O bot não mandou o texto do post." />
+          {postOptions.length > 1 ? (
+            <PostOptions
+              key={`${item.version}-${item.caption}`}
+              options={postOptions}
+              caption={item.caption}
+              canChoose={!editBlock(item, currentUser)}
+              saving={saving}
+              onChoose={(text, index) => saveText({ caption: text, script: item.script || '' }, `Opção ${index + 1} escolhida. Agora é só escolher a capa e aprovar.`)}
+            />
+          ) : (
+            <TextBlock title="Post" hint="O texto que oferece o material no LinkedIn" text={item.caption} empty="O bot não mandou o texto do post." />
+          )}
           <TextBlock title="Material do lead magnet" hint="O que o lead recebe" text={item.script} empty="O bot não mandou o material em texto." />
         </>
       )}
