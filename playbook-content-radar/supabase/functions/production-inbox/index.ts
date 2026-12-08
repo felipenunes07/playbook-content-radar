@@ -23,6 +23,7 @@ import { IDEA_BUCKET, parsePublicPost } from '../_shared/ideaInbox.ts';
 import type { IdeaVoteRow, LessonDecisionRow, RewriteRow } from '../_shared/botLessons.ts';
 import { REVIEWERS } from '../_shared/productionRoom.ts';
 import { IDEA_FEED_COLUMNS, type IdeaFeedRow } from '../_shared/ideaRequests.ts';
+import { REFERENCE_FEED_COLUMNS, type ReferenceFeedRow } from '../_shared/contentReferences.ts';
 import type { YoutubeVoteRow } from '../_shared/youtubeInbox.ts';
 
 const ITEM_COLUMNS = 'id, code, content_kind, origin_bot, version, status, updated_at, title, parent_id, attachments';
@@ -103,6 +104,18 @@ function deps(keys: Array<[string, string]>): InboxDeps {
         .limit(limit);
       if (error) throw error;
       return (data ?? []) as IdeaFeedRow[];
+    },
+    async referenceRequests(since, targetBot, limit) {
+      const { data, error } = await client
+        .from('v_reference_feed')
+        .select(REFERENCE_FEED_COLUMNS)
+        .eq('target_bot', targetBot)
+        .gt('created_at', since)
+        .order('created_at', { ascending: true })
+        .order('request_id', { ascending: true })
+        .limit(limit);
+      if (error) throw error;
+      return (data ?? []) as unknown as ReferenceFeedRow[];
     },
     async listApproved(limit) {
       const { data, error } = await client

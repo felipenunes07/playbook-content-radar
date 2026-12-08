@@ -17,7 +17,7 @@ function Avatar({ creator }) {
   return (
     <span className={`creator-avatar${creator.foto_url && !broken ? ' has-photo' : ''}`}>
       {creator.foto_url && !broken
-        ? <img src={creator.foto_url} alt={`Foto de ${name}`} loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+        ? <img src={creator.foto_url} alt={`Foto de ${name}`} referrerPolicy="no-referrer" onError={() => setBroken(true)} />
         : <span aria-hidden="true">{initials(name)}</span>}
     </span>
   );
@@ -111,7 +111,7 @@ function CreatorRow({ creator, onSave }) {
   );
 }
 
-export default function ReferenceCreators({ client, currentUser, api: givenApi }) {
+export default function ReferenceCreators({ client, currentUser, api: givenApi, embedded = false }) {
   const api = useMemo(() => givenApi || createReferenceCreatorsApi(client), [givenApi, client]);
   const [creators, setCreators] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -180,11 +180,15 @@ export default function ReferenceCreators({ client, currentUser, api: givenApi }
   const count = `${ativos} ativo${ativos === 1 ? '' : 's'}${pausados ? ` · ${pausados} pausado${pausados === 1 ? '' : 's'}` : ''}`;
 
   return (
-    <section className="creators-page">
-      <header className="creators-head">
-        <h1>Criadores de referência</h1>
-        <p>Perfis do Instagram que os bots leem todo dia para trazer ideias de roteiro. Diga o que olhar em cada um; para tirar alguém, pause, nada é apagado.</p>
-      </header>
+    <section className={`creators-page${embedded ? ' is-embedded' : ''}`}>
+      {embedded ? (
+        <p className="creators-intro">Perfis do Instagram que os bots leem todo dia para trazer ideias de roteiro. Diga o que olhar em cada um; para tirar alguém, pause, nada é apagado.</p>
+      ) : (
+        <header className="creators-head">
+          <h1>Criadores de referência</h1>
+          <p>Perfis do Instagram que os bots leem todo dia para trazer ideias de roteiro. Diga o que olhar em cada um; para tirar alguém, pause, nada é apagado.</p>
+        </header>
+      )}
 
       <form className="creators-add" onSubmit={add}>
         <span className="creators-add-label">Adicionar criador</span>

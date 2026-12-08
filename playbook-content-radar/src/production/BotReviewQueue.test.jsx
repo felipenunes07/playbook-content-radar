@@ -1109,3 +1109,40 @@ describe('PDF e GIF na entrega do bot', () => {
     expect(within(dialog).queryByText(/sem mídia/)).not.toBeInTheDocument();
   });
 });
+
+describe('Mandar referência pela Revisão dos bots', () => {
+  const refApi = () => ({
+    list: vi.fn(async () => []),
+    send: vi.fn(async (input) => ({ notified: true, reference: { id: 'n1', code: 'RF-AAAAAAAA', url: input.url, platform: 'youtube', target_format: input.format, requested_by: input.reviewer, delivered: null } })),
+  });
+
+  it('o botão abre o formulário, manda ao Showrunner e avisa com o code', async () => {
+    const referenceApi = refApi();
+    render(<BotReviewQueue api={fakeApi()} referenceApi={referenceApi} currentUser="Victor" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Mandar referência/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Mandar referência' });
+    fireEvent.change(within(dialog).getByLabelText('Link do conteúdo'), { target: { value: 'https://youtu.be/abc' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Mandar para o Showrunner/ }));
+    await waitFor(() => expect(referenceApi.send).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://youtu.be/abc', reviewer: 'Victor' })));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Mandar referência' })).not.toBeInTheDocument());
+    expect(screen.getByRole('status')).toHaveTextContent('RF-AAAAAAAA');
+  });
+
+  it('sem a API de referências (modo demonstração) ou para quem não revisa, o botão não aparece', async () => {
+    render(<BotReviewQueue api={fakeApi()} currentUser="Victor" />);
+    await screen.findByRole('button', { name: /C12 carrossel/ }, { timeout: 3000 });
+    expect(screen.queryByRole('button', { name: /Mandar referência/ })).not.toBeInTheDocument();
+    cleanup();
+    render(<BotReviewQueue api={fakeApi()} referenceApi={refApi()} currentUser="Junior" />);
+    await screen.findByRole('button', { name: /C12 carrossel/ }, { timeout: 3000 });
+    expect(screen.queryByRole('button', { name: /Mandar referência/ })).not.toBeInTheDocument();
+  });
+
+  it('o atalho da página Referências abre o roteiro direto, em Todos', async () => {
+    const api = fakeApi();
+    render(<BotReviewQueue api={api} currentUser="Victor" focusId={VIDEO} />);
+    const detail = await screen.findByRole('article', { name: 'Detalhe do conteúdo' }, { timeout: 3000 });
+    await within(detail).findByRole('heading', { name: 'V01 vídeo longo' }, { timeout: 3000 });
+    expect(statusTab(/Todos/)).toHaveAttribute('aria-pressed', 'true');
+  });
+});

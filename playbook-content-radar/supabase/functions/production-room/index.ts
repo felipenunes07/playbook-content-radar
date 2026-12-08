@@ -29,6 +29,7 @@ import {
   type RoomDeps,
 } from '../_shared/productionRoom.ts';
 import { IDEA_FEED_COLUMNS, type IdeaFeedRow, type SavedIdeaRequest } from '../_shared/ideaRequests.ts';
+import { REFERENCE_FEED_COLUMNS, type ReferenceFeedRow, type SavedReference } from '../_shared/contentReferences.ts';
 
 function respond(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -230,6 +231,28 @@ function deps(): RoomDeps {
           .order('created_at', { ascending: false }).order('request_id', { ascending: true }).limit(limit);
         if (error) throw error;
         return (data ?? []) as IdeaFeedRow[];
+      },
+    },
+    // Referência de conteúdo para o Showrunner: public.send_content_reference e
+    // v_reference_feed (20261209100000_referencias_de_conteudo.sql).
+    references: {
+      async create(input) {
+        const { data, error } = await client.rpc('send_content_reference', {
+          p_url: input.url,
+          p_platform: input.platform,
+          p_pasted_text: input.pasted_text,
+          p_note: input.note,
+          p_target_format: input.target_format,
+          p_requested_by: input.reviewer,
+        }).single();
+        if (error) throw error;
+        return data as SavedReference;
+      },
+      async list(limit) {
+        const { data, error } = await client.from('v_reference_feed').select(REFERENCE_FEED_COLUMNS)
+          .order('created_at', { ascending: false }).order('request_id', { ascending: true }).limit(limit);
+        if (error) throw error;
+        return (data ?? []) as unknown as ReferenceFeedRow[];
       },
     },
   };
