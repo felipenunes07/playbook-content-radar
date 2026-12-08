@@ -18,7 +18,7 @@ import {
   parseBotKeys,
   type RequestFeedRow,
 } from '../_shared/productionInbox.ts';
-import { IDEA_BUCKET } from '../_shared/ideaInbox.ts';
+import { IDEA_BUCKET, parsePublicPost } from '../_shared/ideaInbox.ts';
 import type { IdeaVoteRow, LessonDecisionRow, RewriteRow } from '../_shared/botLessons.ts';
 import { REVIEWERS } from '../_shared/productionRoom.ts';
 import { IDEA_FEED_COLUMNS, type IdeaFeedRow } from '../_shared/ideaRequests.ts';
@@ -157,6 +157,7 @@ function deps(keys: Array<[string, string]>): InboxDeps {
       },
       ideaImageUrl: (path) => ideaStorage.getPublicUrl(path).data.publicUrl,
       uuid: () => crypto.randomUUID(),
+      lookupPublicPost,
     },
     lessons: {
       async decisions(since, originBot, limit) {
@@ -234,3 +235,12 @@ Deno.serve(async (request) => {
     return respond(500, { ok: false, error: 'Erro interno' });
   }
 });
+
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36';
+
+// Página pública do post (sem login). Curto de propósito: não pode segurar a gravação da ideia.
+async function lookupPublicPost(url: string) {
+  const page = await fetch(url, { headers: { 'User-Agent': BROWSER_UA, 'Accept-Language': 'pt-BR' }, signal: AbortSignal.timeout(6000) });
+  if (!page.ok) return null;
+  return parsePublicPost(await page.text());
+}
