@@ -332,6 +332,13 @@ describe('handleRoom', () => {
     expect(body.children).toEqual([expect.objectContaining({ id: CHILD, content_kind: 'reels_avatar' })]);
   });
 
+  it('get: devolve as opções de post do bot (vazio quando não tem)', async () => {
+    const com = fakeDeps({ getItem: vi.fn(async () => row({ parent_id: null, caption_options: ['Post A', 'Post B'] })) });
+    expect(((await call({ action: 'get', id: ID }, com)).body as any).item.caption_options).toEqual(['Post A', 'Post B']);
+    const sem = fakeDeps({ getItem: vi.fn(async () => row({ parent_id: null })) });
+    expect(((await call({ action: 'get', id: ID }, sem)).body as any).item.caption_options).toEqual([]);
+  });
+
   it('get: mídia que não assinou fica com signed_url null', async () => {
     const deps = fakeDeps({
       getItem: vi.fn(async () => row({ parent_id: null, attachments: [{ kind: 'image', provider: 'storage', path: 'sumiu.png' }] })),
