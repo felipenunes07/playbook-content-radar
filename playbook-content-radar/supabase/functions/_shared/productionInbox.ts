@@ -5,6 +5,7 @@
 import { handleIdea, IDEA_ACTIONS, type IdeaDeps, isIdeaAction } from './ideaInbox.ts';
 import { handleLessons, type LessonDeps, LESSONS_ACTION } from './botLessons.ts';
 import { type IdeaFeedRow, ideaRequestForBot } from './ideaRequests.ts';
+import { handleYoutube, isYoutubeAction, YOUTUBE_ACTIONS, type YoutubeDeps } from './youtubeInbox.ts';
 
 export const BUCKET = 'bot-deliveries';
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -413,7 +414,7 @@ export function parseInboxRequest(body: unknown): InboxRequest {
   if (!isObj(body)) throw new InboxError('O corpo precisa ser um objeto JSON');
   const action = body.action;
   if (typeof action !== 'string' || !ACTIONS.includes(action)) {
-    throw new InboxError(`Ação desconhecida. Use uma destas: ${[...ACTIONS, LESSONS_ACTION, ...IDEA_ACTIONS].join(', ')}`);
+    throw new InboxError(`Ação desconhecida. Use uma destas: ${[...ACTIONS, LESSONS_ACTION, ...IDEA_ACTIONS, ...YOUTUBE_ACTIONS].join(', ')}`);
   }
 
   if (action === 'upsert_item') return { action, item: parseItem(body.item) };
@@ -660,6 +661,8 @@ export type InboxDeps = {
   ideas?: IdeaDeps;
   /** Ação lessons: o que o Victor gostou e não gostou. */
   lessons?: LessonDeps;
+  /** Radar Conteúdo YouTube (youtube_video_ideas). */
+  youtube?: YoutubeDeps;
   /** Relógio (testes passam um fixo). */
   now?: () => Date;
 };
@@ -837,6 +840,11 @@ export async function handleInbox(
     if (body && typeof body === 'object' && !Array.isArray(body) && isIdeaAction((body as Record<string, unknown>).action)) {
       if (!deps.ideas) return fail(500, 'Entrada de ideias não configurada');
       return await handleIdea(bot, body as Record<string, unknown>, deps.ideas);
+    }
+    // Ideias de vídeo do YouTube vão para youtube_video_ideas (Radar Conteúdo YouTube).
+    if (body && typeof body === 'object' && !Array.isArray(body) && isYoutubeAction((body as Record<string, unknown>).action)) {
+      if (!deps.youtube) return fail(500, 'Radar Conteúdo YouTube não configurado');
+      return await handleYoutube(bot, body as Record<string, unknown>, deps.youtube);
     }
     if (body && typeof body === 'object' && !Array.isArray(body) && (body as Record<string, unknown>).action === LESSONS_ACTION) {
       if (!deps.lessons) return fail(500, 'Ação lessons não configurada');

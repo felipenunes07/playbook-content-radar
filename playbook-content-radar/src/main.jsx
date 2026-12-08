@@ -40,6 +40,7 @@ const PipelineBoard = React.lazy(() => import('./pipeline/PipelineBoard.jsx'));
 const NotionDevelopmentBoard = React.lazy(() => import('./notionDevelopment/NotionDevelopmentBoard.jsx'));
 const IdeaProductionWorkspace = React.lazy(() => import('./production/IdeaProductionWorkspace.jsx'));
 const BotReviewQueue = React.lazy(() => import('./production/BotReviewQueue.jsx'));
+const YouTubeRadar = React.lazy(() => import('./youtubeRadar/YouTubeRadar.jsx'));
 const CollaborativeStudioModal = React.lazy(() => import('./production/CollaborativeStudioModal.jsx'));
 const TeamWorkspace = React.lazy(() => import('./teamWorkspace/TeamWorkspace.jsx'));
 
@@ -1362,6 +1363,11 @@ function App({ roomApiOverride = null, initialUser = null }) {
                 ideaApi={isDemo ? null : ideaRequestApi}
                 roomApi={roomApi}
               />
+            </React.Suspense>
+          )}
+          {view === 'youtube-radar' && (
+            <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando radar do YouTube...</div>}>
+              <YouTubeRadar client={supabase} currentUser={user} />
             </React.Suspense>
           )}
           {view === 'bot-review' && (

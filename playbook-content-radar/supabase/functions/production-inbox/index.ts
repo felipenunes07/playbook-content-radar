@@ -23,6 +23,7 @@ import { IDEA_BUCKET, parsePublicPost } from '../_shared/ideaInbox.ts';
 import type { IdeaVoteRow, LessonDecisionRow, RewriteRow } from '../_shared/botLessons.ts';
 import { REVIEWERS } from '../_shared/productionRoom.ts';
 import { IDEA_FEED_COLUMNS, type IdeaFeedRow } from '../_shared/ideaRequests.ts';
+import type { YoutubeVoteRow } from '../_shared/youtubeInbox.ts';
 
 const ITEM_COLUMNS = 'id, code, content_kind, origin_bot, version, status, updated_at, title, parent_id, attachments';
 
@@ -163,6 +164,24 @@ function deps(keys: Array<[string, string]>): InboxDeps {
       ideaImageUrl: (path) => ideaStorage.getPublicUrl(path).data.publicUrl,
       uuid: () => crypto.randomUUID(),
       lookupPublicPost,
+    },
+    youtube: {
+      async upsert(bot, idea) {
+        const { data, error } = await client.rpc('inbox_upsert_youtube_idea', { p_bot: bot, p_idea: idea });
+        if (error) throw error;
+        return data;
+      },
+      async votes(since, limit) {
+        const { data, error } = await client
+          .from('youtube_video_ideas')
+          .select('id, video_url, title, channel_name, views, outlier_factor, proposed_angle, vote, vote_comment, voted_by, voted_at')
+          .not('voted_at', 'is', null)
+          .gt('voted_at', since)
+          .order('voted_at', { ascending: true })
+          .limit(limit);
+        if (error) throw error;
+        return (data ?? []) as YoutubeVoteRow[];
+      },
     },
     lessons: {
       async decisions(since, originBot, limit) {
