@@ -1,5 +1,5 @@
 // Ideias do Garimpo com o post inteiro, pela Bright Data (dataset de posts do
-// LinkedIn). Chamada pelo pg_cron a cada 5 minutos com o cabeçalho x-cron-key
+// LinkedIn). Chamada pelo pg_cron a cada 2 minutos com o cabeçalho x-cron-key
 // (segredo CLEANUP_CRON_KEY, o mesmo da limpeza). {"dry_run": true} só mostra o
 // que mudaria. Regras em ../_shared/ideaEnrich.ts.
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';

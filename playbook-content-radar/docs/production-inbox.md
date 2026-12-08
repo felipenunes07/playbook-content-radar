@@ -975,10 +975,10 @@ inteiro. Tenta até 3 vezes por ideia (`public_post_attempts`).
 
 Teste sem gravar: `POST /functions/v1/idea-enrich` com `x-cron-key` e `{"dry_run": true, "limit": 3}`.
 
-Agendamento (a cada 5 minutos, lote de 5):
+Agendamento (job 15, a cada 2 minutos, lote de 5; sem ideia na fila não chama a Bright Data):
 
 ```sql
-select cron.schedule('ideias-post-inteiro-bright-data', '*/5 * * * *', $$
+select cron.schedule('ideias-post-inteiro-bright-data', '*/2 * * * *', $$
   select net.http_post(
     url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/idea-enrich',
     headers := jsonb_build_object('Content-Type','application/json',
