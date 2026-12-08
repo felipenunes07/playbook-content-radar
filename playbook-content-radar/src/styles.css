@@ -6248,3 +6248,43 @@ a.rail-closest:hover {
   font-size: 11px;
   padding-left: 2px;
 }
+
+/* Minhas Curadorias: voto do Victor e troca do próprio voto embaixo do card */
+.feed-vote-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 20px;
+  background: #fafafa;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+  font-size: 12.5px;
+  color: var(--linkedin-dark-gray);
+}
+
+.feed-vote-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.feed-vote-switch .comment-vote-pill {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.feed-vote-remove {
+  background: transparent;
+  border: none;
+  color: var(--linkedin-mid-gray);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 5px 4px;
+}
+
+.feed-vote-remove:hover {
+  text-decoration: underline;
+}

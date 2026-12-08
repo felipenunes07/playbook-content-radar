@@ -86,7 +86,11 @@ for (const [i, idea] of ideas.entries()) {
       notes.push(`texto ${String(idea.summary ?? '').length} → ${String(next.summary).length}`);
       tally.texto++;
     }
-    if (next.image_url !== idea.image_url) {
+    // Só troca a imagem que ainda é a miniatura do bot (ou falta). Imagem que já
+    // veio da página fica: o LinkedIn às vezes devolve a página pela metade, e a
+    // troca ficaria indo e voltando entre vídeo e foto.
+    const stillBotImage = !idea.image_url || idea.image_url.includes('/content-production/ideas/');
+    if (stillBotImage && next.image_url !== idea.image_url) {
       set.push(`image_url = ${literal(next.image_url)}`);
       notes.push(`${imageKind(idea.image_url)} → ${imageKind(next.image_url as string)}`);
       tally.imagem++;

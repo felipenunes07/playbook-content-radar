@@ -232,6 +232,34 @@ describe('parsePublicPost', () => {
   });
 });
 
+describe('parsePublicPost: repost (página sem JSON-LD)', () => {
+  const IMG = 'https://media.licdn.com/dms/image/v2/D4E22AQ/feedshare-image-high-res/B4E/0/1?e=2147483647&amp;v=beta&amp;t=k';
+  const text = (body: string) => `<div class="attributed-text-segment-list__container relative mt-1 mb-1.5"><p class="attributed-text-segment-list__content text-color-text" dir="ltr">${body}</p></div>`;
+  const repost = `<html><head><title>Ver atividades de Thomas Read</title></head><body>
+    <article>${text('Most LinkedIn outreach is one list &amp; one template.<br><br>So I built a Claude system.')}
+    <img class="w-full" data-delayed-url="${IMG}" alt=""></article>
+    <section class="comment flex grow-1">${text('Outreach system')}
+    <div role="img" data-delayed-url="https://media.licdn.com/dms/image/v2/C/feedshare-shrink_160/0/2?e=1"></div></section></body></html>`;
+
+  it('lê o texto e a imagem do post original, não dos comentários', () => {
+    expect(parsePublicPost(repost)).toEqual({
+      text: 'Most LinkedIn outreach is one list & one template.\n\nSo I built a Claude system.',
+      imageUrl: 'https://media.licdn.com/dms/image/v2/D4E22AQ/feedshare-image-high-res/B4E/0/1?e=2147483647&v=beta&t=k',
+    });
+  });
+
+  it('repost de vídeo: guarda a capa do vídeo, não a imagem', () => {
+    const cover = 'https://media.licdn.com/dms/image/v2/V/videocover-high/0/1?e=2147483647&amp;t=v';
+    const video = repost.replace('<img class="w-full"', `<video data-poster-url="${cover}"></video><img class="w-full"`);
+    expect(parsePublicPost(video)).toMatchObject({ videoCover: cover.replace(/&amp;/g, '&') });
+    expect(parsePublicPost(video)).not.toHaveProperty('imageUrl');
+  });
+
+  it('página de login, sem post: null', () => {
+    expect(parsePublicPost('<html><title>Entrar</title><form></form></html>')).toBeNull();
+  });
+});
+
 describe('applyPublicPost (reprocessar ideia antiga)', () => {
   const thumb = 'https://x.supabase.co/storage/v1/object/public/content-production/ideas/a.jpg';
   const full = 'https://media.licdn.com/dms/image/v2/X/feedshare-shrink_1280/0/1?e=2147483647';
