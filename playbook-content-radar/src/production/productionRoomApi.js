@@ -83,6 +83,7 @@ export function createProductionRoomApi(client) {
     recordingUpload: (payload) => call({ action: 'recording_upload', ...payload }),
     upload: putWithProgress,
     requestRecording: (payload) => call({ action: 'request_recording', ...payload }),
+    requestRecordingLink: (payload) => call({ action: 'request_recording_link', ...payload }),
     news: (since) => call({ action: 'news', since }),
     edit: (payload) => call({ action: 'edit', ...payload }),
   };

@@ -544,6 +544,8 @@ export type RequestFeedRow = {
   delivered: boolean;
   /** Pedido de Reels editado: o vídeo que o Victor gravou e subiu no hub. */
   recording_path?: string | null;
+  /** Vídeo acima do limite do Storage: link do arquivo no Drive (…/file/d/<id>/view). */
+  recording_url?: string | null;
 };
 
 export type ApprovedItem = {
@@ -741,8 +743,16 @@ function roteiroRequestForBot(r: RequestFeedRow, signed: Record<string, string>)
         mime: r.recording_path.endsWith('.mov') ? 'video/quicktime' : 'video/mp4',
         expires_in: SIGNED_URL_TTL_SECONDS,
       } }
-      : {}),
+      : r.recording_url
+        ? { recording: { source: 'drive', url: r.recording_url, download_url: driveDownloadUrl(r.recording_url) } }
+        : {}),
   };
+}
+
+/** Download direto do arquivo público do Drive, sem a página de aviso de vírus dos arquivos grandes. */
+function driveDownloadUrl(viewUrl: string): string | null {
+  const id = viewUrl.match(/\/file\/d\/([A-Za-z0-9_-]+)/)?.[1];
+  return id ? `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t` : null;
 }
 
 export async function handleInbox(

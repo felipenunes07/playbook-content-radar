@@ -77,7 +77,7 @@ function deps(keys: Array<[string, string]>): InboxDeps {
     async requests(since, targetBot, limit) {
       const { data, error } = await client
         .from('v_content_request_feed')
-        .select('request_id, created_at, target_kind, target_bot, comment, requested_by, source_item_id, code, title, script, caption, source_links, inspiration, version, status, delivered, recording_path')
+        .select('request_id, created_at, target_kind, target_bot, comment, requested_by, source_item_id, code, title, script, caption, source_links, inspiration, version, status, delivered, recording_path, recording_url')
         .eq('target_bot', targetBot)
         .gt('created_at', since)
         .order('created_at', { ascending: true })

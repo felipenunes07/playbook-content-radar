@@ -81,6 +81,7 @@ function fakeDeps(over: Partial<RoomDeps> = {}): RoomDeps {
       id: 'req-9', source_item_id: input.item_id, target_kind: 'reels_editado', target_bot: 'Reels Editor',
       comment: input.comment, requested_by: input.reviewer, created_at: '2026-12-07T10:00:00Z', recording_path: input.recording_path, created: true,
     })),
+    requestRecordingLink: vi.fn(async () => { throw new Error('requestRecordingLink não esperado'); }),
     ...over,
   };
 }
@@ -1080,6 +1081,87 @@ describe('gravação do Victor: o vídeo sobe no hub e acorda o Reels Editor', (
       expect(await enviar(withError('XX000'))).toEqual({ status: 500, body: { ok: false, error: 'Erro interno ao gravar o pedido' } });
       const semRotina = comRoteiro({ webhooks: {} });
       expect(await enviar(semRotina)).toMatchObject({ status: 201, body: { created: true, notified: false } });
+    });
+  });
+
+  describe('request_recording_link: vídeo acima de 50 MB vai por link do Drive', () => {
+    const DRIVE = 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQr/view';
+    const comLink = (over: Partial<RoomDeps> = {}) => comRoteiro({
+      requestRecordingLink: vi.fn(async (input) => ({
+        id: 'req-9', source_item_id: input.item_id, target_kind: 'reels_editado', target_bot: 'Reels Editor',
+        comment: input.comment, requested_by: input.reviewer, created_at: '2026-12-08T10:00:00Z',
+        recording_path: null, recording_url: input.recording_url, created: true,
+      })),
+      ...over,
+    });
+    const enviarLink = (deps: RoomDeps, over: Record<string, unknown> = {}) =>
+      call({ action: 'request_recording_link', item_id: ROTEIRO, recording_url: DRIVE, comment: ' Corta o começo ', reviewer: 'Victor', ...over }, deps);
+
+    it('aceita os jeitos de compartilhar um arquivo do Drive e guarda o link padrão', () => {
+      for (const recording_url of [
+        DRIVE,
+        'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQr/view?usp=sharing',
+        ' https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQr ',
+        'https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQr',
+        'https://drive.google.com/uc?id=1AbCdEfGhIjKlMnOpQr&export=download',
+      ]) {
+        expect(parseRoomRequest({ action: 'request_recording_link', item_id: ROTEIRO, recording_url, reviewer: 'Victor' }))
+          .toEqual({ action: 'request_recording_link', item_id: ROTEIRO, recording_url: DRIVE, comment: null, reviewer: 'Victor' });
+      }
+    });
+
+    it('recusa o que não é arquivo do Drive, com o que fazer', () => {
+      const bad = /link de um arquivo do Google Drive/;
+      for (const recording_url of [
+        'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQr',
+        'https://www.youtube.com/watch?v=abc',
+        'http://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQr/view',
+        'https://drive.google.com.evil.com/file/d/1AbCdEfGhIjKlMnOpQr/view',
+        '',
+        undefined,
+      ]) {
+        rejects({ action: 'request_recording_link', item_id: ROTEIRO, recording_url, reviewer: 'Victor' }, bad);
+      }
+      rejects({ action: 'request_recording_link', item_id: ROTEIRO, recording_url: DRIVE, reviewer: 'Ana' }, /reviewer/);
+    });
+
+    it('pedido novo: grava com o link sem olhar o Storage, avisa o Reels Editor e responde 201', async () => {
+      const deps = comLink();
+      const res = await enviarLink(deps);
+      expect(deps.statObject).not.toHaveBeenCalled();
+      expect(deps.requestRecordingLink).toHaveBeenCalledWith({ item_id: ROTEIRO, recording_url: DRIVE, comment: 'Corta o começo', reviewer: 'Victor' });
+      expect(res).toEqual({
+        status: 201,
+        body: { ok: true, created: true, notified: true, request: {
+          id: 'req-9', target_kind: 'reels_editado', target_bot: 'Reels Editor', comment: 'Corta o começo', requested_by: 'Victor',
+          created_at: '2026-12-08T10:00:00Z', recording_url: DRIVE,
+        } },
+      });
+      expect((deps.postWebhook as any).mock.calls[0][0]).toBe(URL_EDITOR);
+    });
+
+    it('erros do banco viram 400/404/403', async () => {
+      const withError = (code: string) => comLink({ requestRecordingLink: vi.fn(async () => { throw { code, message: `erro ${code}` }; }) });
+      expect((await enviarLink(withError('22023'))).status).toBe(400);
+      expect((await enviarLink(withError('P0002'))).status).toBe(404);
+      expect((await enviarLink(withError('42501'))).status).toBe(403);
+    });
+
+    it('get do roteiro: a linha do Reels editado traz o link do Drive, sem assinar nada', async () => {
+      const deps = comRoteiro({
+        getRequests: vi.fn(async () => [{
+          id: 'req-9', source_item_id: ROTEIRO, target_kind: 'reels_editado', target_bot: 'Reels Editor', comment: null,
+          requested_by: 'Victor', created_at: '2026-12-08T10:00:00Z', recording_path: null, recording_url: DRIVE,
+        }]),
+      });
+      const body = (await call({ action: 'get', id: ROTEIRO }, deps)).body as any;
+      expect(deps.signUrls).not.toHaveBeenCalled();
+      expect(body.derivatives[2]).toEqual({
+        target_kind: 'reels_editado', target_bot: 'Reels Editor',
+        request: expect.objectContaining({ id: 'req-9', recording_url: DRIVE }),
+        delivered: null,
+        recording: { url: DRIVE, drive: true },
+      });
     });
   });
 

@@ -36,7 +36,7 @@ function respond(status: number, body: unknown) {
 const warn = (message: string) => console.warn(message);
 // Lido uma vez por instância. Nunca logar o valor: tem as chaves dos bots.
 const webhooks = botWebhooksFromEnv(Deno.env.toObject(), warn);
-const REQUEST_COLUMNS = 'id, source_item_id, target_kind, target_bot, comment, requested_by, created_at, recording_path';
+const REQUEST_COLUMNS = 'id, source_item_id, target_kind, target_bot, comment, requested_by, created_at, recording_path, recording_url';
 
 function deps(): RoomDeps {
   const client = adminClient();
@@ -150,6 +150,16 @@ function deps(): RoomDeps {
       const { data, error } = await client.rpc('request_recording_edit', {
         p_item_id: input.item_id,
         p_recording_path: input.recording_path,
+        p_comment: input.comment,
+        p_requested_by: input.reviewer,
+      }).single();
+      if (error) throw error;
+      return data as RequestRow & { created: boolean };
+    },
+    async requestRecordingLink(input) {
+      const { data, error } = await client.rpc('request_recording_link', {
+        p_item_id: input.item_id,
+        p_recording_url: input.recording_url,
         p_comment: input.comment,
         p_requested_by: input.reviewer,
       }).single();

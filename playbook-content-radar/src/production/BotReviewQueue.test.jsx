@@ -764,6 +764,7 @@ describe('Gravação do Victor: sobe o vídeo no hub e o Reels Editor edita', ()
       recordingUpload: vi.fn(async () => LINK),
       upload: vi.fn(async () => {}),
       requestRecording: vi.fn(async () => ({ ok: true, created: true, notified: true, request: pedido })),
+      requestRecordingLink: vi.fn(async () => ({ ok: true, created: true, notified: true, request: pedido })),
       ...over,
     });
     render(<BotReviewQueue api={api} currentUser={user} />);
@@ -792,7 +793,9 @@ describe('Gravação do Victor: sobe o vídeo no hub e o Reels Editor edita', ()
     const { block, row } = await rowOf();
     pick(row, video('gravacao.mp4', 63 * MB, 'video/mp4'));
     expect(await within(block).findByRole('alert'))
-      .toHaveTextContent('O vídeo tem 63 MB e o limite é 50 MB. Exporte em 1080p ou corte o vídeo e envie de novo.');
+      .toHaveTextContent('O vídeo tem 63 MB e o limite de envio é 50 MB. Suba no Google Drive e cole o link abaixo.');
+    // Já abre o campo do link para ele colar.
+    expect(within(row).getByLabelText('Link do vídeo no Google Drive')).toBeInTheDocument();
     pick(row, video('gravacao.webm', 10 * MB, 'video/webm'));
     expect(await within(block).findByRole('alert')).toHaveTextContent('O vídeo precisa ser MP4 ou MOV.');
     expect(api.recordingUpload).not.toHaveBeenCalled();
@@ -860,6 +863,47 @@ describe('Gravação do Victor: sobe o vídeo no hub e o Reels Editor edita', ()
     expect(within(row).queryByRole('button', { name: 'Enviar vídeo gravado' })).toBeNull();
     fireEvent.click(within(row).getByRole('button', { name: 'Avisar o bot de novo' }));
     await waitFor(() => expect(notifyRequest).toHaveBeenCalledWith({ request_id: 'q7', reviewer: 'Felipe' }));
+  });
+
+  describe('vídeo grande: link do Drive', () => {
+    const DRIVE = 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQr/view';
+    const pedidoDrive = { ...pedido, recording_path: undefined, recording_url: DRIVE };
+
+    it('cola o link, grava o pedido com a observação e mostra "Ver o vídeo no Drive"', async () => {
+      let sent = false;
+      const requestRecordingLink = vi.fn(async () => { sent = true; return { ok: true, created: true, notified: true, request: pedidoDrive }; });
+      const driveRows = () => rows('free').map((d) => (d.target_kind === 'reels_editado' && sent
+        ? { ...d, request: pedidoDrive, recording: { url: DRIVE, drive: true } } : d));
+      const api = setup('Victor', {
+        requestRecordingLink,
+        get: vi.fn(async () => detail({ ...roteiroCard, script: 'GANCHO: texto' }, { derivatives: driveRows() })),
+      });
+      const { block, row } = await rowOf();
+      expect(row).toHaveTextContent(/ou cole o link do Google Drive/);
+      fireEvent.change(within(block).getByLabelText(/Observação para o bot/), { target: { value: ' Corta o começo ' } });
+      fireEvent.click(within(row).getByRole('button', { name: 'Colar link do Drive' }));
+      const input = within(row).getByLabelText('Link do vídeo no Google Drive');
+      expect(row).toHaveTextContent('Qualquer pessoa com o link');
+      fireEvent.change(input, { target: { value: `${DRIVE}?usp=sharing` } });
+      fireEvent.click(within(row).getByRole('button', { name: 'Enviar link' }));
+
+      await waitFor(() => expect(requestRecordingLink).toHaveBeenCalledWith({ item_id: R12, recording_url: DRIVE, comment: 'Corta o começo', reviewer: 'Victor' }));
+      expect(api.recordingUpload).not.toHaveBeenCalled();
+      expect(await within(block).findByRole('status')).toHaveTextContent('Link enviado e o Reels Editor foi avisado.');
+      await waitFor(() => expect(within(block).getByTestId('derivative-reels_editado')).toHaveTextContent(/Vídeo enviado em .* · aguardando o Reels Editor/));
+      expect(within(block).getByRole('link', { name: /Ver o vídeo no Drive/ })).toHaveAttribute('href', DRIVE);
+    });
+
+    it('link que não é de arquivo do Drive: diz o que fazer e não grava nada', async () => {
+      const requestRecordingLink = vi.fn();
+      setup('Victor', { requestRecordingLink });
+      const { block, row } = await rowOf();
+      fireEvent.click(within(row).getByRole('button', { name: 'Colar link do Drive' }));
+      fireEvent.change(within(row).getByLabelText('Link do vídeo no Google Drive'), { target: { value: 'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQr' } });
+      fireEvent.click(within(row).getByRole('button', { name: 'Enviar link' }));
+      expect(await within(block).findByRole('alert')).toHaveTextContent('Cole o link de um arquivo do Google Drive');
+      expect(requestRecordingLink).not.toHaveBeenCalled();
+    });
   });
 
   it('entregue: abre o Reels editado; quem não decide não envia vídeo', async () => {

@@ -256,6 +256,18 @@ export function createDemoRoomApi() {
       db.requests.push(req);
       return { ...req, created: true };
     },
+    // Mesmas regras de request_recording_link (migração 20261208120000).
+    async requestRecordingLink({ item_id: itemId, recording_url: url, comment, reviewer }) {
+      const src = db.items.find((i) => i.id === itemId);
+      if (!src) throw dbError('P0002', 'item não existe');
+      if (src.content_kind !== 'roteiro' || !src.code) throw dbError('22023', 'a gravação vai num roteiro com code');
+      const existing = db.requests.find((r) => r.source_item_id === itemId && r.target_kind === RECORDING_KIND);
+      if (existing) return { ...existing, created: false };
+      const req = { id: crypto.randomUUID(), source_item_id: itemId, target_kind: RECORDING_KIND, target_bot: RECORDING_BOT,
+        comment, requested_by: reviewer, created_at: new Date().toISOString(), recording_path: null, recording_url: url };
+      db.requests.push(req);
+      return { ...req, created: true };
+    },
     async createSignedUploadUrl(path) { return { signedUrl: `demo://upload/${path}`, token: 'demo' }; },
     async statObject(path) { return uploaded[path] ? { size: uploaded[path].size, mime: uploaded[path].mime } : null; },
     webhooks: Object.fromEntries([...Object.values(DERIVATIVE_BOTS), RECORDING_BOT, 'Showrunner', 'Social Media'].map((bot) => [bot, { url: 'https://demo.invalid/rotina', secret: 'demo' }])),
@@ -288,6 +300,7 @@ export function createDemoRoomApi() {
     notifyRequest: (payload) => call({ action: 'notify_request', ...payload }),
     recordingUpload: (payload) => call({ action: 'recording_upload', ...payload }),
     requestRecording: (payload) => call({ action: 'request_recording', ...payload }),
+    requestRecordingLink: (payload) => call({ action: 'request_recording_link', ...payload }),
     // Upload falso: ~3 s de progresso, cancelável; o vídeo fica num link local.
     upload: (link, file, onProgress, signal) => new Promise((resolve, reject) => {
       let pct = 0;

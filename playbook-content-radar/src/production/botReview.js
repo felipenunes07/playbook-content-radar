@@ -126,7 +126,7 @@ export function recordingProblem(file) {
   if (!recordingMime(file)) return 'O vídeo precisa ser MP4 ou MOV.';
   if (!file.size) return 'O arquivo está vazio.';
   if (file.size > RECORDING_MAX_BYTES) {
-    return `O vídeo tem ${Math.ceil(file.size / MB)} MB e o limite é ${RECORDING_MAX_BYTES / MB} MB. Exporte em 1080p ou corte o vídeo e envie de novo.`;
+    return `O vídeo tem ${Math.ceil(file.size / MB)} MB e o limite de envio é ${RECORDING_MAX_BYTES / MB} MB. Suba no Google Drive e cole o link abaixo.`;
   }
   return null;
 }
@@ -135,6 +135,31 @@ export function recordingProblem(file) {
 export function recordingPayload(item, path, note, reviewer) {
   const text = String(note || '').trim();
   return { item_id: item.id, recording_path: path, comment: text || null, reviewer };
+}
+
+/**
+ * Link de arquivo do Drive no formato padrão (…/file/d/<id>/view), ou null.
+ * Mesma regra de driveFileUrl da Edge Function: aceita /file/d/<id>, open?id= e uc?id=.
+ */
+export function driveFileLink(raw) {
+  if (typeof raw !== 'string') return null;
+  let url;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || url.hostname !== 'drive.google.com') return null;
+  const id = url.pathname.match(/^\/file\/d\/([A-Za-z0-9_-]+)(\/[\w-]*)?$/)?.[1]
+    ?? (/^\/(open|uc)$/.test(url.pathname) ? url.searchParams.get('id') : null);
+  if (!id || !/^[A-Za-z0-9_-]{10,}$/.test(id)) return null;
+  return `https://drive.google.com/file/d/${id}/view`;
+}
+
+/** Monta o payload de `request_recording_link` exatamente como a Edge Function espera. */
+export function recordingLinkPayload(item, url, note, reviewer) {
+  const text = String(note || '').trim();
+  return { item_id: item.id, recording_url: url, comment: text || null, reviewer };
 }
 
 // ─── capas ──────────────────────────────────────────────────────────────────
