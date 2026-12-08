@@ -40,7 +40,7 @@ describe('cardStatus', () => {
     expect(cardStatus({}, entrega('Ajustar'))).toEqual({ text: 'Bot ajustando', tone: 'warn' });
     expect(cardStatus({}, entrega('Aprovado'))).toEqual({ text: 'Entrega aprovada', tone: 'ok' });
     expect(cardStatus({}, entrega('Reprovado'))).toEqual({ text: 'Entrega reprovada', tone: 'bad' });
-    expect(cardStatus({ manualStatus: 'em_producao' }, null)).toEqual({ text: 'No estúdio', tone: null });
+    expect(cardStatus({ manualStatus: 'em_producao' }, null)).toEqual({ text: 'Sem pedido ao bot', tone: null });
   });
 
   it('pauta só curtida não ganha etiqueta: a coluna já diz', () => {

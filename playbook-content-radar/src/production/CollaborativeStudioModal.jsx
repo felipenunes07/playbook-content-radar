@@ -639,11 +639,11 @@ export default function CollaborativeStudioModal({ idea, currentUser, client, on
   const saveState = saving ? 'Salvando…' : dirty ? 'Alterações não salvas' : `Tudo salvo${workspace.updated_by ? ` · última edição por ${workspace.updated_by}` : ''}`;
 
   return (
-    <div className="st-root" role="dialog" aria-modal="true" aria-label={`Estúdio: ${idea.title}`} tabIndex={-1} ref={rootRef}>
+    <div className="st-root" role="dialog" aria-modal="true" aria-label={`Studio: ${idea.title}`} tabIndex={-1} ref={rootRef}>
       <header className="st-head">
         <button type="button" className="st-btn is-quiet" onClick={close}><ArrowLeft size={15} /> Voltar</button>
         <div className="st-head-title">
-          <p className="st-label">Estúdio{idea.category ? ` · ${idea.category}` : ''}</p>
+          <p className="st-label">Studio{idea.category ? ` · ${idea.category}` : ''}</p>
           <h2>{idea.title}</h2>
         </div>
         <span className={`st-chip is-${stage}`}>{STAGE_LABEL[stage]}</span>

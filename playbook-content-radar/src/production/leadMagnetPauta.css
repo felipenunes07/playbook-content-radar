@@ -600,3 +600,16 @@
   .lmp-row-end { justify-content: stretch; }
   .lmp-row-end .lmp-btn { flex: 1; justify-content: center; }
 }
+
+/* PDF do material entregue pelo bot. */
+.lmp-pdf{border:1px solid var(--pqb-line);border-radius:10px;overflow:hidden}
+.lmp-pdf iframe{display:block;width:100%;height:520px;border:0;background:var(--pqb-soft)}
+.lmp-pdf-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;font-size:12px}
+.lmp-pdf-bar span{display:inline-flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap}
+.lmp-pdf-bar small{font-weight:400;opacity:.65}
+.lmp-pdf-bar a{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:var(--pqb-blue)}
+
+/* Edição do texto que o bot entregou. */
+.lmp-editing{display:grid;gap:14px}
+.lmp-edit{width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--pqb-line);border-radius:10px;background:var(--pqb-soft);color:inherit;font:inherit;font-size:14px;line-height:1.55;resize:vertical}
+.lmp-edit:focus{outline:2px solid var(--pqb-blue);outline-offset:0;border-color:transparent}

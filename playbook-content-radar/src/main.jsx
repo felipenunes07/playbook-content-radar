@@ -1358,7 +1358,6 @@ function App({ roomApiOverride = null, initialUser = null }) {
                 ideas={enrichedIdeas}
                 currentUser={user}
                 updateState={updateState}
-                onOpenStudio={(idea) => setStudioIdea(idea)}
                 onSchedule={(idea) => setSchedulingIdea(idea)}
                 ideaApi={isDemo ? null : ideaRequestApi}
                 roomApi={roomApi}
@@ -1445,7 +1444,7 @@ function App({ roomApiOverride = null, initialUser = null }) {
 
       {/* Editorial Publisher Studio Modal */}
       {studioIdea && (
-        <React.Suspense fallback={<div className="pub-studio-backdrop"><div style={{ color: '#fff', fontWeight: 700 }}>Carregando estúdio...</div></div>}>
+        <React.Suspense fallback={<div className="pub-studio-backdrop"><div style={{ color: '#fff', fontWeight: 700 }}>Carregando studio...</div></div>}>
           <CollaborativeStudioModal
             idea={studioIdea}
             currentUser={user}
@@ -4364,7 +4363,7 @@ function IdeasListView({
                               transition: 'transform 0.15s ease'
                             }}
                             onClick={() => onOpenStudio(idea)}
-                            title="Clique para abrir no Estúdio de Criação"
+                            title="Clique para abrir no Studio de Criação"
                             onMouseOver={(e) => { e.currentTarget.style.transform = 'scale(1.08)'; }}
                             onMouseOut={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
                           >
@@ -4388,7 +4387,7 @@ function IdeasListView({
                               transition: 'all 0.15s ease'
                             }}
                             onClick={() => onOpenStudio(idea)}
-                            title="Clique para carregar imagem no Estúdio de Criação"
+                            title="Clique para carregar imagem no Studio de Criação"
                             onMouseOver={(e) => { e.currentTarget.style.background = '#e2e8f0'; e.currentTarget.style.borderColor = 'var(--linkedin-blue)'; }}
                             onMouseOut={(e) => { e.currentTarget.style.background = '#f8fafc'; e.currentTarget.style.borderColor = '#cbd5e1'; }}
                           >
@@ -4399,7 +4398,7 @@ function IdeasListView({
                       <td
                         className="idea-table-title clickable"
                         onClick={() => onOpenStudio(idea)}
-                        title="Clique para abrir no Estúdio de Criação"
+                        title="Clique para abrir no Studio de Criação"
                       >
                         <strong>{idea.title}</strong>
                         <span>Enviado em: {new Date(idea.createdAt).toLocaleDateString('pt-BR')}</span>
@@ -4862,7 +4861,7 @@ function PublisherStudioModal({ idea, currentUser, onClose, updateState, addToas
         imageUrl: imageUrl
       } : i)
     }));
-    addToast('✍️ Post final e imagem salvos com sucesso no estúdio!', 'success');
+    addToast('✍️ Post final e imagem salvos com sucesso no studio!', 'success');
     onClose();
   };
 
@@ -4900,7 +4899,7 @@ function PublisherStudioModal({ idea, currentUser, onClose, updateState, addToas
         <div className="pub-studio-header">
           <h3>
             <Sparkles size={18} style={{ color: '#0a66c2' }} />
-            Estúdio de Criação Editorial - {idea.title}
+            Studio de Criação Editorial - {idea.title}
           </h3>
           <X className="close-btn" size={18} style={{ cursor: 'pointer' }} onClick={onClose} />
         </div>

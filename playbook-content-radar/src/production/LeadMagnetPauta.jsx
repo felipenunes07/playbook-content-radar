@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Archive, ArrowLeft, Bot, Check, Copy, ExternalLink, RefreshCw, TriangleAlert,
+  Archive, ArrowLeft, Bot, Check, Copy, ExternalLink, FileText, PenLine, RefreshCw, TriangleAlert,
 } from 'lucide-react';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import {
-  DECIDABLE_STATUSES, STATUS_TONE, canReview, chosenCover, coverOptions, decisionBlock, formatDateTime, groupMedia,
+  DECIDABLE_STATUSES, STATUS_TONE, canReview, chosenCover, coverOptions, decisionBlock, editBlock, editPayload, fileSizeLabel, formatDateTime, groupMedia,
   hostLabel, mediaSrc, nextStep, postMedia, reviewPayload, safeHref, statusLabel, timelineLabel,
 } from './botReview.js';
 import { BOT_NAME, STAGE_BY_ID, hasMaterial, requestDay } from './leadMagnetBoard.js';
@@ -202,6 +202,67 @@ function Media({ images, videos }) {
   );
 }
 
+/** O post e o material em campos, para o time reescrever o que o bot entregou. Salvar vira uma versão nova. */
+function TextEditor({ draft, saving, onChange, onCancel, onSave }) {
+  const field = (key, title, hint, rows) => (
+    <section className="lmp-block">
+      <header className="lmp-block-head">
+        <div>
+          <h3>{title}</h3>
+          <span>{hint}</span>
+        </div>
+      </header>
+      <textarea
+        className="lmp-edit"
+        aria-label={title}
+        rows={rows}
+        value={draft[key]}
+        onChange={(event) => onChange({ ...draft, [key]: event.target.value })}
+      />
+    </section>
+  );
+  return (
+    <div className="lmp-editing">
+      {field('caption', 'Post', 'O texto que oferece o material no LinkedIn', 8)}
+      {field('script', 'Material do lead magnet', 'O que o lead recebe', 12)}
+      <div className="lmp-row lmp-row-end">
+        <button type="button" className="lmp-btn" disabled={saving} onClick={onCancel}>Cancelar edição</button>
+        <button type="button" className="lmp-btn lmp-btn-primary" disabled={saving} onClick={onSave}>
+          <Check size={14} /> {saving ? 'Salvando…' : 'Salvar texto'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Pdfs({ documents }) {
+  if (!documents.length) return null;
+  return (
+    <section className="lmp-block" aria-label="PDF do material">
+      <header className="lmp-block-head">
+        <div>
+          <h3>PDF do material</h3>
+          <span>O arquivo que o lead recebe</span>
+        </div>
+      </header>
+      {documents.map((doc, index) => {
+        const src = mediaSrc(doc);
+        const size = fileSizeLabel(doc.size);
+        return (
+          <div key={doc.path || index} className="lmp-pdf">
+            {src && <iframe src={src} title={`PDF do material ${index + 1}`} loading="lazy" />}
+            <div className="lmp-pdf-bar">
+              <span><FileText size={13} /> PDF{size && <small>{size}</small>}</span>
+              {src ? <a href={src} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Abrir o PDF</a>
+                : <span className="lmp-muted">Link vencido. Recarregue a página.</span>}
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
 function Links({ links }) {
   if (!links.length) return null;
   return (
@@ -332,6 +393,7 @@ function DeliveryPanel({ request, roomApi, currentUser, onStatus }) {
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState(null);
   const [done, setDone] = useState(null);
+  const [draft, setDraft] = useState(null); // null = lendo; { caption, script } = editando
   // Conta as decisões gravadas: cada uma recomeça a barra (fecha o formulário e limpa o comentário).
   const [round, setRound] = useState(0);
   const alive = useRef(true);
@@ -373,6 +435,31 @@ function DeliveryPanel({ request, roomApi, currentUser, onStatus }) {
         await load();
       } else {
         setProblem(error?.message || 'Não consegui gravar a decisão. Tente de novo.');
+      }
+    } finally {
+      if (alive.current) setSaving(false);
+    }
+  };
+
+  const saveText = async () => {
+    const { item } = state.data;
+    setSaving(true);
+    setProblem(null);
+    setDone(null);
+    try {
+      await roomApi.edit(editPayload(item, draft, currentUser));
+      if (!alive.current) return;
+      setDraft(null);
+      setDone('Texto salvo como versão nova. Agora é só escolher a capa e aprovar.');
+      await load();
+    } catch (error) {
+      if (!alive.current) return;
+      if (error?.code === 'version_conflict') {
+        setDraft(null);
+        setProblem(VERSION_CONFLICT);
+        await load();
+      } else {
+        setProblem(error?.message || 'Não consegui salvar o texto. Tente de novo.');
       }
     } finally {
       if (alive.current) setSaving(false);
@@ -425,14 +512,31 @@ function DeliveryPanel({ request, roomApi, currentUser, onStatus }) {
         <p className="lmp-alert" role="alert"><TriangleAlert size={14} /> O bot travou{item.progress.message ? `: ${item.progress.message}` : '.'}</p>
       )}
 
-      <TextBlock title="Post" hint="O texto que oferece o material no LinkedIn" text={item.caption} empty="O bot não mandou o texto do post." />
-      <TextBlock title="Material do lead magnet" hint="O que o lead recebe" text={item.script} empty="O bot não mandou o material em texto." />
+      {draft ? (
+        <TextEditor draft={draft} saving={saving} onChange={setDraft} onCancel={() => { setDraft(null); setProblem(null); }} onSave={saveText} />
+      ) : (
+        <>
+          {!editBlock(item, currentUser) && (
+            <div className="lmp-row lmp-row-end">
+              <button type="button" className="lmp-btn" onClick={() => { setDone(null); setDraft({ caption: item.caption || '', script: item.script || '' }); }}>
+                <PenLine size={14} /> Editar texto
+              </button>
+            </div>
+          )}
+          <TextBlock title="Post" hint="O texto que oferece o material no LinkedIn" text={item.caption} empty="O bot não mandou o texto do post." />
+          <TextBlock title="Material do lead magnet" hint="O que o lead recebe" text={item.script} empty="O bot não mandou o material em texto." />
+        </>
+      )}
       {options.length > 0 && <Covers options={options} chosen={cover} onChoose={(path) => { setCover(path); setProblem(null); }} />}
+      <Pdfs documents={media.documents} />
       <Media images={media.images} videos={media.videos} />
       <Links links={links} />
       <RequestNote request={request} />
       <Timeline events={data.timeline} />
 
+      {draft ? (
+        <p className="lmp-muted lmp-decision-note">Salve ou cancele a edição do texto antes de decidir.</p>
+      ) : (
       <DecisionBar
         key={round}
         item={item}
@@ -444,6 +548,7 @@ function DeliveryPanel({ request, roomApi, currentUser, onStatus }) {
         onDecide={decide}
         onProblem={setProblem}
       />
+      )}
     </section>
   );
 }
@@ -501,7 +606,7 @@ export default function LeadMagnetPauta({
           />
           {hasMaterial(idea) && (
             <section className="lmp-card" aria-labelledby="lmp-material-title">
-              <h2 id="lmp-material-title" className="lmp-card-title">Material feito no estúdio</h2>
+              <h2 id="lmp-material-title" className="lmp-card-title">Material feito no studio</h2>
               {idea.finalPostText && <p className="lmp-text lmp-paper">{idea.finalPostText}</p>}
               {idea.finalImageUrl && <img className="lmp-material-image" src={idea.finalImageUrl} alt="Criativo do post" />}
             </section>

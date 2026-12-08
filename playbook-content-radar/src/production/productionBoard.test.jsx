@@ -17,7 +17,7 @@ const IDEAS = [
 ];
 
 // O App guarda as ideias no estado e recalcula o status; aqui é o mesmo, em miniatura.
-function Board({ onOpenStudio = () => {}, onSchedule = () => {}, ideaApi, currentUser = 'Felipe' }) {
+function Board({ onSchedule = () => {}, ideaApi, currentUser = 'Felipe' }) {
   const [state, setState] = useState({ ideas: IDEAS });
   const updateState = (updater) => setState((previous) => (typeof updater === 'function' ? updater(previous) : updater));
   const ideas = state.ideas.map((idea) => ({ ...idea, computedStatus: idea.manualStatus || 'aprovado' }));
@@ -26,7 +26,6 @@ function Board({ onOpenStudio = () => {}, onSchedule = () => {}, ideaApi, curren
       ideas={ideas}
       currentUser={currentUser}
       updateState={updateState}
-      onOpenStudio={onOpenStudio}
       onSchedule={onSchedule}
       ideaApi={ideaApi}
     />
@@ -94,21 +93,12 @@ describe('Quadro Lead Magnet', () => {
     expect(within(card('Post programado')).queryByRole('button', { name: 'Descartar' })).not.toBeInTheDocument();
   });
 
-  it('produzir leva a pauta para Em produção e abre o estúdio', () => {
-    const onOpenStudio = vi.fn();
-    render(<Board onOpenStudio={onOpenStudio} />);
-    fireEvent.click(within(card('BYE BYE SDR agencies')).getByRole('button', { name: 'Produzir' }));
-    expect(within(column('Em produção')).getByRole('article', { name: 'BYE BYE SDR agencies' })).toBeInTheDocument();
-    expect(onOpenStudio).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', manualStatus: 'em_producao' }));
-  });
-
   it('capa que não carrega some do card, sem deixar imagem quebrada', () => {
     const { container } = render(
       <IdeaProductionWorkspace
         ideas={[{ ...IDEAS[0], imageUrl: 'https://media.licdn.com/expirada.jpg' }]}
         currentUser="Felipe"
         updateState={() => {}}
-        onOpenStudio={() => {}}
         onSchedule={() => {}}
       />,
     );
@@ -143,13 +133,12 @@ describe('Tela da pauta', () => {
     expect(screen.queryByRole('article', { name: 'Kit de outbound' })).not.toBeInTheDocument();
   });
 
-  it('pauta feita à mão mostra o material e leva ao estúdio', () => {
-    const onOpenStudio = vi.fn();
-    render(<Board onOpenStudio={onOpenStudio} />);
+  it('pauta antiga, feita à mão, ainda mostra o material, mas o caminho é pedir ao bot', () => {
+    render(<Board ideaApi={fakeApi()} />);
     const pauta = openPauta('Kit de outbound');
     expect(within(pauta).getByText('Copy pronta')).toBeInTheDocument();
-    fireEvent.click(within(pauta).getByRole('button', { name: 'Revisar no estúdio' }));
-    expect(onOpenStudio).toHaveBeenCalledWith(expect.objectContaining({ id: 'c' }));
+    expect(within(pauta).getByRole('button', { name: /Pedir ao bot/ })).toBeInTheDocument();
+    expect(within(pauta).queryByRole('button', { name: /studio/i })).not.toBeInTheDocument();
   });
 });
 
@@ -165,13 +154,12 @@ describe('Pedir ao bot Lead Magnet', () => {
     expect(within(moved).queryByRole('button', { name: 'Pedir ao bot' })).not.toBeInTheDocument();
   });
 
-  it('em Curtidas o card oferece os dois caminhos: Pedir ao bot e Produzir eu mesmo', () => {
-    const onOpenStudio = vi.fn();
-    render(<Board ideaApi={fakeApi()} onOpenStudio={onOpenStudio} />);
-    const curtida = card('BYE BYE SDR agencies');
-    expect(within(curtida).getByRole('button', { name: 'Pedir ao bot' })).toBeInTheDocument();
-    fireEvent.click(within(curtida).getByRole('button', { name: 'Produzir eu mesmo' }));
-    expect(onOpenStudio).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', manualStatus: 'em_producao' }));
+  it('o Lead Magnet é sempre do bot: nenhum card oferece produzir à mão ou abrir o studio', () => {
+    render(<Board ideaApi={fakeApi()} />);
+    expect(within(card('BYE BYE SDR agencies')).getByRole('button', { name: 'Pedir ao bot' })).toBeInTheDocument();
+    // Pauta antiga, que ficou em produção à mão: também vai para o bot.
+    expect(within(card('Skill que espia o concorrente')).getByRole('button', { name: 'Pedir ao bot' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Produzir|studio/i })).not.toBeInTheDocument();
   });
 
   it('pela pauta dá para mandar uma observação junto', async () => {
@@ -228,17 +216,15 @@ describe('Pedir ao bot Lead Magnet', () => {
     expect(within(column('Curtidas')).getByRole('article', { name: 'BYE BYE SDR agencies' })).toBeInTheDocument();
   });
 
-  it('quem não revisa os bots não vê o pedido ao bot; Produzir continua', () => {
+  it('quem não revisa os bots só acompanha: sem pedir ao bot e sem produzir', () => {
     render(<Board ideaApi={fakeApi()} currentUser="Junior" />);
-    expect(within(card('BYE BYE SDR agencies')).queryByRole('button', { name: 'Pedir ao bot' })).not.toBeInTheDocument();
-    expect(within(card('BYE BYE SDR agencies')).getByRole('button', { name: 'Produzir' })).toBeInTheDocument();
+    expect(within(card('BYE BYE SDR agencies')).queryByRole('button', { name: /Pedir ao bot|Produzir/ })).not.toBeInTheDocument();
   });
 
-  it('com o bot disponível, produzir à mão fica na pauta', () => {
-    const onOpenStudio = vi.fn();
-    render(<Board ideaApi={fakeApi()} onOpenStudio={onOpenStudio} />);
+  it('a pauta não oferece produzir à mão', () => {
+    render(<Board ideaApi={fakeApi()} />);
     const pauta = openPauta('BYE BYE SDR agencies');
-    fireEvent.click(within(pauta).getByRole('button', { name: 'Produzir eu mesmo' }));
-    expect(onOpenStudio).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', manualStatus: 'em_producao' }));
+    expect(within(pauta).getByRole('button', { name: /Pedir ao bot/ })).toBeInTheDocument();
+    expect(within(pauta).queryByRole('button', { name: /Produzir/ })).not.toBeInTheDocument();
   });
 });
