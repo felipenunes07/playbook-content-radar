@@ -211,6 +211,12 @@ export function createDemoRoomApi() {
         .sort((a, b) => b.created_at.localeCompare(a.created_at));
     },
     async facetRows() { return db.items.filter((i) => i.origin_bot); },
+    async recordedItemIds() {
+      return [
+        ...db.requests.filter((r) => r.target_kind === RECORDING_KIND).map((r) => r.source_item_id),
+        ...db.items.filter((i) => i.content_kind === RECORDING_KIND && i.parent_id).map((i) => i.parent_id),
+      ];
+    },
     async reviewItemIds(itemIds) { return db.reviews.filter((r) => itemIds.includes(r.item_id)); },
     async getItem(id) { return db.items.find((i) => i.id === id) ?? null; },
     async getChildren(parentId) { return db.items.filter((i) => i.parent_id === parentId); },

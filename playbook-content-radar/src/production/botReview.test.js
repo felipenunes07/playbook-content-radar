@@ -125,7 +125,9 @@ describe('andamento e novidades', () => {
     const at = new Date(2026, 11, 5, 14, 32);
     expect(decisionToast('adjust', item(), at)).toMatch(/^R03 · Ajuste enviado ao Reels Editor às 14:32\./);
     expect(decisionToast('reject', item(), at)).toMatch(/^R03 · Reprovado às 14:32\. O Reels Editor vê/);
-    expect(decisionToast('approve', item({ content_kind: 'roteiro', origin_bot: 'Showrunner' }), at)).toMatch(/Roteiro aprovado às 14:32\. O Showrunner/);
+    expect(decisionToast('approve', item({ content_kind: 'roteiro', origin_bot: 'Showrunner' }), at))
+      .toBe('R03 · Roteiro aprovado às 14:32 e foi para a aba Gravação. Quando gravar, envie o vídeo no próprio roteiro.');
+    expect(decisionToast('approve', item({ content_kind: 'roteiro', origin_bot: 'Lead Magnet' }), at)).toMatch(/Roteiro aprovado às 14:32\. O Lead Magnet/);
   });
 
   it('decisionToast diz quem já foi acordado na hora (notified da production-room)', () => {

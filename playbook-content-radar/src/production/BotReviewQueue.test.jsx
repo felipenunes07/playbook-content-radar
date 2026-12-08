@@ -101,6 +101,19 @@ describe('BotReviewQueue', () => {
     await waitFor(() => expect(within(item()).getByText(/Aguardando Victor/)).toBeInTheDocument());
   });
 
+  it('aba Gravação: conta os roteiros que faltam gravar e pede a fila de gravação, com os filtros', async () => {
+    const api = fakeApi({ list: vi.fn(async (q) => (q.queue ? { ...LIST, items: [] } : { ...LIST, facets: { ...LIST.facets, to_record: 2 } })) });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    await screen.findByText('R03 reels');
+    const tab = statusTab(/Gravação/);
+    expect(tab).toHaveTextContent('2');
+    fireEvent.click(tab);
+    await waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ queue: 'gravacao' }));
+    expect(await screen.findByText('Nada para gravar agora')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Plataforma'), { target: { value: 'Instagram' } });
+    await waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ queue: 'gravacao', platform: 'Instagram' }));
+  });
+
   it('filtros por status, tipo, bot e plataforma vão para a função', async () => {
     const api = fakeApi();
     render(<BotReviewQueue api={api} currentUser="Victor" />);
@@ -287,7 +300,7 @@ describe('BotReviewQueue', () => {
     expect(api.get).toHaveBeenCalledTimes(2);
   });
 
-  it('roteiro editado sugere aprovar: o aviso traz o botão, e aprovar manda para a aba Aprovado', async () => {
+  it('roteiro editado sugere aprovar: o aviso traz o botão, e aprovar manda para a aba Gravação', async () => {
     const R20 = '20202020-2020-4020-8020-202020202020';
     const roteiro = card({ id: R20, code: 'R20', content_kind: 'roteiro', origin_bot: 'Showrunner', title: 'R20 roteiro', version: 1, media_kind: 'none', media_count: 0 });
     let current = detail({ ...roteiro, script: 'Gancho do bot' });
@@ -306,9 +319,9 @@ describe('BotReviewQueue', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /Salvar texto/ }));
 
     const hint = await within(dialog).findByText(/Vai gravar este\?/);
-    expect(hint).toHaveTextContent('aba Aprovado');
+    expect(hint).toHaveTextContent('aba Gravação');
     const note = hint.closest('.brq-notice');
-    fireEvent.click(within(note).getByRole('button', { name: 'Aprovar e separar para gravar' }));
+    fireEvent.click(within(note).getByRole('button', { name: 'Aprovar e mandar para Gravação' }));
     await waitFor(() => expect(api.review).toHaveBeenCalledWith(expect.objectContaining({ id: R20, version: 2, decision: 'approve', reviewer: 'Victor' })));
   });
 
@@ -320,7 +333,7 @@ describe('BotReviewQueue', () => {
     fireEvent.change(within(dialog).getByLabelText('Legenda'), { target: { value: 'Outra legenda' } });
     fireEvent.click(within(dialog).getByRole('button', { name: /Salvar texto/ }));
     expect(await within(dialog).findByText('Texto salvo como versão nova.')).toBeInTheDocument();
-    expect(within(dialog).queryByRole('button', { name: 'Aprovar e separar para gravar' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Aprovar e mandar para Gravação' })).not.toBeInTheDocument();
   });
 
   it('carrossel não tem roteiro: só a legenda aparece, com o próprio Editar', async () => {
@@ -863,6 +876,10 @@ describe('Gravação do Victor: sobe o vídeo no hub e o Reels Editor edita', ()
     await waitFor(() => expect(within(block).getByTestId('derivative-reels_editado')).toHaveTextContent(/Vídeo enviado em .* · aguardando o Reels Editor/));
     expect(within(block).getByRole('link', { name: /Ver o vídeo enviado/ })).toHaveAttribute('href', 'https://signed/gravacao.mov');
     expect(api.review).not.toHaveBeenCalled();
+    // A lista recarrega: o roteiro sai da aba Gravação e o contador baixa.
+    const listCalls = api.list.mock.calls.length;
+    await waitFor(() => expect(api.list.mock.calls.length).toBeGreaterThan(1));
+    expect(listCalls).toBeGreaterThan(1);
   });
 
   it('cancelar no meio do envio para o upload e não grava pedido', async () => {

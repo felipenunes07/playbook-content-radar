@@ -52,6 +52,16 @@ export const DERIVATIVE_KINDS = Object.keys(DERIVATIVE_BOTS) as DerivativeKind[]
 export const RECORDING_KIND = 'reels_editado';
 export const RECORDING_BOT = 'Reels Editor';
 /** Tipo do vídeo -> extensão do path. O bucket bot-deliveries aceita os dois. */
+/**
+ * Fila "Gravação" da Revisão: roteiro aprovado que ainda não teve o vídeo
+ * enviado ao Reels Editor. Não é status: o roteiro continua Aprovado e sai
+ * da fila quando a gravação é enviada. Lead Magnet é roteiro mas não se grava.
+ */
+export const RECORDING_QUEUE = 'gravacao';
+const NOT_RECORDED_BOTS = ['Lead Magnet'];
+export function needsRecording(row: { id: string; status: string; content_kind: string | null; origin_bot: string | null }, recorded: Set<string>) {
+  return row.content_kind === 'roteiro' && row.status === 'Aprovado' && !NOT_RECORDED_BOTS.includes(row.origin_bot ?? '') && !recorded.has(row.id);
+}
 const RECORDING_MIMES: Record<string, string> = { 'video/mp4': 'mp4', 'video/quicktime': 'mov' };
 const MB = 1024 * 1024;
 
@@ -78,6 +88,7 @@ export type ListFilters = {
   content_kind?: string;
   origin_bot?: string;
   platform?: string;
+  queue?: typeof RECORDING_QUEUE;
 };
 
 export type ReviewInput = {
@@ -125,7 +136,7 @@ export type RoomRequest =
 
 const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'news', 'edit'];
 const FIELDS: Record<string, string[]> = {
-  list: ['status', 'content_kind', 'origin_bot', 'platform'],
+  list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue'],
   get: ['id'],
   review: ['id', 'version', 'decision', 'comment', 'reviewer', 'cover_path'],
   request_derivative: ['item_id', 'target_kind', 'comment', 'reviewer'],
@@ -203,6 +214,8 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     const kind = filter(body, 'content_kind', 40, CONTENT_KINDS);
     const bot = filter(body, 'origin_bot', 60);
     const platform = filter(body, 'platform', 40);
+    const queue = filter(body, 'queue', 20, [RECORDING_QUEUE]);
+    if (queue) filters.queue = RECORDING_QUEUE;
     if (status) filters.status = status;
     if (kind) filters.content_kind = kind;
     if (bot) filters.origin_bot = bot;
@@ -405,7 +418,7 @@ export type RequestRow = {
   recording_url?: string | null;
   created?: boolean;
 };
-export type FacetRow = { status: string; content_kind: string | null; origin_bot: string | null; platform: string | null };
+export type FacetRow = { id?: string; status: string; content_kind: string | null; origin_bot: string | null; platform: string | null };
 
 /** Colunas da lista: sem links; script e caption só viram o trecho do cartão. */
 export const LIST_COLUMNS =
@@ -573,7 +586,7 @@ export function withSignedUrls(list: unknown, signed: Record<string, string>) {
   return sortedAttachments(list).map((a) => (isStored(a) ? { ...a, signed_url: signed[a.path as string] ?? null } : a));
 }
 
-export function summarizeFacets(rows: FacetRow[]) {
+export function summarizeFacets(rows: FacetRow[], recorded: Set<string> = new Set()) {
   const counts: Record<string, number> = {};
   const bots = new Set<string>();
   const platforms = new Set<string>();
@@ -585,7 +598,8 @@ export function summarizeFacets(rows: FacetRow[]) {
     if (row.content_kind) kinds.add(row.content_kind);
   }
   const sort = (s: Set<string>) => [...s].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  return { counts, total: rows.length, origin_bots: sort(bots), platforms: sort(platforms), content_kinds: sort(kinds) };
+  const toRecord = rows.filter((r) => r.id && needsRecording(r as FacetRow & { id: string }, recorded)).length;
+  return { counts, total: rows.length, to_record: toRecord, origin_bots: sort(bots), platforms: sort(platforms), content_kinds: sort(kinds) };
 }
 
 // ─── aviso ao bot (rotina de webhook) ───────────────────────────────────────
@@ -809,7 +823,9 @@ export async function notifyBot(deps: RoomDeps, bot: string, payload: BotEvent |
 export type RoomDeps = {
   /** Itens com origin_bot preenchido, filtrados, mais recentes primeiro, até `limit`. */
   listItems(filters: ListFilters, limit: number): Promise<ItemRow[]>;
-  /** status/tipo/bot/plataforma de todos os itens de bot (para contagens e filtros). */
+  /** Roteiros que já tiveram a gravação enviada (pedido reels_editado) ou já têm o Reels editado entregue. */
+  recordedItemIds(): Promise<string[]>;
+  /** id/status/tipo/bot/plataforma de todos os itens de bot (para contagens e filtros). */
   facetRows(): Promise<FacetRow[]>;
   /** Uma linha por review dos itens pedidos. */
   reviewItemIds(itemIds: string[]): Promise<ListReview[]>;
@@ -873,7 +889,11 @@ export function reviewErrorToResponse(error: unknown, fallback = 'Erro interno a
 }
 
 async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse> {
-  const [items, facets] = await Promise.all([deps.listItems(filters, LIST_LIMIT), deps.facetRows()]);
+  const { queue, ...plain } = filters;
+  const query = queue === RECORDING_QUEUE ? { ...plain, status: 'Aprovado', content_kind: 'roteiro' } : plain;
+  const [listed, facets, recordedIds] = await Promise.all([deps.listItems(query, LIST_LIMIT), deps.facetRows(), deps.recordedItemIds()]);
+  const recorded = new Set(recordedIds);
+  const items = queue === RECORDING_QUEUE ? listed.filter((item) => needsRecording(item, recorded)) : listed;
   const ids = items.map((i) => i.id);
   const [reviews, progress] = ids.length
     ? await Promise.all([deps.reviewItemIds(ids), deps.getProgress(ids)])
@@ -899,7 +919,7 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
           returned: returnedFrom(item, of(reviews, item.id)),
         };
       }),
-      facets: summarizeFacets(facets),
+      facets: summarizeFacets(facets, recorded),
       limit: LIST_LIMIT,
     },
   };

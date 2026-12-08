@@ -12,7 +12,7 @@ import {
 import './ideaProduction.css';
 import './botReviewQueue.css';
 import {
-  DECIDABLE_STATUSES, DECISION_LABELS, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
+  DECIDABLE_STATUSES, DECISION_LABELS, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
@@ -1054,6 +1054,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       setRequestNotice({ tone: 'ok', text });
       setUpload(null);
       await load();
+      onChanged();
       return true;
     } catch (err) {
       setRequestNotice({ tone: 'error', text: err?.message || 'Não consegui enviar o vídeo. Tente de novo.' });
@@ -1084,6 +1085,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       else text = `Link enviado. O ${r.target_bot} vai ver na próxima consulta.`;
       setRequestNotice({ tone: 'ok', text });
       await load();
+      onChanged();
       return true;
     } catch (err) {
       setRequestNotice({ tone: 'error', text: err?.message || 'Não consegui enviar o link. Tente de novo.' });
@@ -1127,7 +1129,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       setDraft(null);
       const fresh = await load();
       setNotice(suggestApproveAfterEdit(fresh?.item, currentUser)
-        ? { tone: 'ok', approve: true, text: 'Texto salvo como versão nova. Vai gravar este? Aprove e ele vai para a aba Aprovado, a sua lista do que gravar. Dá para editar e enviar o vídeo depois.' }
+        ? { tone: 'ok', approve: true, text: 'Texto salvo como versão nova. Vai gravar este? Aprove e ele vai para a aba Gravação, a sua lista do que gravar no dia ou na semana. Dá para editar depois.' }
         : { tone: 'ok', text: 'Texto salvo como versão nova.' });
       onChanged();
     } catch (err) {
@@ -1191,7 +1193,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       )}
       {notice && !draft && (
         <Notice tone={notice.tone}
-          action={notice.approve && suggestApproveAfterEdit(item, currentUser) ? { label: 'Aprovar e separar para gravar', disabled: Boolean(busy), onClick: () => decide('approve') } : null}>
+          action={notice.approve && suggestApproveAfterEdit(item, currentUser) ? { label: 'Aprovar e mandar para Gravação', disabled: Boolean(busy), onClick: () => decide('approve') } : null}>
           {notice.text}
         </Notice>
       )}
@@ -1364,7 +1366,10 @@ export default function BotReviewQueue({ api, currentUser }) {
   };
   const closeModal = useCallback(() => setModalId(null), []);
 
-  const query = useMemo(() => Object.fromEntries(Object.entries({ status, ...filters }).filter(([, v]) => v)), [status, filters]);
+  const query = useMemo(() => {
+    const base = status === RECORDING_QUEUE ? { queue: RECORDING_QUEUE } : { status };
+    return Object.fromEntries(Object.entries({ ...base, ...filters }).filter(([, v]) => v));
+  }, [status, filters]);
   const queryKey = JSON.stringify(query);
 
   const load = useCallback(async () => {
@@ -1421,12 +1426,16 @@ export default function BotReviewQueue({ api, currentUser }) {
     else open(id);
   };
 
-  const tabs = [...REVIEW_STATUSES.map((s) => ({ key: s, label: statusLabel(s), icon: STATUS_ICON[s], count: counts[s] || 0 })),
-    { key: '', label: 'Todos', icon: Layers, count: data.facets?.total ?? 0 }];
-  const activeLabel = status ? statusLabel(status) : 'Todos os conteúdos';
-  const emptyList = !error && (
+  const recordingTab = { key: RECORDING_QUEUE, label: 'Gravação', icon: Clapperboard, count: data.facets?.to_record ?? 0 };
+  const statusTabs = REVIEW_STATUSES.map((s) => ({ key: s, label: statusLabel(s), icon: STATUS_ICON[s], count: counts[s] || 0 }));
+  const tabs = [statusTabs[0], recordingTab, ...statusTabs.slice(1), { key: '', label: 'Todos', icon: Layers, count: data.facets?.total ?? 0 }];
+  const recording = status === RECORDING_QUEUE;
+  const activeLabel = recording ? 'Gravação' : status ? statusLabel(status) : 'Todos os conteúdos';
+  const emptyList = !error && (recording ? (
+    <div className="ipw-list-empty"><Clapperboard size={20} /><strong>Nada para gravar agora</strong><span>Roteiro aprovado aparece aqui até você enviar o vídeo gravado.</span></div>
+  ) : (
     <div className="ipw-list-empty"><CheckCircle2 size={20} /><strong>{status === QUEUE_STATUS ? 'Nada esperando o Victor agora' : 'Nada com esses filtros'}</strong><span>Quando um bot entregar, aparece aqui.</span></div>
-  );
+  ));
   const filtersBar = (
     <div className="brq-filters">
       <label className="ipw-search"><span>Tipo</span>
