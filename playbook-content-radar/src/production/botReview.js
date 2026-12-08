@@ -270,14 +270,22 @@ export function sortMedia(list) {
     .map(({ a }) => a);
 }
 
-/** Separa a mídia em blocos de prévia: vídeos, imagens (carrossel) e links. */
+/** Separa a mídia em blocos de prévia: vídeos, imagens (carrossel, GIF incluso), PDFs e links. */
 export function groupMedia(list) {
   const media = sortMedia(list);
   return {
     videos: media.filter((a) => a.kind === 'video'),
     images: media.filter((a) => a.kind === 'image'),
+    documents: media.filter((a) => a.kind === 'document'),
     links: media.filter((a) => a.kind === 'link'),
   };
+}
+
+/** "2,3 MB". Sem tamanho, null. */
+export function fileSizeLabel(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return `${(n / MB).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB`;
 }
 
 export const mediaSrc = (a) => a?.signed_url || safeHref(a?.url) || null;

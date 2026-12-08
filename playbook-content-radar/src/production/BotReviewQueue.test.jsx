@@ -1031,3 +1031,28 @@ describe('Versões: aguardando a próxima e comparar com a anterior', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Comparar versões' })).toBeNull());
   });
 });
+
+describe('PDF e GIF na entrega do bot', () => {
+  const LM = '55555555-5555-4555-8555-555555555555';
+  const lmList = { ...LIST, items: [card({ id: LM, code: 'LM-0A1B2C3D', content_kind: 'roteiro', origin_bot: 'Lead Magnet', title: 'LM guia de SDR', version: 1, media_kind: 'document', media_count: 2 })] };
+  const lmDetail = detail({
+    ...lmList.items[0],
+    script: 'Material do lead magnet',
+    attachments: [
+      { kind: 'document', provider: 'storage', path: 'items/l/v1/guia.pdf', mime: 'application/pdf', size: 2_400_000, order: 0, signed_url: 'https://signed/guia.pdf' },
+      { kind: 'image', provider: 'storage', path: 'items/l/v1/demo.gif', mime: 'image/gif', order: 1, signed_url: 'https://signed/demo.gif' },
+    ],
+  });
+
+  it('o PDF aparece com prévia e link para abrir; o GIF aparece como imagem', async () => {
+    render(<BotReviewQueue api={fakeApi({ list: vi.fn(async () => lmList), get: vi.fn(async () => lmDetail) })} currentUser="Victor" />);
+    expect(await screen.findByText('PDF', {}, { timeout: 3000 })).toBeInTheDocument();
+    const dialog = await openCard('LM guia de SDR');
+    const pdf = within(dialog).getByRole('region', { name: 'PDF entregue pelo bot' });
+    expect(within(pdf).getByRole('link', { name: /Abrir o PDF/ })).toHaveAttribute('href', 'https://signed/guia.pdf');
+    expect(within(pdf).getByTitle('PDF 1')).toHaveAttribute('src', 'https://signed/guia.pdf');
+    expect(within(pdf).getByText('2,3 MB')).toBeInTheDocument();
+    expect(within(dialog).getByAltText(/Imagem 1 de 1/)).toHaveAttribute('src', 'https://signed/demo.gif');
+    expect(within(dialog).queryByText(/sem mídia/)).not.toBeInTheDocument();
+  });
+});

@@ -228,6 +228,7 @@ describe('mídia e capa', () => {
     expect(mediaKind([{ kind: 'image' }, { kind: 'image' }])).toBe('carousel');
     expect(mediaKind([{ kind: 'image' }])).toBe('image');
     expect(mediaKind([{ kind: 'link' }])).toBe('link');
+    expect(mediaKind([{ kind: 'document' }, { kind: 'image' }])).toBe('document');
   });
 
   it('facetas: contagem por status e listas de bots, plataformas e tipos', () => {
