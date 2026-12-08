@@ -1139,7 +1139,7 @@ function App({ roomApiOverride = null, initialUser = null }) {
 
   return (
     <div className={user
-      ? `app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${theme === 'dark' ? ' theme-dark' : ''}${view === 'bot-review' ? ' on-bot-review' : ''}`
+      ? `app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${theme === 'dark' ? ' theme-dark' : ''}${view === 'bot-review' ? ' on-bot-review' : ''}${view === 'production' ? ' on-lead-magnet' : ''}`
       : "app-shell-centered"}>
       {user && sidebarCollapsed && (
         <button

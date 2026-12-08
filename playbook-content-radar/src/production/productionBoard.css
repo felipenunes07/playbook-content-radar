@@ -423,7 +423,8 @@
   --pqb-red: var(--cl-red);
   --pqb-red-bg: rgba(248, 113, 113, 0.12);
   --ipw-blue: var(--cl-accent);
-  background: var(--cl-bg);
+  /* O fundo é o da página (themeDark.css, .on-lead-magnet), como na Revisão. */
+  background: transparent;
   color: var(--cl-text);
 }
 
