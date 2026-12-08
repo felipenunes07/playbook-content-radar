@@ -11,7 +11,10 @@ const BASE = [
   '../migrations/20261205120000_ideias_dos_bots.sql',
   '../migrations/20261208131922_ideias_post_inteiro.sql',
 ].map(read);
-const MIGRACAO = read('../migrations/20261208160000_ideias_bright_data.sql');
+const MIGRACAO = [
+  read('../migrations/20261208160000_ideias_bright_data.sql'),
+  read('../migrations/20261208170000_ideias_bright_data_fila.sql'),
+].join('\n');
 const PROVA = read('./sql/96_prova_ideias_bright_data.sql');
 
 const PAPEIS = `
@@ -48,7 +51,7 @@ describe('migração — ideias pela Bright Data', { timeout: 30_000 }, () => {
   });
 
   it('a prova falha se a fila pegar ideia arquivada', async () => {
-    await montar(MIGRACAO.replace("and coalesce(i.manual_status, '') not in ('arquivada', 'publicada')", ''));
+    await montar(MIGRACAO.replaceAll("and coalesce(i.manual_status, '') not in ('arquivada', 'publicada')", ''));
     await expect(db.exec(PROVA)).rejects.toThrow(/só a de LinkedIn/);
   });
 });

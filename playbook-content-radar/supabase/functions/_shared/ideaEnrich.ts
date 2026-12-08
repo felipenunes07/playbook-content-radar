@@ -107,6 +107,12 @@ function matchRow(rows: Row[], idea: EnrichIdea): Row | null {
 
 export async function handleEnrich(key: string | null, body: Row, deps: EnrichDeps) {
   if (!deps.cronKey || key !== deps.cronKey) return { status: 403, body: { ok: false, error: 'x-cron-key inválida' } };
+  // Diagnóstico: a resposta crua da Bright Data para URLs dadas, sem gravar nada.
+  if (Array.isArray(body.probe_urls)) {
+    const rows = await deps.scrape(body.probe_urls.filter((u): u is string => typeof u === 'string').slice(0, 5));
+    const cut = (v: unknown) => (typeof v === 'string' ? v.slice(0, 300) : v);
+    return { status: 200, body: { ok: true, rows: rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, cut(v)]))) } };
+  }
   const limit = Math.min(MAX_LIMIT, Math.max(1, Number(body.limit) || DEFAULT_LIMIT));
   const dryRun = body.dry_run === true;
   const ideas = await deps.candidates(limit);

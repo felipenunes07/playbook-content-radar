@@ -7,7 +7,11 @@ values
    'https://media.licdn.com/boa.jpg', 'Garimpo LinkedIn', now() - interval '1 day'),
   ('arquivada', 'Arq', 'https://www.linkedin.com/feed/update/urn:li:activity:7400000000000000010', 'r', 'pendente',
    null, 'Garimpo LinkedIn', now()),
-  ('insta', 'Insta', 'https://www.instagram.com/p/abc/', 'r', 'pendente', null, 'Garimpo LinkedIn', now());
+  ('insta', 'Insta', 'https://www.instagram.com/p/abc/', 'r', 'pendente', null, 'Garimpo LinkedIn', now()),
+  ('completa-do-bot', 'Completa', 'https://www.linkedin.com/feed/update/urn:li:activity:7400000000000000011', 'r', 'pendente',
+   'https://x.supabase.co/storage/v1/object/public/content-production/ideas/grande.jpg', 'Garimpo LinkedIn', now());
+update public.ideas set full_text = 'texto inteiro', media = '[{"type":"image","url":"https://x.supabase.co/storage/v1/object/public/content-production/ideas/grande.jpg","order":0}]'
+  where id = 'completa-do-bot';
 update public.ideas set full_text = 'texto inteiro do bot' where id = 'inteira';
 update public.ideas set manual_status = 'arquivada' where id = 'arquivada';
 
@@ -21,7 +25,7 @@ set role service_role;
 
 do $$ begin
   assert (select array_agg(id order by id) from public.ideas_to_enrich(10)) = array['resumo'],
-    'só a de LinkedIn com resumo/miniatura, fora arquivada, Instagram e a que já tem texto e capa boa';
+    'só a de LinkedIn com resumo/miniatura, fora arquivada, Instagram, a que já tem texto e capa boa e a que o bot mandou inteira';
 end $$;
 
 -- não achou: conta a tentativa e não mexe; na terceira, sai da fila

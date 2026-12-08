@@ -107,6 +107,15 @@ describe('handleEnrich', () => {
     expect((res.body as any).preview[0]).toMatchObject({ id: 'i1', text_chars: TEXT.length, media: 1, image_url: 'https://media.licdn.com/full.jpg' });
   });
 
+  it('probe_urls: devolve o que a Bright Data respondeu, cortado, sem ler a fila nem gravar', async () => {
+    const { deps, saved } = fakeDeps({ scrape: vi.fn(async () => [{ url: URL_KELLER, error: 'x'.repeat(900), images: ['a'] }]) });
+    const res = await handleEnrich('k', { probe_urls: [URL_KELLER] }, deps);
+    expect(deps.candidates).not.toHaveBeenCalled();
+    expect(deps.scrape).toHaveBeenCalledWith([URL_KELLER]);
+    expect(saved).toEqual([]);
+    expect((res.body as any).rows[0]).toEqual({ url: URL_KELLER, error: 'x'.repeat(300), images: ['a'] });
+  });
+
   it('sem candidatas: não chama a Bright Data', async () => {
     const { deps } = fakeDeps({ candidates: vi.fn(async () => []) });
     await handleEnrich('k', {}, deps);
