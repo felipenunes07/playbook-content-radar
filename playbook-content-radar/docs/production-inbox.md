@@ -365,7 +365,9 @@ No quadro **Lead Magnet** (o antigo Produção), o Victor curte um lead magnet d
 - Uma ideia tem no máximo um pedido. O Victor pedir de novo não cria pedido novo.
 - Na hora do pedido, a função acorda o bot pela rotina de webhook dele com o evento `pedido_da_ideia` (`request_id`, `code`, `target_kind`, `title`, `linkedin_url`, `comment`, `requested_by`).
 
-Para ligar o bot Lead Magnet: a chave dele entra no segredo `BOT_INBOX_KEYS` com o nome `Lead Magnet`, e a rotina de webhook no `BOT_WEBHOOKS_LEAD_MAGNET` (gravado em 08/12) com o mesmo nome.
+Para ligar o bot Lead Magnet: a chave dele está no segredo `BOT_INBOX_KEYS_LEAD_MAGNET` e a rotina de webhook no `BOT_WEBHOOKS_LEAD_MAGNET`, os dois com o nome `Lead Magnet` (gravados em 08/12).
+
+Bot novo ganha chave sem reescrever o `BOT_INBOX_KEYS` (o Supabase não deixa ler o valor de volta): grave um segredo só dele, `BOT_INBOX_KEYS_<BOT>`, no mesmo formato `{"<chave>":"<nome do bot>"}`, por arquivo (`supabase secrets set --env-file …`). A `production-inbox` junta todos; segredo quebrado fica de fora com um aviso no log.
 
 Prompt da rotina de webhook do Lead Magnet:
 

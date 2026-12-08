@@ -1,5 +1,6 @@
 // Entrada dos bots na Sala de Produção. Autenticação: cabeçalho x-bot-key,
-// conferido contra o segredo BOT_INBOX_KEYS ({"<chave>":"<nome do bot>"}).
+// conferido contra o segredo BOT_INBOX_KEYS ({"<chave>":"<nome do bot>"}) e os
+// BOT_INBOX_KEYS_<bot> (mesmo formato, um segredo por bot).
 // O nome do bot vem da chave, nunca do corpo. Não é chamada pelo navegador,
 // então não há CORS. Regras e validação em ../_shared/productionInbox.ts.
 // Documentação para os bots: docs/production-inbox.md
@@ -15,7 +16,7 @@ import {
   type InboxItem,
   type MarkedItem,
   type ProgressRow,
-  parseBotKeys,
+  botKeysFromEnv,
   type RequestFeedRow,
 } from '../_shared/productionInbox.ts';
 import { IDEA_BUCKET, parsePublicPost } from '../_shared/ideaInbox.ts';
@@ -219,7 +220,7 @@ function deps(keys: Array<[string, string]>): InboxDeps {
 
 Deno.serve(async (request) => {
   try {
-    const keys = parseBotKeys(Deno.env.get('BOT_INBOX_KEYS'));
+    const keys = botKeysFromEnv(Deno.env.toObject(), (message) => console.warn(message));
     const result = await handleInbox(
       { method: request.method, botKey: request.headers.get('x-bot-key'), body: await request.text() },
       deps(keys),

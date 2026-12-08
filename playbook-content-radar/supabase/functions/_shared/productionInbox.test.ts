@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   botForKey,
   constantTimeEqual,
@@ -8,6 +8,7 @@ import {
   type InboxDeps,
   type InboxItem,
   MAX_UPLOAD_BYTES,
+  botKeysFromEnv,
   parseBotKeys,
   parseInboxRequest,
   pathBelongsToItem,
@@ -133,6 +134,38 @@ describe('productionInbox: autenticação', () => {
         expect((error as InboxError).status).toBe(500);
       }
     }
+  });
+});
+
+describe('botKeysFromEnv: uma chave por segredo (BOT_INBOX_KEYS e BOT_INBOX_KEYS_*)', () => {
+  const KEY_LM = 'lead-magnet-chave-de-teste-0003';
+  const base = JSON.stringify({ [KEY_REELS]: 'Reels Editor', [KEY_SHOW]: 'Showrunner' });
+
+  it('junta o BOT_INBOX_KEYS com cada BOT_INBOX_KEYS_<bot>; outras variáveis ficam de fora', () => {
+    const warn = vi.fn();
+    const keys = botKeysFromEnv({
+      BOT_INBOX_KEYS: base,
+      BOT_INBOX_KEYS_LEAD_MAGNET: JSON.stringify({ [KEY_LM]: 'Lead Magnet' }),
+      BOT_INBOX_KEYSX: JSON.stringify({ 'outra-chave-de-teste-000000004': 'Outro' }),
+    }, warn);
+    expect(botForKey(KEY_LM, keys)).toBe('Lead Magnet');
+    expect(botForKey(KEY_REELS, keys)).toBe('Reels Editor');
+    expect(botForKey('outra-chave-de-teste-000000004', keys)).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('um segredo de bot quebrado não derruba os outros; o log diz qual variável e não mostra o valor', () => {
+    const warn = vi.fn();
+    const keys = botKeysFromEnv({ BOT_INBOX_KEYS: base, BOT_INBOX_KEYS_LEAD_MAGNET: `{"curta":"Lead Magnet"` }, warn);
+    expect(botForKey(KEY_SHOW, keys)).toBe('Showrunner');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toMatch(/BOT_INBOX_KEYS_LEAD_MAGNET/);
+    expect(String(warn.mock.calls[0][0])).not.toContain('curta');
+  });
+
+  it('sem nenhuma chave em lugar nenhum continua erro de servidor', () => {
+    expect(() => botKeysFromEnv({}, vi.fn())).toThrow(InboxError);
+    expect(botForKey(KEY_LM, botKeysFromEnv({ BOT_INBOX_KEYS_LEAD_MAGNET: JSON.stringify({ [KEY_LM]: 'Lead Magnet' }) }, vi.fn()))).toBe('Lead Magnet');
   });
 });
 
