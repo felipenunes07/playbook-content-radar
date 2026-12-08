@@ -859,19 +859,31 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
     "likes": 1240,
     "comments": 86,
     "reposts": 32,
-    "image_path": "ideas/0f8fad5b-d9cb-469f-a165-70867728950e.png"
+    "full_text": "Texto inteiro do post, com as quebras de linha.
+
+Segundo parágrafo…",
+    "media": [
+      { "type": "gif",   "path": "ideas/0f8fad5b-d9cb-469f-a165-70867728950e.mp4", "order": 0 },
+      { "type": "image", "path": "ideas/7c9e6679-7425-40de-944b-e07fc1f90ae7.jpg", "order": 1 },
+      { "type": "image", "path": "ideas/16fd2706-8baf-433b-82eb-8c7fada847da.png", "order": 2 }
+    ]
   }
 }'
 ```
 
 - Obrigatórios: `linkedin_url` (https, linkedin.com) e `title` (até 300 caracteres).
 - Opcionais: `summary`, `playbook_angle`, `internal_notes` (até 5.000), `category`, `source_author`, `author_headline` (até 200), `author_avatar` (https), `initial_priority` (`Alta`, `Média` ou `Baixa`), `likes`, `comments`, `reposts` (inteiros ≥ 0, os números reais do post).
-- Imagem (print do post): `image_url` (link https) **ou** `image_path` (o path devolvido por `request_idea_upload`, depois do PUT). Prefira o upload: links do `media.licdn.com` expiram.
-- Ideia nova entra como `pendente`, `Post LinkedIn`, e aparece na votação do Victor. Resposta `201` com `{"ok":true,"idea":{"id":"…","result":"created","filled":[],"image_url":"…"}}`.
-- **Sem duplicar:** o mesmo post (mesmo id de atividade do LinkedIn, ainda que o link venha em outro formato, como `/posts/…-activity-123…` e `/feed/update/urn:li:activity:123`) atualiza a ideia que já existe. Resposta `200` com `result: "updated"`. Nesse caso só mudam as contagens (`likes`, `comments`, `reposts`, o número mais novo vale) e os campos que estavam vazios (listados em `filled`). Título, textos já preenchidos, votos, status, status manual, agendamento e texto final **não mudam**.
+- **Post inteiro** (o Radar mostra o post como ele é):
+  - `full_text`: o texto inteiro do post, com as quebras de linha (até 10.000 caracteres). Na tela aparece com "ver mais". Sem ele, a tela mostra o `summary`.
+  - `media`: lista com **todas** as mídias do post, na ordem do post (até 20). Cada item: `type` (`image`, `gif` ou `video`), `order` (inteiro, 0 = primeira) e **um** destes: `path` (o path de `request_idea_upload`, depois do PUT) ou `url` (link https). Para `path`, a extensão tem que combinar com o tipo: `image` = .jpg/.png/.webp; `gif` = .gif ou .mp4 (o LinkedIn entrega GIF como mp4); `video` = .mp4. Path que não foi enviado dá `404`.
+  - Na tela: galeria com setas e contador (1/3); GIF e vídeo rodam em loop, sem som; imagem aparece inteira, sem corte; clique amplia.
+  - Prefira `path`: links do `media.licdn.com` expiram e a mídia some do Radar.
+- Capa (`image_url` ou `image_path`): opcional. Sem ela, a capa é a primeira imagem de `media` (ou a primeira mídia, se todas forem vídeo). A capa aparece na tabela e nas ideias antigas sem `media`.
+- Ideia nova entra como `pendente`, `Post LinkedIn`, e aparece na votação do Victor. Resposta `201` com `{"ok":true,"idea":{"id":"…","result":"created","filled":[],"replaced":[],"image_url":"…","media":[{"type":"gif","url":"https://…","order":0}],"full_text_chars":1834}}`.
+- **Sem duplicar:** o mesmo post (mesmo id de atividade do LinkedIn, ainda que o link venha em outro formato, como `/posts/…-activity-123…` e `/feed/update/urn:li:activity:123`) atualiza a ideia que já existe. Resposta `200` com `result: "updated"`. Nesse caso mudam as contagens (`likes`, `comments`, `reposts`, o número mais novo vale) e os campos que estavam vazios (listados em `filled`). O **post inteiro é trocado** quando vem de novo: `full_text` e `media` enviados substituem os de antes, e a capa também (listados em `replaced`). Reenviar sem `full_text`/`media` (ou com `media: []`) não apaga nada. Título, resumo e ângulo já preenchidos, votos, status, status manual, agendamento e texto final **não mudam**. A capa não é trocada se a ideia já tem texto final (ali ela é a imagem do Estúdio) nem em ideia criada por pessoa.
 - Erro de validação: `400` com o motivo. Chave errada: `401`.
 
-### Ação `request_idea_upload`: link para subir o print do post
+### Ação `request_idea_upload`: link para subir uma mídia do post
 
 ```bash
 curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY"   -d '{"action":"request_idea_upload","file_name":"print.png","mime":"image/png","size":184233}'
@@ -880,8 +892,9 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
 curl -s -X PUT "<upload_url>" -H "content-type: image/png" --data-binary @print.png
 ```
 
-- Só imagem: `image/png`, `image/jpeg` ou `image/webp`, até **25 MB** (limite do bucket público `content-production`, que a tela já usa).
-- Depois do PUT, mande o `path` como `image_path` no `upsert_idea`. A ideia guarda o link público da imagem.
+- Tipos: `image/png`, `image/jpeg`, `image/webp`, `image/gif` e `video/mp4`, até **25 MB** cada (limite do bucket público `content-production`, que a tela já usa).
+- Um pedido por arquivo: para um post com GIF e 3 imagens, peça 4 links.
+- Depois do PUT, mande o `path` num item de `media` (ou como `image_path`, para a capa). A ideia guarda o link público.
 
 ## Limites
 
@@ -950,3 +963,4 @@ curl -s -X PUT "<upload_url>" -H "content-type: image/png" --data-binary @print.
 
 1. Aplicar `supabase/migrations/20261205120000_ideias_dos_bots.sql` (coluna `ideas.origin_bot`, funções `idea_url_key` e `inbox_upsert_idea`). Só aditiva: as ideias atuais não mudam.
 2. Pôr a chave do `Garimpo LinkedIn` no `BOT_INBOX_KEYS` (arquivo `garimpo-linkedin.key` na pasta de chaves) e fazer deploy de novo da `production-inbox`.
+3. Post inteiro: aplicar `supabase/migrations/20261208120000_ideias_post_inteiro.sql` (colunas `ideas.full_text` e `ideas.media`, `inbox_upsert_idea` nova) e fazer deploy de novo da `production-inbox`. Só aditiva: votos, status, agendamento e texto final não mudam.

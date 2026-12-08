@@ -111,8 +111,8 @@ describe('request_idea_upload', () => {
     expect(res.body).toMatchObject({ ok: true, path: `ideas/${UUID}.png`, method: 'PUT', headers: { 'content-type': 'image/png' } });
   });
 
-  it('recusa vídeo, extensão errada e arquivo grande', () => {
-    expect(() => parseIdeaRequest({ action: 'request_idea_upload', file_name: 'a.mp4', mime: 'video/mp4', size: 10 })).toThrow(/mime não aceito/);
+  it('recusa tipo desconhecido, extensão errada e arquivo grande', () => {
+    expect(() => parseIdeaRequest({ action: 'request_idea_upload', file_name: 'a.mov', mime: 'video/quicktime', size: 10 })).toThrow(/mime não aceito/);
     expect(() => parseIdeaRequest({ action: 'request_idea_upload', file_name: 'a.png', mime: 'image/jpeg', size: 10 })).toThrow(IdeaError);
     expect(() => parseIdeaRequest({ action: 'request_idea_upload', file_name: 'a.png', mime: 'image/png', size: MAX_IDEA_IMAGE_BYTES + 1 })).toThrow(/25 MB/);
   });
@@ -278,5 +278,68 @@ describe('applyPublicPost (reprocessar ideia antiga)', () => {
 
   it('sem página: devolve a ideia como estava', () => {
     expect(applyPublicPost({ summary: 'Resumo', image_url: thumb }, null)).toEqual({ summary: 'Resumo', image_url: thumb, author_avatar: undefined });
+  });
+});
+
+describe('post inteiro: full_text e media', () => {
+  const MP4 = `ideas/${UUID}.mp4`;
+  const PNG = 'ideas/1f8fad5b-d9cb-469f-a165-70867728950e.png';
+  const TEXTO = ['linha 1', '', 'linha 2'].join('\n');
+
+  it('aceita upload de mp4 (o GIF do LinkedIn vem assim)', async () => {
+    const res = await fakeDeps().call({ action: 'request_idea_upload', file_name: 'gif.mp4', mime: 'video/mp4', size: 5_000_000 });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ path: MP4, headers: { 'content-type': 'video/mp4' } });
+  });
+
+  it('grava texto completo e mídias em ordem; path vira link público; capa é a primeira imagem', async () => {
+    const { call, calls } = fakeDeps({ objects: { [MP4]: { size: 1000, mime: 'video/mp4' }, [PNG]: { size: 1000, mime: 'image/png' } } });
+    const res = await call({
+      action: 'upsert_idea',
+      idea: {
+        linkedin_url: POST, title: 'A', full_text: TEXTO,
+        media: [{ type: 'image', path: PNG, order: 1 }, { type: 'gif', path: MP4, order: 0 }, { type: 'image', url: 'https://media.licdn.com/c.png', order: 2 }],
+      },
+    });
+    expect(res.status).toBe(201);
+    const pub = (p: string) => `https://x.supabase.co/storage/v1/object/public/content-production/${p}`;
+    expect(calls[0].idea.full_text).toBe(TEXTO);
+    expect(calls[0].idea.media).toEqual([
+      { type: 'gif', url: pub(MP4), order: 0 },
+      { type: 'image', url: pub(PNG), order: 1 },
+      { type: 'image', url: 'https://media.licdn.com/c.png', order: 2 },
+    ]);
+    expect(calls[0].idea.image_url).toBe(pub(PNG));
+    expect(res.body).toMatchObject({ idea: { full_text_chars: 16 } });
+  });
+
+  it('mídia enviada sem PUT: 404 e nada gravado', async () => {
+    const { call, calls } = fakeDeps();
+    const res = await call({ action: 'upsert_idea', idea: { linkedin_url: POST, title: 'A', media: [{ type: 'gif', path: MP4 }] } });
+    expect(res.status).toBe(404);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('recusa mídia inválida', () => {
+    const bad = (media: unknown) => () => parseIdeaRequest({ action: 'upsert_idea', idea: { linkedin_url: POST, title: 'A', media } });
+    expect(bad({ type: 'image' })).toThrow(/lista/);
+    expect(bad([{ type: 'audio', url: 'https://x.co/a' }])).toThrow(/type/);
+    expect(bad([{ type: 'image' }])).toThrow(/url ou path/);
+    expect(bad([{ type: 'image', url: 'http://x.co/a.png' }])).toThrow(/https/);
+    expect(bad([{ type: 'video', path: `ideas/${UUID}.png` }])).toThrow(/não serve para video/);
+    expect(bad(Array.from({ length: 21 }, () => ({ type: 'image', url: 'https://x.co/a.png' })))).toThrow(/até 20/);
+  });
+
+  it('com mídias, a imagem da página pública não troca a capa; o texto da página vira full_text', async () => {
+    const { call, calls } = fakeDeps({ publicPost: { imageUrl: GIF, text: 'texto da página' } });
+    await call({ action: 'upsert_idea', idea: { linkedin_url: POST, title: 'A', media: [{ type: 'image', url: 'https://x.co/1.png' }] } });
+    expect(calls[0].idea.image_url).toBe('https://x.co/1.png');
+    expect(calls[0].idea.full_text).toBe('texto da página');
+  });
+
+  it('full_text do bot vale mais que o texto da página', async () => {
+    const { call, calls } = fakeDeps({ publicPost: { text: 'outro' } });
+    await call({ action: 'upsert_idea', idea: { linkedin_url: POST, title: 'A', full_text: 'do bot' } });
+    expect(calls[0].idea.full_text).toBe('do bot');
   });
 });
