@@ -117,7 +117,8 @@
   .yt-table thead { display: none; }
   .yt-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; margin-top: 10px; padding: 12px; border: 1px solid var(--yt-line); border-radius: 12px; background: var(--yt-panel); }
   .yt-row td { padding: 6px 0; border: 0; background: transparent !important; }
-  .yt-row td.yt-video { grid-column: 1 / -1; min-width: 0; }
+  .yt-row td.yt-video-cell { grid-column: 1 / -1; }
+  .yt-row .yt-video { min-width: 0; }
   .yt-row td.yt-angle { grid-column: 1 / -1; max-width: none; min-width: 0; }
   .yt-row td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; color: var(--yt-muted); font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
   .yt-table .yt-num { text-align: left; }

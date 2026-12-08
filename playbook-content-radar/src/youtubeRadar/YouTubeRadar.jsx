@@ -78,7 +78,8 @@ function IdeaRow({ idea, open, onToggle, onVote, onComment, onStatus }) {
   return (
     <>
       <tr className={open ? 'yt-row is-open' : 'yt-row'}>
-        <td className="yt-video">
+        <td className="yt-video-cell">
+          <div className="yt-video">
           <a className="yt-thumb" href={idea.video_url} target="_blank" rel="noreferrer" aria-label={`Abrir ${idea.title} no YouTube`}>
             {idea.thumbnail_url ? <img src={idea.thumbnail_url} alt="" loading="lazy" /> : <span>YouTube</span>}
           </a>
@@ -90,6 +91,7 @@ function IdeaRow({ idea, open, onToggle, onVote, onComment, onStatus }) {
                 : <span>{idea.channel_name}</span>)}
               {idea.vote_comment && <MessageSquare size={12} aria-label="Tem comentário" role="img" />}
             </div>
+          </div>
           </div>
         </td>
         <td className="yt-num" data-label="Views">{views || '—'}</td>
