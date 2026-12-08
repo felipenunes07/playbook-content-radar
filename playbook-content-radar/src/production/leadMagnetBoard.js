@@ -79,7 +79,7 @@ export function cardStatus(idea, request) {
   }
   if (request) return { text: 'Bot produzindo', tone: 'warn' };
   const manual = stageOf(idea);
-  if (manual === 'production') return { text: hasMaterial(idea) ? 'Material em andamento' : 'No estúdio', tone: null };
+  if (manual === 'production') return { text: hasMaterial(idea) ? 'Material em andamento' : 'Sem pedido ao bot', tone: null };
   if (manual === 'review') return { text: 'Pronto para revisar', tone: null };
   return null;
 }

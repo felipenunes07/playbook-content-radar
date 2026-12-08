@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Archive, ArrowLeft, Bot, CalendarDays, CheckCircle2, Eye, FilePenLine, Search, Sparkles, X,
+  Archive, ArrowLeft, Bot, CalendarDays, Eye, Search, X,
 } from 'lucide-react';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import {
-  STAGES, boardStage, boardSummary, canArchive, cardStatus, hasMaterial, priorityOf, stageOf,
+  STAGES, boardStage, boardSummary, canArchive, cardStatus, priorityOf, stageOf,
 } from './leadMagnetBoard.js';
 import LeadMagnetPauta from './LeadMagnetPauta.jsx';
 import './ideaProduction.css';
@@ -35,7 +35,7 @@ function Cover({ idea }) {
   );
 }
 
-function BoardCard({ idea, status, primary, secondary, archivable, onOpen, onArchive }) {
+function BoardCard({ idea, status, primary, archivable, onOpen, onArchive }) {
   const titleId = `pqb-card-title-${idea.id}`;
   const PrimaryIcon = primary?.icon;
   return (
@@ -51,16 +51,11 @@ function BoardCard({ idea, status, primary, secondary, archivable, onOpen, onArc
             : <small className="pqb-card-note">{status.text}</small>)}
         </span>
       </button>
-      {(primary || secondary || archivable) && (
+      {(primary || archivable) && (
         <div className="pqb-card-actions">
           {primary && (
             <button type="button" className={primary.solid ? 'pqb-card-primary is-solid' : 'pqb-card-primary'} disabled={primary.busy} onClick={() => primary.run(idea)}>
               <PrimaryIcon size={13} /> {primary.busy ? 'Pedindo…' : primary.label}
-            </button>
-          )}
-          {secondary && (
-            <button type="button" className="pqb-card-secondary" onClick={() => secondary.run(idea)}>
-              {secondary.label}
             </button>
           )}
           {archivable && (
@@ -74,7 +69,7 @@ function BoardCard({ idea, status, primary, secondary, archivable, onOpen, onArc
   );
 }
 
-export default function IdeaProductionWorkspace({ ideas, currentUser, updateState, onOpenStudio, onSchedule, ideaApi = null, roomApi = null }) {
+export default function IdeaProductionWorkspace({ ideas, currentUser, updateState, onSchedule, ideaApi = null, roomApi = null }) {
   const [query, setQuery] = useState('');
   const [detailId, setDetailId] = useState(null);
   const [archived, setArchived] = useState(null);
@@ -138,11 +133,6 @@ export default function IdeaProductionWorkspace({ ideas, currentUser, updateStat
     setArchived(null);
   };
 
-  const produce = (idea) => {
-    setManualStatus(idea.id, 'em_producao');
-    closeDetail();
-    onOpenStudio({ ...idea, manualStatus: 'em_producao', computedStatus: 'em_producao' });
-  };
   const askBot = async (idea, note = null) => {
     if (asking) return;
     setAsking(idea.id);
@@ -163,12 +153,13 @@ export default function IdeaProductionWorkspace({ ideas, currentUser, updateStat
     return { ...previous, [ideaId]: { ...current, delivered: { ...current.delivered, status } } };
   });
   const openPauta = (idea) => setDetailId(idea.id);
-  const openStudio = (idea) => { closeDetail(); onOpenStudio(idea); };
-  const sendToReview = (idea) => { setManualStatus(idea.id, 'aprovado'); closeDetail(); };
   const returnToQueue = (idea) => { setManualStatus(idea.id, 'fila'); closeDetail(); };
   const schedule = (idea) => { closeDetail(); onSchedule(idea); };
 
-  /** A ação do card: uma só, a que faz a pauta andar. Com o bot trabalhando não há o que clicar. */
+  /**
+   * A ação do card: uma só, a que faz a pauta andar. O Lead Magnet é sempre do bot
+   * (Felipe, 08/12): sem pedido, a ação é pedir; com o bot trabalhando, não há o que clicar.
+   */
   const primaryFor = (idea) => {
     const request = requests[idea.id];
     const manual = stageOf(idea);
@@ -180,38 +171,19 @@ export default function IdeaProductionWorkspace({ ideas, currentUser, updateStat
       return { label: 'Ver entrega', icon: Eye, run: openPauta, solid: stage === 'review' };
     }
     if (request) return null;
-    if (manual === 'queue') {
-      return canAskBot
-        ? { label: 'Pedir ao bot', icon: Bot, run: (item) => askBot(item), busy: asking === idea.id }
-        : { label: 'Produzir', icon: Sparkles, run: produce };
-    }
-    if (manual === 'production') return { label: 'Abrir estúdio', icon: FilePenLine, run: openStudio };
-    return { label: 'Revisar', icon: CheckCircle2, run: openStudio };
+    return canAskBot ? { label: 'Pedir ao bot', icon: Bot, run: (item) => askBot(item), busy: asking === idea.id } : null;
   };
-
-  /** Em Curtidas, com o bot à mão: produzir à mão continua a um clique. */
-  const secondaryFor = (idea) => (
-    canAskBot && !requests[idea.id] && stageOf(idea) === 'queue' ? { label: 'Produzir eu mesmo', run: produce } : null
-  );
 
   /** O que dá para fazer com a pauta aberta, fora a decisão sobre a entrega do bot. */
   const pautaActionsFor = (idea) => {
     const request = requests[idea.id];
     const manual = stageOf(idea);
-    if (manual === 'scheduled') return [{ label: 'Abrir material', icon: FilePenLine, run: openStudio, primary: true }];
+    if (manual === 'scheduled') return [];
     const approved = Boolean(request?.delivered) && stageById[idea.id] === 'done';
-    if (manual === 'queue') {
-      const withBot = canAskBot || Boolean(request);
-      return [
-        ...(approved ? [{ label: 'Programar', icon: CalendarDays, run: schedule, primary: true }] : []),
-        { label: withBot ? 'Produzir eu mesmo' : 'Produzir', icon: Sparkles, run: produce, primary: !withBot },
-      ];
-    }
     return [
-      { label: manual === 'review' ? 'Revisar no estúdio' : 'Abrir estúdio', icon: FilePenLine, run: openStudio, primary: !request },
-      ...(manual === 'production' && hasMaterial(idea) ? [{ label: 'Enviar para revisão', icon: CheckCircle2, run: sendToReview }] : []),
-      { label: 'Programar', icon: CalendarDays, run: schedule, primary: approved },
-      { label: 'Voltar para Curtidas', icon: ArrowLeft, run: returnToQueue },
+      ...(approved ? [{ label: 'Programar', icon: CalendarDays, run: schedule, primary: true }] : []),
+      // Pauta antiga, que ficou em produção à mão: dá para devolvê-la a Curtidas.
+      ...(manual !== 'queue' ? [{ label: 'Voltar para Curtidas', icon: ArrowLeft, run: returnToQueue }] : []),
     ];
   };
 
@@ -275,7 +247,6 @@ export default function IdeaProductionWorkspace({ ideas, currentUser, updateStat
                         idea={idea}
                         status={cardStatus(idea, requests[idea.id])}
                         primary={primaryFor(idea)}
-                        secondary={secondaryFor(idea)}
                         archivable={canArchive(idea)}
                         onOpen={openPauta}
                         onArchive={archive}

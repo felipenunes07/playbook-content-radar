@@ -1,7 +1,7 @@
 /* @vitest-environment jsdom */
 import '@testing-library/jest-dom/vitest';
 import React, { useState } from 'react';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import IdeaProductionWorkspace from './IdeaProductionWorkspace.jsx';
 import { RoomApiError } from './productionRoomApi.js';
@@ -49,6 +49,10 @@ function fakeRoom(initial = resposta()) {
       current = { ...current, item: { ...current.item, status: STATUS_AFTER[decision] } };
       return { ok: true, item: current.item };
     }),
+    edit: vi.fn(async ({ script, caption, editor }) => {
+      current = { ...current, item: { ...current.item, script, caption, edited_by: editor, version: current.item.version + 1 } };
+      return { ok: true, item: current.item };
+    }),
   };
 }
 
@@ -61,7 +65,6 @@ function Board({ roomApi, request = pedido(), currentUser = 'Victor', onSchedule
       ideas={state.ideas.map((idea) => ({ ...idea, computedStatus: idea.manualStatus || 'aprovado' }))}
       currentUser={currentUser}
       updateState={updateState}
-      onOpenStudio={() => {}}
       onSchedule={onSchedule}
       ideaApi={ideaApi}
       roomApi={roomApi}
@@ -92,6 +95,52 @@ describe('Entrega do bot Lead Magnet', () => {
     expect(within(pauta).getByText('Texto do post original')).toBeInTheDocument();
     expect(within(pauta).getByText(/LM-0A1B2C3D/)).toBeInTheDocument();
     expect(within(pauta).getByText('Entregue (v1)')).toBeInTheDocument();
+  });
+
+  it('o PDF do material aparece na própria pauta, com prévia e link para abrir', async () => {
+    const pdf = { kind: 'document', provider: 'storage', path: 'items/lm/v1/kit.pdf', mime: 'application/pdf', size: 3_145_728, order: 0, signed_url: 'https://cdn.test/kit.pdf' };
+    render(<Board roomApi={fakeRoom(resposta({ attachments: [pdf] }))} />);
+    const pauta = await openDelivery();
+    const bloco = within(pauta).getByRole('region', { name: 'PDF do material' });
+    expect(within(bloco).getByTitle('PDF do material 1')).toHaveAttribute('src', 'https://cdn.test/kit.pdf');
+    expect(within(bloco).getByRole('link', { name: /Abrir o PDF/ })).toHaveAttribute('href', 'https://cdn.test/kit.pdf');
+    expect(within(bloco).getByText('3 MB')).toBeInTheDocument();
+  });
+
+  it('editar o texto: o post e o material viram campos, e salvar grava uma versão nova com o nome de quem editou', async () => {
+    const room = fakeRoom();
+    render(<Board roomApi={room} />);
+    const pauta = await openDelivery();
+    fireEvent.click(within(pauta).getByRole('button', { name: 'Editar texto' }));
+    const post = within(pauta).getByRole('textbox', { name: 'Post' });
+    expect(post).toHaveValue('Montei um kit de outbound. Comenta KIT que eu te mando.');
+    expect(within(pauta).getByRole('textbox', { name: 'Material do lead magnet' })).toHaveValue('Passo 1: liste 20 contas.\nPasso 2: escreva a primeira mensagem.');
+    // Editando, não dá para decidir: a decisão seria sobre o texto antigo.
+    expect(within(pauta).queryByRole('button', { name: /Aprovar/ })).not.toBeInTheDocument();
+
+    fireEvent.change(post, { target: { value: 'Post com as palavras do Victor.' } });
+    fireEvent.click(within(pauta).getByRole('button', { name: 'Salvar texto' }));
+    expect(room.edit).toHaveBeenCalledWith({
+      id: 'item-1', version: 1, caption: 'Post com as palavras do Victor.',
+      script: 'Passo 1: liste 20 contas.\nPasso 2: escreva a primeira mensagem.', editor: 'Victor',
+    });
+    // Depois de salvar, a entrega é relida: confere na tela de agora, não num nó da leitura anterior.
+    const atual = () => screen.getByRole('region', { name: IDEA.title });
+    await waitFor(() => expect(within(atual()).getByRole('button', { name: /Aprovar/ })).toBeInTheDocument());
+    expect(within(atual()).getByText('Post com as palavras do Victor.')).toBeInTheDocument();
+    expect(within(atual()).getByText(/versão 2/)).toBeInTheDocument();
+    expect(within(atual()).queryByRole('textbox', { name: 'Post' })).not.toBeInTheDocument();
+  });
+
+  it('cancelar a edição volta ao texto do bot sem gravar', async () => {
+    const room = fakeRoom();
+    render(<Board roomApi={room} />);
+    const pauta = await openDelivery();
+    fireEvent.click(within(pauta).getByRole('button', { name: 'Editar texto' }));
+    fireEvent.change(within(pauta).getByRole('textbox', { name: 'Post' }), { target: { value: 'Rascunho' } });
+    fireEvent.click(within(pauta).getByRole('button', { name: 'Cancelar edição' }));
+    expect(room.edit).not.toHaveBeenCalled();
+    expect(within(pauta).getByText('Montei um kit de outbound. Comenta KIT que eu te mando.')).toBeInTheDocument();
   });
 
   it('aprovar grava a decisão e a pauta vai para Aprovadas', async () => {
@@ -192,6 +241,7 @@ describe('Entrega do bot Lead Magnet', () => {
     const pauta = await openDelivery();
     expect(within(pauta).getByText('Só Victor ou Felipe decidem.')).toBeInTheDocument();
     expect(within(pauta).queryByRole('button', { name: 'Aprovar' })).not.toBeInTheDocument();
+    expect(within(pauta).queryByRole('button', { name: 'Editar texto' })).not.toBeInTheDocument();
   });
 
   it('se a entrega não carregar, avisa e deixa tentar de novo', async () => {
