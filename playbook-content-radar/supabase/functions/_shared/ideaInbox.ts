@@ -192,18 +192,29 @@ export function parsePublicPost(html: string): PublicPost | null {
     if (typeof imageUrl === 'string' && imageUrl.startsWith('https://')) out.imageUrl = imageUrl;
     const text = typeof data.articleBody === 'string' ? data.articleBody.trim() : '';
     if (text) out.text = text;
-    // Vídeo e carrossel só abrem com login: fica a capa e a marca para a tela.
-    const poster = html.match(/data-poster-url="([^"]+)"/)?.[1]?.replace(/&amp;/g, '&');
-    if (poster?.startsWith('https://')) {
-      out.videoCover = poster;
-      delete out.imageUrl;
-    } else if (/feedshare-document/.test(html)) {
-      out.isDocument = true;
-      delete out.imageUrl;
-    }
-    return out;
+    return markVideoOrDocument(postPart(html), out);
   }
   return parsePostFromHtml(html);
+}
+
+// O post vai até o primeiro comentário; depois vêm comentários e outros posts,
+// com vídeos e fotos que não são deste.
+function postPart(html: string): string {
+  const commentAt = html.search(/<section class="comment\b/);
+  return commentAt === -1 ? html : html.slice(0, commentAt);
+}
+
+// Vídeo e carrossel só abrem com login: fica a capa e a marca para a tela.
+function markVideoOrDocument(html: string, out: PublicPost): PublicPost {
+  const poster = html.match(/data-poster-url="([^"]+)"/)?.[1]?.replace(/&amp;/g, '&');
+  if (poster?.startsWith('https://')) {
+    out.videoCover = poster;
+    delete out.imageUrl;
+  } else if (/feedshare-document/.test(html)) {
+    out.isDocument = true;
+    delete out.imageUrl;
+  }
+  return out;
 }
 
 const decodeEntities = (value: string) => value
@@ -215,8 +226,7 @@ const decodeEntities = (value: string) => value
 // é o primeiro bloco de texto e a imagem é a primeira do post; o que vem depois
 // do primeiro comentário é dos comentários.
 function parsePostFromHtml(html: string): PublicPost | null {
-  const commentAt = html.search(/<section class="comment\b/);
-  const post = commentAt === -1 ? html : html.slice(0, commentAt);
+  const post = postPart(html);
   const out: PublicPost = {};
   const body = post.match(/<p[^>]*class="attributed-text-segment-list__content[^"]*"[^>]*>([\s\S]*?)<\/p>/)?.[1];
   if (body) {
@@ -226,7 +236,8 @@ function parsePostFromHtml(html: string): PublicPost | null {
   }
   const image = post.match(/(?:data-delayed-url|src)="(https:\/\/media\.licdn\.com\/dms\/image\/[^"]*feedshare[^"]*)"/)?.[1];
   if (image) out.imageUrl = image.replace(/&amp;/g, '&');
-  return out.text || out.imageUrl ? out : null;
+  markVideoOrDocument(post, out);
+  return out.text || out.imageUrl || out.videoCover || out.isDocument ? out : null;
 }
 
 type IdeaMedia = { summary?: unknown; image_url?: unknown; author_avatar?: unknown };

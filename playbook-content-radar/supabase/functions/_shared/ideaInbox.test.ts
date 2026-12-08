@@ -248,6 +248,13 @@ describe('parsePublicPost: repost (página sem JSON-LD)', () => {
     });
   });
 
+  it('repost de vídeo: guarda a capa do vídeo, não a imagem', () => {
+    const cover = 'https://media.licdn.com/dms/image/v2/V/videocover-high/0/1?e=2147483647&amp;t=v';
+    const video = repost.replace('<img class="w-full"', `<video data-poster-url="${cover}"></video><img class="w-full"`);
+    expect(parsePublicPost(video)).toMatchObject({ videoCover: cover.replace(/&amp;/g, '&') });
+    expect(parsePublicPost(video)).not.toHaveProperty('imageUrl');
+  });
+
   it('página de login, sem post: null', () => {
     expect(parsePublicPost('<html><title>Entrar</title><form></form></html>')).toBeNull();
   });
