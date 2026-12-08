@@ -8,7 +8,7 @@ const read = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)),
 
 const BASE = read('./sql/00_ideas_atual.sql');
 const IDEIAS = read('../migrations/20261205120000_ideias_dos_bots.sql');
-const POST = read('../migrations/20261208120000_ideias_post_inteiro.sql');
+const POST = read('../migrations/20261208131922_ideias_post_inteiro.sql');
 const PROVA_ANTIGA = read('./sql/50_prova_ideias.sql');
 const PROVA = read('./sql/95_prova_post_inteiro.sql');
 

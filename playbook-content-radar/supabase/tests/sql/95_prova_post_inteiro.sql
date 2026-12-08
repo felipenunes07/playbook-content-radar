@@ -1,4 +1,4 @@
--- Prova da migração do post inteiro (20261208120000_ideias_post_inteiro.sql).
+-- Prova da migração do post inteiro (20261208131922_ideias_post_inteiro.sql).
 -- Cada bloco levanta exception se a regra quebrar.
 
 -- Ideia do bot já votada, em produção, agendada e com texto final + imagem do Estúdio.
