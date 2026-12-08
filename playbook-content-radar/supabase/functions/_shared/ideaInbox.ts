@@ -206,6 +206,25 @@ export function parsePublicPost(html: string): PublicPost | null {
   return null;
 }
 
+type IdeaMedia = { summary?: unknown; image_url?: unknown; author_avatar?: unknown };
+
+/**
+ * O que a página pública do post muda na ideia. Os bots mandam sem foto do autor,
+ * com um resumo de uma linha e com uma miniatura do post (160 a 480 px) que
+ * estoura na tela; a página tem o texto e a imagem inteiros, GIF incluído.
+ * Rodar de novo sobre o resultado não muda nada.
+ */
+export function applyPublicPost(idea: IdeaMedia, found: PublicPost | null): IdeaMedia {
+  const out: IdeaMedia = { summary: idea.summary, image_url: idea.image_url, author_avatar: idea.author_avatar };
+  if (!found) return out;
+  if (found.authorAvatar && !out.author_avatar) out.author_avatar = found.authorAvatar;
+  if (found.text && found.text.length > String(out.summary ?? '').length) out.summary = found.text;
+  if (found.imageUrl) out.image_url = found.imageUrl;
+  if (found.videoCover) out.image_url = `${found.videoCover}#video`;
+  if (found.isDocument && typeof out.image_url === 'string') out.image_url = `${out.image_url.split('#')[0]}#documento`;
+  return out;
+}
+
 export type IdeaResponse = { status: number; body: Record<string, unknown> };
 
 const fail = (status: number, error: string): IdeaResponse => ({ status, body: { ok: false, error } });
@@ -244,17 +263,9 @@ export async function handleIdea(bot: string, body: Obj, deps: IdeaDeps): Promis
     payload.image_url = deps.ideaImageUrl(imagePath);
   }
 
-  // Os bots mandam sem foto do autor e com uma miniatura do post (160 a 480 px),
-  // que estoura na tela. A página pública tem a imagem inteira, GIF incluído.
   if (deps.lookupPublicPost) {
     try {
-      const found = await deps.lookupPublicPost(idea.linkedin_url);
-      if (found?.authorAvatar && !payload.author_avatar) payload.author_avatar = found.authorAvatar;
-      // O bot manda um resumo de uma linha; o Estúdio precisa do post inteiro.
-      if (found?.text && found.text.length > String(payload.summary ?? '').length) payload.summary = found.text;
-      if (found?.imageUrl) payload.image_url = found.imageUrl;
-      if (found?.videoCover) payload.image_url = `${found.videoCover}#video`;
-      if (found?.isDocument && typeof payload.image_url === 'string') payload.image_url = `${payload.image_url.split('#')[0]}#documento`;
+      Object.assign(payload, applyPublicPost(payload, await deps.lookupPublicPost(idea.linkedin_url)));
     } catch {
       // Página fora do ar ou lenta: grava o que o bot mandou.
     }

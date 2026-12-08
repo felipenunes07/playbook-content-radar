@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type IdeaDeps, ideaUploadPath, IdeaError, MAX_IDEA_IMAGE_BYTES, parseIdeaRequest, parsePublicPost } from './ideaInbox.ts';
+import { applyPublicPost, type IdeaDeps, ideaUploadPath, IdeaError, MAX_IDEA_IMAGE_BYTES, parseIdeaRequest, parsePublicPost } from './ideaInbox.ts';
 import { handleInbox, type InboxDeps, parseBotKeys } from './productionInbox.ts';
 
 const KEY = 'garimpo-linkedin-chave-teste-01';
@@ -229,5 +229,26 @@ describe('parsePublicPost', () => {
   it('ignora a foto genérica do LinkedIn e página sem post', () => {
     expect(parsePublicPost(page({ '@type': 'SocialMediaPosting', author: { image: 'https://static.licdn.com/ghost.png' } }))).toEqual({});
     expect(parsePublicPost('<html>authwall</html>')).toBeNull();
+  });
+});
+
+describe('applyPublicPost (reprocessar ideia antiga)', () => {
+  const thumb = 'https://x.supabase.co/storage/v1/object/public/content-production/ideas/a.jpg';
+  const full = 'https://media.licdn.com/dms/image/v2/X/feedshare-shrink_1280/0/1?e=2147483647';
+
+  it('rodar de novo sobre o resultado não muda nada', () => {
+    const cases = [
+      { imageUrl: full, text: 'Post inteiro, bem mais longo que o resumo do bot.' },
+      { videoCover: full },
+      { isDocument: true },
+    ];
+    for (const found of cases) {
+      const once = applyPublicPost({ summary: 'Resumo', image_url: thumb }, found);
+      expect(applyPublicPost(once, found)).toEqual(once);
+    }
+  });
+
+  it('sem página: devolve a ideia como estava', () => {
+    expect(applyPublicPost({ summary: 'Resumo', image_url: thumb }, null)).toEqual({ summary: 'Resumo', image_url: thumb, author_avatar: undefined });
   });
 });
