@@ -12,7 +12,7 @@ import {
 import './ideaProduction.css';
 import './botReviewQueue.css';
 import {
-  DECIDABLE_STATUSES, DECISION_LABELS, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
+  DECIDABLE_STATUSES, DECISION_LABELS, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
@@ -914,12 +914,13 @@ function DecisionPanel({ item, currentUser, comment, setComment, busy, editing, 
   );
 }
 
-function Notice({ tone, children, onClose, onRetry }) {
+function Notice({ tone, children, onClose, onRetry, action }) {
   return (
     <div className={`brq-notice is-${tone}`} role={tone === 'ok' ? 'status' : 'alert'}>
       {tone === 'ok' ? <Check size={15} /> : <AlertTriangle size={15} />}
       <span>{children}</span>
       {onRetry && <button type="button" className="ipw-secondary-action" onClick={onRetry}><RefreshCw size={13} /> Tentar de novo</button>}
+      {action && <button type="button" className="ipw-primary-action brq-notice-action" disabled={action.disabled} onClick={action.onClick}>{action.label}</button>}
       {onClose && <button type="button" className="brq-notice-close" onClick={onClose} aria-label="Fechar aviso"><X size={14} /></button>}
     </div>
   );
@@ -1124,8 +1125,10 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     try {
       await api.edit(editPayload(data.item, draft, currentUser));
       setDraft(null);
-      await load();
-      setNotice({ tone: 'ok', text: 'Texto salvo como versão nova.' });
+      const fresh = await load();
+      setNotice(suggestApproveAfterEdit(fresh?.item, currentUser)
+        ? { tone: 'ok', approve: true, text: 'Texto salvo como versão nova. Vai gravar este? Aprove e ele vai para a aba Aprovado, a sua lista do que gravar. Dá para editar e enviar o vídeo depois.' }
+        : { tone: 'ok', text: 'Texto salvo como versão nova.' });
       onChanged();
     } catch (err) {
       if (err?.code === 'version_conflict') {
@@ -1186,7 +1189,12 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             onClick={() => diffRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })}>Ver o que mudou</button>
         </div>
       )}
-      {notice && !draft && <Notice tone={notice.tone}>{notice.text}</Notice>}
+      {notice && !draft && (
+        <Notice tone={notice.tone}
+          action={notice.approve && suggestApproveAfterEdit(item, currentUser) ? { label: 'Aprovar e separar para gravar', disabled: Boolean(busy), onClick: () => decide('approve') } : null}>
+          {notice.text}
+        </Notice>
+      )}
       {error && <Notice tone="error" onRetry={load}>{error}</Notice>}
       {loading && !item && <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando prévia…</strong></div>}
 

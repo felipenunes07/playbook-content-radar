@@ -74,6 +74,15 @@ export function draftChanged(item, draft) {
 }
 
 /** Monta o payload de `review` exatamente como a Edge Function espera. */
+/**
+ * Roteiro que o Victor acabou de editar e ainda não aprovou: a tela sugere
+ * aprovar, porque a aba Aprovado é a lista do que gravar. Aprovar roteiro não
+ * agenda nada e não trava a edição nem o envio da gravação.
+ */
+export function suggestApproveAfterEdit(item, user) {
+  return Boolean(item) && item.content_kind === 'roteiro' && ['Aguardando Victor', 'Ajustar'].includes(item.status) && canReview(user);
+}
+
 export function reviewPayload(item, decision, comment, reviewer, cover = null) {
   const text = String(comment || '').trim();
   return { id: item.id, version: item.version, decision, comment: text || null, reviewer, ...(cover ? { cover_path: cover } : {}) };

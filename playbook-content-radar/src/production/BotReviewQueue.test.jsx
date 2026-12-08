@@ -287,6 +287,42 @@ describe('BotReviewQueue', () => {
     expect(api.get).toHaveBeenCalledTimes(2);
   });
 
+  it('roteiro editado sugere aprovar: o aviso traz o botão, e aprovar manda para a aba Aprovado', async () => {
+    const R20 = '20202020-2020-4020-8020-202020202020';
+    const roteiro = card({ id: R20, code: 'R20', content_kind: 'roteiro', origin_bot: 'Showrunner', title: 'R20 roteiro', version: 1, media_kind: 'none', media_count: 0 });
+    let current = detail({ ...roteiro, script: 'Gancho do bot' });
+    const api = fakeApi({
+      list: vi.fn(async () => ({ ...LIST, items: [roteiro] })),
+      get: vi.fn(async () => current),
+      edit: vi.fn(async ({ script }) => {
+        current = detail({ ...roteiro, script, version: 2, edited_by: 'Victor' });
+        return { ok: true, item: current.item };
+      }),
+    });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const dialog = await openCard('R20 roteiro');
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Editar roteiro' }));
+    fireEvent.change(within(dialog).getByLabelText('Roteiro'), { target: { value: 'Gancho com as minhas palavras' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Salvar texto/ }));
+
+    const hint = await within(dialog).findByText(/Vai gravar este\?/);
+    expect(hint).toHaveTextContent('aba Aprovado');
+    const note = hint.closest('.brq-notice');
+    fireEvent.click(within(note).getByRole('button', { name: 'Aprovar e separar para gravar' }));
+    await waitFor(() => expect(api.review).toHaveBeenCalledWith(expect.objectContaining({ id: R20, version: 2, decision: 'approve', reviewer: 'Victor' })));
+  });
+
+  it('post editado (não é roteiro) não sugere aprovar', async () => {
+    const api = fakeApi({ edit: vi.fn(async () => ({ ok: true, item: { version: 3 } })) });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const dialog = await openCard('R03 reels');
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Editar legenda' }));
+    fireEvent.change(within(dialog).getByLabelText('Legenda'), { target: { value: 'Outra legenda' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Salvar texto/ }));
+    expect(await within(dialog).findByText('Texto salvo como versão nova.')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Aprovar e separar para gravar' })).not.toBeInTheDocument();
+  });
+
   it('carrossel não tem roteiro: só a legenda aparece, com o próprio Editar', async () => {
     render(<BotReviewQueue api={fakeApi()} currentUser="Victor" />);
     const dialog = await openCard('C12 carrossel');
