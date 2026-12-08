@@ -8,8 +8,32 @@ export const FILTERS = [
   { id: 'pending', label: 'Para votar', match: (i) => i.status === 'ativa' && !i.vote },
   { id: 'gostei', label: 'Gostei', match: (i) => i.status === 'ativa' && i.vote === 'gostei' },
   { id: 'nao_gostei', label: 'Não gostei', match: (i) => i.status === 'ativa' && i.vote === 'nao_gostei' },
+  { id: 'all', label: 'Todas', match: (i) => i.status === 'ativa' },
   { id: 'archived', label: 'Arquivadas', match: (i) => i.status === 'arquivada' },
 ];
+
+const num = (v) => (v == null ? -1 : Number(v));
+/** Ordem da tabela. A padrão é quanto o vídeo passou da média do canal: é o sinal mais forte de tema bom. */
+export const SORTS = [
+  { id: 'acima', label: 'Mais acima da média', compare: (a, b) => num(b.outlier_factor) - num(a.outlier_factor) },
+  { id: 'views', label: 'Mais views', compare: (a, b) => num(b.views) - num(a.views) },
+  { id: 'recentes', label: 'Chegaram por último', compare: (a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) },
+];
+
+const fold = (text) => String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+/** Busca sem acento e sem caixa em título, canal e ângulo. */
+export function matchesSearch(idea, query) {
+  const q = fold(query).trim();
+  if (!q) return true;
+  return [idea.title, idea.channel_name, idea.proposed_angle].some((field) => fold(field).includes(q));
+}
+
+/** "250 mil", "1,2 mi": só o número, a coluna já diz que é view. */
+export const formatCount = (n) => (n == null ? null : compact.format(Number(n)));
+/** "4,2x": a coluna já diz que é sobre a média do canal. */
+export const formatTimes = (f) => (f == null ? null : `${decimal.format(Number(f))}x`);
+/** Faixa do fator, para a cor: 5x ou mais é muito acima da média. */
+export const factorTier = (f) => (f == null ? '' : Number(f) >= 5 ? 'is-hot' : Number(f) >= 2 ? 'is-warm' : '');
 
 const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
 const decimal = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
