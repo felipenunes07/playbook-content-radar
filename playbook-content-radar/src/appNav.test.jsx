@@ -25,7 +25,7 @@ const outline = (sections) => sections.map((section) => [section.title, section.
 describe('menu em blocos', () => {
   it('curador vê o Content Studio no topo, começando pela votação, e depois Comercial e Time', () => {
     expect(outline(navSectionsFor(VICTOR))).toEqual([
-      ['Content Studio', ['Votar ideias', 'Minhas Curadorias', 'Desenvolvimento', 'Lead Magnet', 'Radar Conteúdo YouTube', 'Revisão dos bots', 'Calendário Editorial', 'Métricas', 'Metas']],
+      ['Content Studio', ['Votar ideias', 'Minhas Curadorias', 'Desenvolvimento', 'Lead Magnet', 'Radar Conteúdo YouTube', 'Revisão dos bots', 'Calendário Editorial', 'Métricas', 'Metas', 'Criadores de referência']],
       ['Comercial', ['Prospecção', 'Leads ICP', 'Kanban']],
       ['Time', ['Tarefas & Notas']],
     ]);
@@ -33,7 +33,7 @@ describe('menu em blocos', () => {
 
   it('admin vê as telas dele no mesmo bloco e não vê a votação', () => {
     expect(outline(navSectionsFor(FELIPE))).toEqual([
-      ['Content Studio', ['Dashboard', 'Nova ideia', 'Listagem de Ideias', 'Desenvolvimento', 'Lead Magnet', 'Radar Conteúdo YouTube', 'Revisão dos bots', 'Calendário Editorial', 'Métricas', 'Metas']],
+      ['Content Studio', ['Dashboard', 'Nova ideia', 'Listagem de Ideias', 'Desenvolvimento', 'Lead Magnet', 'Radar Conteúdo YouTube', 'Revisão dos bots', 'Calendário Editorial', 'Métricas', 'Metas', 'Criadores de referência']],
       ['Comercial', ['Prospecção', 'Leads ICP', 'Kanban']],
       ['Time', ['Tarefas & Notas', 'Dados / Exportar']],
     ]);
@@ -119,7 +119,7 @@ describe('barra de baixo do celular', () => {
 
     const buttons = screen.getAllByRole('button');
     expect(buttons.map((button) => button.textContent)).toEqual([
-      'Votar', 'Curadorias', 'Dev', 'Lead Magnet', 'YouTube', 'Revisão bots', 'Agenda', 'Métricas', 'Metas',
+      'Votar', 'Curadorias', 'Dev', 'Lead Magnet', 'YouTube', 'Revisão bots', 'Agenda', 'Métricas', 'Metas', 'Criadores',
       'Prospecção', 'Leads', 'Kanban',
       'Tarefas',
       'Trocar',

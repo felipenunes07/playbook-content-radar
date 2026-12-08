@@ -43,6 +43,7 @@ const BotReviewQueue = React.lazy(() => import('./production/BotReviewQueue.jsx'
 const YouTubeRadar = React.lazy(() => import('./youtubeRadar/YouTubeRadar.jsx'));
 const CollaborativeStudioModal = React.lazy(() => import('./production/CollaborativeStudioModal.jsx'));
 const TeamWorkspace = React.lazy(() => import('./teamWorkspace/TeamWorkspace.jsx'));
+const ReferenceCreators = React.lazy(() => import('./creators/ReferenceCreators.jsx'));
 
 // YouTube brand icon (lucide removeu ícones de marca)
 const YoutubeIcon = ({ size = 24, ...props }) => (
@@ -1339,6 +1340,11 @@ function App({ roomApiOverride = null, initialUser = null }) {
           {view === 'goals' && (
             <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando metas…</div>}>
               <ContentMetricsWorkspace client={supabase} mode="goals" />
+            </React.Suspense>
+          )}
+          {view === 'creators' && (
+            <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando criadores…</div>}>
+              <ReferenceCreators client={supabase} currentUser={user} />
             </React.Suspense>
           )}
           {view === 'development' && (
