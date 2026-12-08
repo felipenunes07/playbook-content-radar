@@ -6,7 +6,7 @@ import {
   ExternalLink, Plus, BarChart3, UserRound, Check, X, Star, RotateCcw,
   Search, Download, Trash2, AlertCircle, MessageSquare, FileText,
   CheckCircle2, XCircle, AlertTriangle, ArrowLeft, Archive,
-  ThumbsUp, ThumbsDown, Lightbulb, MoreHorizontal, Calendar, SkipForward,
+  ThumbsUp, ThumbsDown, Lightbulb, MoreHorizontal, Calendar, SkipForward, SkipBack,
   Sparkles, Zap, Eye, Award, Flame, Clock,
   PanelLeftClose, PanelLeftOpen, Moon, Sun, Globe2, Bot
 } from 'lucide-react';
@@ -1625,6 +1625,13 @@ function VoteView({ user, ideas, votes, updateState, addToast, onBackToSelect })
     dragX.set(0);
   }
 
+  // Volta para a ideia anterior da fila (a que acabou de pular).
+  function previousIdea() {
+    if (safeIndex === 0) return;
+    dragX.set(0);
+    setIndex(safeIndex - 1);
+  }
+
   // Pula sem decidir: a ideia continua pendente e volta no fim da fila.
   function skipIdea() {
     if (pending.length < 2) return;
@@ -1688,6 +1695,9 @@ function VoteView({ user, ideas, votes, updateState, addToast, onBackToSelect })
       } else if (key === 's') {
         e.preventDefault();
         skipIdea();
+      } else if (key === 'q') {
+        e.preventDefault();
+        previousIdea();
       } else if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
         openCommentOnly();
@@ -1841,6 +1851,16 @@ function VoteView({ user, ideas, votes, updateState, addToast, onBackToSelect })
 
               <button
                 className="tinder-btn skip"
+                onClick={previousIdea}
+                disabled={safeIndex === 0}
+                title="Voltar para a anterior (Q)"
+              >
+                <SkipBack size={18} />
+                <span>Voltar</span>
+              </button>
+
+              <button
+                className="tinder-btn skip"
                 onClick={skipIdea}
                 disabled={pending.length < 2}
                 title="Pular sem decidir (S)"
@@ -1881,7 +1901,7 @@ function VoteView({ user, ideas, votes, updateState, addToast, onBackToSelect })
           )}
 
           <p className="rail-shortcuts">
-            <kbd>D</kbd> gostei · <kbd>A</kbd> não gostei · <kbd>W</kbd> talvez · <kbd>S</kbd> pular · <kbd>Espaço</kbd> justificar
+            <kbd>D</kbd> gostei · <kbd>A</kbd> não gostei · <kbd>W</kbd> talvez · <kbd>S</kbd> pular · <kbd>Q</kbd> voltar · <kbd>Espaço</kbd> justificar
           </p>
         </aside>
       </div>
