@@ -21,6 +21,7 @@ import {
   DETAIL_COLUMNS,
   handleRoom,
   LIST_COLUMNS,
+  RECORDING_KIND,
   type ItemRow,
   type NewsRow,
   type ProgressRow,
@@ -53,7 +54,7 @@ function deps(): RoomDeps {
       return (data ?? []) as ItemRow[];
     },
     async facetRows() {
-      const { data, error } = await items().select('status, content_kind, origin_bot, platform').not('origin_bot', 'is', null);
+      const { data, error } = await items().select('id, status, content_kind, origin_bot, platform').not('origin_bot', 'is', null);
       if (error) throw error;
       return data ?? [];
     },
@@ -120,6 +121,18 @@ function deps(): RoomDeps {
       });
       if (error) throw error;
       return data as ItemRow;
+    },
+    async recordedItemIds() {
+      const [requests, delivered] = await Promise.all([
+        client.from('content_production_requests').select('source_item_id').eq('target_kind', RECORDING_KIND),
+        items().select('parent_id').eq('content_kind', RECORDING_KIND).not('parent_id', 'is', null),
+      ]);
+      if (requests.error) throw requests.error;
+      if (delivered.error) throw delivered.error;
+      return [
+        ...(requests.data ?? []).map((r: { source_item_id: string }) => r.source_item_id),
+        ...(delivered.data ?? []).map((r: { parent_id: string }) => r.parent_id),
+      ];
     },
     async getRequests(sourceItemId) {
       const { data, error } = await client.from('content_production_requests')

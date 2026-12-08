@@ -74,6 +74,15 @@ export function draftChanged(item, draft) {
 }
 
 /** Monta o payload de `review` exatamente como a Edge Function espera. */
+/**
+ * Roteiro que o Victor acabou de editar e ainda não aprovou: a tela sugere
+ * aprovar, porque roteiro aprovado vai para a aba Gravação. Aprovar roteiro não
+ * agenda nada e não trava a edição nem o envio da gravação.
+ */
+export function suggestApproveAfterEdit(item, user) {
+  return Boolean(item) && item.content_kind === 'roteiro' && ['Aguardando Victor', 'Ajustar'].includes(item.status) && canReview(user);
+}
+
 export function reviewPayload(item, decision, comment, reviewer, cover = null) {
   const text = String(comment || '').trim();
   return { id: item.id, version: item.version, decision, comment: text || null, reviewer, ...(cover ? { cover_path: cover } : {}) };
@@ -109,6 +118,8 @@ export function derivativePayload(item, kind, note, reviewer) {
 
 /** A linha da gravação: o Victor sobe o vídeo e o Reels Editor edita (igual a RECORDING_KIND da função). */
 export const RECORDING_KIND = 'reels_editado';
+/** Aba "Gravação": roteiro aprovado sem o vídeo enviado (igual a RECORDING_QUEUE da função). Não é status. */
+export const RECORDING_QUEUE = 'gravacao';
 /** Limite por arquivo do bucket bot-deliveries (plano free do Supabase). */
 export const RECORDING_MAX_BYTES = 50 * 1024 * 1024;
 const MB = 1024 * 1024;
@@ -461,6 +472,9 @@ export function decisionToast(decision, item, when = new Date(), notified = null
   }
   if (decision === 'reject') {
     return `${code}Reprovado às ${at}. O ${bot} vê na próxima vez que ler as decisões.`;
+  }
+  if (item.content_kind === 'roteiro' && bot !== 'Lead Magnet') {
+    return `${code}Roteiro aprovado às ${at} e foi para a aba Gravação. Quando gravar, envie o vídeo no próprio roteiro.`;
   }
   if (item.content_kind === 'roteiro') {
     return `${code}Roteiro aprovado às ${at}. O ${bot} vê na próxima leitura das decisões. Para virar Reels ou carrossel, peça no próprio roteiro.`;

@@ -82,6 +82,7 @@ function fakeDeps(over: Partial<RoomDeps> = {}): RoomDeps {
       comment: input.comment, requested_by: input.reviewer, created_at: '2026-12-07T10:00:00Z', recording_path: input.recording_path, created: true,
     })),
     requestRecordingLink: vi.fn(async () => { throw new Error('requestRecordingLink não esperado'); }),
+    recordedItemIds: vi.fn(async () => []),
     ...over,
   };
 }
@@ -119,6 +120,12 @@ describe('parseRoomRequest', () => {
       action: 'list',
       filters: { status: 'Aguardando Victor', content_kind: 'carrossel', origin_bot: 'Showrunner', platform: 'Instagram' },
     });
+  });
+
+  it('list aceita a fila de gravação e recusa outra fila', () => {
+    expect(parseRoomRequest({ action: 'list', queue: 'gravacao', origin_bot: 'Showrunner' }))
+      .toEqual({ action: 'list', filters: { queue: 'gravacao', origin_bot: 'Showrunner' } });
+    rejects({ action: 'list', queue: 'outra' }, /queue deve ser um destes/);
   });
 
   it('list recusa status e tipo fora da lista', () => {
@@ -239,6 +246,7 @@ describe('mídia e capa', () => {
     ])).toEqual({
       counts: { 'Aguardando Victor': 2, Aprovado: 1 },
       total: 3,
+      to_record: 0,
       origin_bots: ['Carrossel Twitter', 'Showrunner'],
       platforms: ['Instagram', 'YouTube'],
       content_kinds: ['carrossel', 'roteiro', 'video_longo'],
@@ -283,6 +291,28 @@ describe('handleRoom', () => {
     expect(items[0]).not.toHaveProperty('attachments');
     expect(items[0]).not.toHaveProperty('script');
     expect(res.body.facets).toMatchObject({ counts: { 'Aguardando Victor': 1 }, total: 1 });
+  });
+
+  it('list da Gravação: roteiro aprovado que ainda não teve o vídeo enviado (Lead Magnet não grava)', async () => {
+    const GRAVADO = '55555555-5555-4555-8555-555555555555';
+    const LM = '66666666-6666-4666-8666-666666666666';
+    const roteiro = (id: string, over: Partial<ItemRow> = {}) => row({ id, content_kind: 'roteiro', origin_bot: 'Showrunner', status: 'Aprovado', ...over });
+    const deps = fakeDeps({
+      listItems: vi.fn(async () => [roteiro(ID), roteiro(GRAVADO), roteiro(LM, { origin_bot: 'Lead Magnet' })]),
+      facetRows: vi.fn(async () => [
+        { id: ID, status: 'Aprovado', content_kind: 'roteiro', origin_bot: 'Showrunner', platform: 'Instagram' },
+        { id: GRAVADO, status: 'Aprovado', content_kind: 'roteiro', origin_bot: 'Showrunner', platform: 'Instagram' },
+        { id: LM, status: 'Aprovado', content_kind: 'roteiro', origin_bot: 'Lead Magnet', platform: 'LinkedIn' },
+        { id: CHILD, status: 'Aprovado', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', platform: 'Instagram' },
+        { id: PARENT, status: 'Aguardando Victor', content_kind: 'roteiro', origin_bot: 'Showrunner', platform: 'Instagram' },
+      ]),
+      recordedItemIds: vi.fn(async () => [GRAVADO]),
+    });
+    const res = await call({ action: 'list', queue: 'gravacao', platform: 'Instagram' }, deps);
+    expect(res.status).toBe(200);
+    expect(deps.listItems).toHaveBeenCalledWith({ status: 'Aprovado', content_kind: 'roteiro', platform: 'Instagram' }, LIST_LIMIT);
+    expect((res.body.items as Array<{ id: string }>).map((i) => i.id)).toEqual([ID]);
+    expect(res.body.facets).toMatchObject({ counts: { Aprovado: 4, 'Aguardando Victor': 1 }, total: 5, to_record: 1 });
   });
 
   it('list vazia não consulta revisões nem assina nada', async () => {
