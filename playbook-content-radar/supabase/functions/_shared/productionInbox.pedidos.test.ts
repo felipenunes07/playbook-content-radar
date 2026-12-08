@@ -142,6 +142,20 @@ describe('productionInbox: requests', () => {
     expect(p5.recording).toEqual({ path: PERDIDO, url: null, mime: 'video/mp4', expires_in: SIGNED_URL_TTL_SECONDS });
   });
 
+  it('Reels Editor: vídeo grande vem pelo link do Drive, com link de download direto e sem assinar nada', async () => {
+    const DRIVE = 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQr/view';
+    const { deps, signed } = fakeDeps([
+      row(6, { request_id: 'p6', target_kind: 'reels_editado', target_bot: 'Reels Editor', recording_path: null, recording_url: DRIVE }),
+    ]);
+    const res = await call(deps, { action: 'requests', since: '2026-12-01' }, KEY_EDITOR);
+    expect(signed).toEqual([]);
+    expect((res.body.items as any[])[0].recording).toEqual({
+      source: 'drive',
+      url: DRIVE,
+      download_url: 'https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOpQr&export=download&confirm=t',
+    });
+  });
+
   it('pedido sem vídeo não ganha campo recording nem assina nada', async () => {
     const { deps, signed } = fakeDeps();
     const res = await call(deps, { action: 'requests', since: '2026-12-01' });

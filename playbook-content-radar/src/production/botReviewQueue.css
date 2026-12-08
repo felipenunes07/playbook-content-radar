@@ -530,3 +530,10 @@
   .idea-production-workspace.brq .brq-revision-note{flex-wrap:wrap}
   .idea-production-workspace.brq .brq-revision-note>span{flex-basis:calc(100% - 30px)}
 }
+/* Gravação grande: link do Drive no lugar do upload */
+.idea-production-workspace.brq .brq-derivative-actions{display:flex;flex-direction:column;align-items:stretch;gap:6px}
+.idea-production-workspace.brq .brq-drive-link{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.idea-production-workspace.brq .brq-drive-link label{color:var(--linkedin-dark-gray);font-size:12px;font-weight:800}
+.idea-production-workspace.brq .brq-drive-link-row{display:flex;gap:8px;align-items:center}
+.idea-production-workspace.brq .brq-drive-link input{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--linkedin-light-gray);border-radius:8px;background:var(--li-bg-light);color:var(--linkedin-dark-gray);font-size:13px}
+.idea-production-workspace.brq .brq-drive-link input:focus{outline:0;border-color:var(--linkedin-blue);box-shadow:0 0 0 3px var(--linkedin-blue-light)}

@@ -15,7 +15,7 @@ import {
   DECIDABLE_STATUSES, DECISION_LABELS, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff,
-  PROGRESS_LABELS, RECORDING_KIND, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
+  PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
   returnedLabel, revisionNotice,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
@@ -537,8 +537,10 @@ function Related({ parent, childItems, onOpenItem }) {
 // "Avisar o bot de novo" (ex.: pedido de antes das rotinas, ou aviso que falhou).
 // Reels editado é diferente: o Victor grava o roteiro e sobe o vídeo aqui; o
 // pedido só existe com o vídeo, e o Reels Editor edita a partir dele.
-export function DerivativeRequests({ derivatives, currentUser, busy, notice, onRequest, onNotify, onOpenItem, onRecord, onCancelUpload, upload, botProgress }) {
+export function DerivativeRequests({ derivatives, currentUser, busy, notice, onRequest, onNotify, onOpenItem, onRecord, onRecordLink, onCancelUpload, upload, botProgress }) {
   const [note, setNote] = useState('');
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [link, setLink] = useState('');
   const fileInput = useRef(null);
   if (!derivatives?.length) return null;
   const blocked = requestBlock(currentUser);
@@ -549,7 +551,16 @@ export function DerivativeRequests({ derivatives, currentUser, busy, notice, onR
   const record = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = ''; // escolher o mesmo arquivo de novo dispara outra vez
+    if (file && onRecordLink && file.size > RECORDING_MAX_BYTES) setLinkOpen(true); // grande demais: vai pelo Drive
     if (file && onRecord && await onRecord(file, note)) setNote('');
+  };
+  const sendLink = async (event) => {
+    event.preventDefault();
+    if (onRecordLink && await onRecordLink(link, note)) {
+      setNote('');
+      setLink('');
+      setLinkOpen(false);
+    }
   };
   return (
     <section className="ipw-angle-block brq-derivatives" aria-label="Criar a partir deste roteiro">
@@ -577,7 +588,9 @@ export function DerivativeRequests({ derivatives, currentUser, busy, notice, onR
                 <strong>{label}</strong>
                 {state === 'free' && !isRecording && <small>{d.target_bot} monta e entrega aqui</small>}
                 {state === 'free' && isRecording && !uploading && (
-                  <small>Grave o roteiro e envie o vídeo (MP4 ou MOV, até 50 MB). O {d.target_bot} edita e entrega aqui.</small>
+                  <small>
+                    Grave o roteiro e envie o vídeo (MP4 ou MOV, até 50 MB){onRecordLink ? ' ou cole o link do Google Drive' : ''}. O {d.target_bot} edita e entrega aqui.
+                  </small>
                 )}
                 {uploading && (
                   <>
@@ -595,7 +608,22 @@ export function DerivativeRequests({ derivatives, currentUser, busy, notice, onR
                   </small>
                 )}
                 {state === 'requested' && d.recording?.url && (
-                  <a className="ipw-inline-link" href={d.recording.url} target="_blank" rel="noreferrer noopener">Ver o vídeo enviado <ExternalLink size={12} /></a>
+                  <a className="ipw-inline-link" href={d.recording.url} target="_blank" rel="noreferrer noopener">
+                    {d.recording.drive ? 'Ver o vídeo no Drive' : 'Ver o vídeo enviado'} <ExternalLink size={12} />
+                  </a>
+                )}
+                {isRecording && state === 'free' && !uploading && linkOpen && onRecordLink && !blocked && (
+                  <form className="brq-drive-link" onSubmit={sendLink}>
+                    <label htmlFor="brq-drive-link">Link do vídeo no Google Drive</label>
+                    <small>No Drive: Compartilhar → Acesso geral “Qualquer pessoa com o link” → Copiar link.</small>
+                    <span className="brq-drive-link-row">
+                      <input id="brq-drive-link" type="url" inputMode="url" value={link} onChange={(e) => setLink(e.target.value)}
+                        placeholder="https://drive.google.com/file/d/…" disabled={Boolean(busy)} autoFocus />
+                      <button type="submit" className="brq-btn is-request" disabled={Boolean(busy) || !link.trim()}>
+                        {busy === RECORDING_KIND ? <Loader2 size={14} className="brq-spin" /> : <Send size={14} />} Enviar link
+                      </button>
+                    </span>
+                  </form>
                 )}
                 {isRecording && state === 'free' && (
                   <input ref={fileInput} type="file" hidden accept="video/mp4,video/quicktime,.mp4,.mov" aria-label="Escolher o vídeo gravado" onChange={record} />
@@ -613,10 +641,18 @@ export function DerivativeRequests({ derivatives, currentUser, busy, notice, onR
                 </button>
               )}
               {state === 'free' && isRecording && !uploading && (
-                <button type="button" className="brq-btn is-request" disabled={Boolean(blocked || busy || !onRecord)} title={blocked || undefined}
-                  onClick={() => fileInput.current?.click()}>
-                  <Upload size={14} /> Enviar vídeo gravado
-                </button>
+                <span className="brq-derivative-actions">
+                  <button type="button" className="brq-btn is-request" disabled={Boolean(blocked || busy || !onRecord)} title={blocked || undefined}
+                    onClick={() => fileInput.current?.click()}>
+                    <Upload size={14} /> Enviar vídeo gravado
+                  </button>
+                  {onRecordLink && !linkOpen && (
+                    <button type="button" className="brq-btn is-nudge" disabled={Boolean(blocked || busy)} title={blocked || undefined}
+                      onClick={() => setLinkOpen(true)}>
+                      <Link2 size={13} /> Colar link do Drive
+                    </button>
+                  )}
+                </span>
               )}
               {state === 'free' && !isRecording && (
                 <button type="button" className="brq-btn is-request" disabled={Boolean(blocked || busy)} title={blocked || undefined}
@@ -962,6 +998,34 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     }
   };
 
+  // Vídeo acima do limite do Storage: o link do arquivo no Drive vira o pedido.
+  const sendRecordingLink = async (raw, note) => {
+    if (!data?.item || requesting) return false;
+    const url = driveFileLink(raw);
+    if (!url) {
+      setRequestNotice({ tone: 'error', text: 'Cole o link de um arquivo do Google Drive (Compartilhar → Copiar link), não de uma pasta.' });
+      return false;
+    }
+    setRequesting(RECORDING_KIND);
+    setRequestNotice(null);
+    try {
+      const res = await api.requestRecordingLink(recordingLinkPayload(data.item, url, note, currentUser));
+      const r = res?.request || {};
+      let text;
+      if (res?.created === false) text = `Este roteiro já tinha vídeo enviado em ${formatDateTime(r.created_at)}. Nada mudou.`;
+      else if (res?.notified) text = `Link enviado e o ${r.target_bot} foi avisado.`;
+      else text = `Link enviado. O ${r.target_bot} vai ver na próxima consulta.`;
+      setRequestNotice({ tone: 'ok', text });
+      await load();
+      return true;
+    } catch (err) {
+      setRequestNotice({ tone: 'error', text: err?.message || 'Não consegui enviar o link. Tente de novo.' });
+      return false;
+    } finally {
+      setRequesting(null);
+    }
+  };
+
   // Reenvia o aviso de um pedido aberto. Não recarrega: o pedido não muda.
   const notifyRequest = async (entry) => {
     if (!entry?.request || requesting) return;
@@ -1075,7 +1139,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             {item.content_kind === 'roteiro' && (
               <DerivativeRequests derivatives={data.derivatives} currentUser={currentUser} busy={requesting}
                 notice={requestNotice} onRequest={requestDerivative} onNotify={notifyRequest} onOpenItem={onOpenItem}
-                onRecord={api.recordingUpload ? sendRecording : null} onCancelUpload={() => uploadAbort.current?.abort()}
+                onRecord={api.recordingUpload ? sendRecording : null}
+                onRecordLink={api.requestRecordingLink ? sendRecordingLink : null} onCancelUpload={() => uploadAbort.current?.abort()}
                 upload={upload} botProgress={item?.progress} />
             )}
             <LinkList title="Fontes" items={item.source_links} render={(l, i) => {

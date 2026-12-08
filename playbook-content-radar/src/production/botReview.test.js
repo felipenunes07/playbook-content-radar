@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
   versionDiff, youtubeId, decisionToast, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
-  RECORDING_KIND, RECORDING_MAX_BYTES, recordingMime, recordingPayload, recordingProblem,
+  RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
 } from './botReview.js';
 
 describe('links e embeds', () => {
@@ -232,7 +232,7 @@ describe('gravação do Victor (vídeo para o Reels Editor)', () => {
     expect(recordingProblem(file('a.webm', MB, 'video/webm'))).toBe('O vídeo precisa ser MP4 ou MOV.');
     expect(recordingProblem(file('a.mp4', 0, 'video/mp4'))).toBe('O arquivo está vazio.');
     expect(recordingProblem(file('a.mp4', 50 * MB + 1, 'video/mp4')))
-      .toBe('O vídeo tem 51 MB e o limite é 50 MB. Exporte em 1080p ou corte o vídeo e envie de novo.');
+      .toBe('O vídeo tem 51 MB e o limite de envio é 50 MB. Suba no Google Drive e cole o link abaixo.');
     expect(recordingProblem(file('a.mov', 50 * MB, ''))).toBeNull();
   });
 
@@ -240,5 +240,22 @@ describe('gravação do Victor (vídeo para o Reels Editor)', () => {
     expect(recordingPayload({ id: 'r1' }, 'recordings/r1/x.mp4', '  ', 'Victor'))
       .toEqual({ item_id: 'r1', recording_path: 'recordings/r1/x.mp4', comment: null, reviewer: 'Victor' });
     expect(recordingPayload({ id: 'r1' }, 'recordings/r1/x.mp4', ' Corta ', 'Felipe').comment).toBe('Corta');
+  });
+
+  it('driveFileLink: os jeitos de compartilhar um arquivo do Drive viram o link padrão; pasta e outro site, null', () => {
+    const DRIVE = 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQr/view';
+    for (const raw of [DRIVE, `${DRIVE}?usp=sharing`, ' https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQr ',
+      'https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQr', 'https://drive.google.com/uc?id=1AbCdEfGhIjKlMnOpQr&export=download']) {
+      expect(driveFileLink(raw)).toBe(DRIVE);
+    }
+    for (const raw of ['https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQr', 'https://youtube.com/watch?v=x',
+      'http://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQr/view', 'https://drive.google.com.evil.com/file/d/1AbCdEfGhIjKlMnOpQr', '', null]) {
+      expect(driveFileLink(raw)).toBeNull();
+    }
+  });
+
+  it('recordingLinkPayload: o link padrão e a observação limpa', () => {
+    expect(recordingLinkPayload({ id: 'r1' }, 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQr/view', ' Corta ', 'Victor'))
+      .toEqual({ item_id: 'r1', recording_url: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQr/view', comment: 'Corta', reviewer: 'Victor' });
   });
 });

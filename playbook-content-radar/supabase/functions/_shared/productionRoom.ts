@@ -101,6 +101,8 @@ export type DerivativeInput = {
 export type NotifyInput = { request_id: string; reviewer: string };
 export type RecordingUploadInput = { item_id: string; mime: string; size: number; reviewer: string };
 export type RecordingInput = { item_id: string; recording_path: string; comment: string | null; reviewer: string };
+/** Vídeo acima do limite do Storage: o Victor cola o link do arquivo no Drive. */
+export type RecordingLinkInput = { item_id: string; recording_url: string; comment: string | null; reviewer: string };
 export type EditInput = {
   id: string;
   version: number;
@@ -117,10 +119,11 @@ export type RoomRequest =
   | ({ action: 'notify_request' } & NotifyInput)
   | ({ action: 'recording_upload' } & RecordingUploadInput)
   | ({ action: 'request_recording' } & RecordingInput)
+  | ({ action: 'request_recording_link' } & RecordingLinkInput)
   | { action: 'news'; since: string }
   | ({ action: 'edit' } & EditInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'news', 'edit'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'news', 'edit'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform'],
   get: ['id'],
@@ -129,6 +132,7 @@ const FIELDS: Record<string, string[]> = {
   notify_request: ['request_id', 'reviewer'],
   recording_upload: ['item_id', 'mime', 'size', 'reviewer'],
   request_recording: ['item_id', 'recording_path', 'comment', 'reviewer'],
+  request_recording_link: ['item_id', 'recording_url', 'comment', 'reviewer'],
   news: ['since'],
   edit: ['id', 'version', 'script', 'caption', 'editor'],
 };
@@ -255,6 +259,16 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     return { action, item_id: itemId, recording_path: path, comment, reviewer: reviewerOf(body) };
   }
 
+  if (action === 'request_recording_link') {
+    const itemId = uuid(body.item_id, 'item_id');
+    const url = driveFileUrl(body.recording_url);
+    if (!url) {
+      throw new RoomError('recording_url deve ser o link de um arquivo do Google Drive (Compartilhar → Copiar link), com acesso "Qualquer pessoa com o link"');
+    }
+    const comment = optionalComment(body);
+    return { action, item_id: itemId, recording_url: url, comment, reviewer: reviewerOf(body) };
+  }
+
   // review e edit
   const id = uuid(body.id);
   const version = currentVersion(body.version);
@@ -293,6 +307,25 @@ function tooLarge(bytes: number): string {
 /** Path que recording_upload gera para este roteiro: recordings/<roteiro>/<uuid>.<mp4|mov>. */
 function recordingPathOf(itemId: string): RegExp {
   return new RegExp(`^recordings/${itemId}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(mp4|mov)$`);
+}
+
+/**
+ * Link de arquivo do Drive no formato padrão (…/file/d/<id>/view), ou null.
+ * Aceita /file/d/<id>, open?id= e uc?id=; recusa pasta e outro host.
+ */
+export function driveFileUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || url.hostname !== 'drive.google.com') return null;
+  const id = url.pathname.match(/^\/file\/d\/([A-Za-z0-9_-]+)(\/[\w-]*)?$/)?.[1]
+    ?? (/^\/(open|uc)$/.test(url.pathname) ? url.searchParams.get('id') : null);
+  if (!id || !/^[A-Za-z0-9_-]{10,}$/.test(id)) return null;
+  return `https://drive.google.com/file/d/${id}/view`;
 }
 
 const recordingMime = (path: string) => (path.endsWith('.mov') ? 'video/quicktime' : 'video/mp4');
@@ -367,6 +400,8 @@ export type RequestRow = {
   created_at: string;
   /** Só no pedido de Reels editado: o vídeo que o Victor subiu. */
   recording_path?: string | null;
+  /** Ou, para vídeo grande demais para o Storage: o link do Drive. */
+  recording_url?: string | null;
   created?: boolean;
 };
 export type FacetRow = { status: string; content_kind: string | null; origin_bot: string | null; platform: string | null };
@@ -809,6 +844,8 @@ export type RoomDeps = {
   statObject(path: string): Promise<StoredObject | null>;
   /** Chama public.request_recording_edit (idempotente). Erro do banco sobe com `code`. */
   requestRecording(input: RecordingInput): Promise<RequestRow & { created: boolean }>;
+  /** Chama public.request_recording_link (idempotente). Erro do banco sobe com `code`. */
+  requestRecordingLink(input: RecordingLinkInput): Promise<RequestRow & { created: boolean }>;
 };
 
 export type RoomResponse = { status: number; body: Record<string, unknown> };
@@ -873,6 +910,7 @@ const requestSummary = (r: RequestRow) => ({
   requested_by: r.requested_by,
   created_at: r.created_at,
   ...(r.recording_path ? { recording_path: r.recording_path } : {}),
+  ...(r.recording_url ? { recording_url: r.recording_url } : {}),
 });
 
 /**
@@ -895,9 +933,13 @@ export function derivativesOf(item: ItemRow, children: ItemRow[], requests: Requ
   // A gravação do Victor: a linha leva o vídeo que ele subiu, para assistir.
   const recording = line(RECORDING_KIND, RECORDING_BOT);
   const path = recording.request?.recording_path;
+  const drive = recording.request?.recording_url;
   return [
     ...DERIVATIVE_KINDS.map((kind) => line(kind, DERIVATIVE_BOTS[kind])),
-    { ...recording, recording: path ? { path, url: signed[path] ?? null } : null },
+    {
+      ...recording,
+      recording: path ? { path, url: signed[path] ?? null } : drive ? { url: drive, drive: true } : null,
+    },
   ];
 }
 
@@ -1145,6 +1187,10 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
     case 'request_recording': {
       const { action: _action, ...rest } = req;
       return await requestRecording(deps, rest);
+    }
+    case 'request_recording_link': {
+      const { action: _action, ...rest } = req;
+      return await saveRequest(deps, rest.item_id, () => deps.requestRecordingLink(rest));
     }
     case 'notify_request': {
       const { action: _action, ...rest } = req;
