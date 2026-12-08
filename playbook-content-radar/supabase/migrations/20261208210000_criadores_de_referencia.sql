@@ -31,6 +31,8 @@ create policy "anon adiciona reference_creators" on public.reference_creators
 drop policy if exists "anon edita reference_creators" on public.reference_creators;
 create policy "anon edita reference_creators" on public.reference_creators
   for update to anon using (true) with check (true);
+-- O Supabase dá tudo ao anon/authenticated em tabela nova; fica só o previsto.
+revoke all on public.reference_creators from anon, authenticated;
 grant select, insert, update on public.reference_creators to anon;
 
 -- Os 5 de hoje. Ben AI fica pausado até alguém confirmar o perfil dele.

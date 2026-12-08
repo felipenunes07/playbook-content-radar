@@ -9,8 +9,11 @@ const MIGRACAO = read('../migrations/20261208210000_criadores_de_referencia.sql'
 
 const PAPEIS = `
   create role anon nologin;
+  create role authenticated nologin;
   create role service_role nologin bypassrls;
-  grant usage on schema public to anon, service_role;
+  grant usage on schema public to anon, authenticated, service_role;
+  -- Igual ao Supabase: tabela nova em public nasce com tudo liberado para anon/authenticated.
+  alter default privileges in schema public grant all on tables to anon, authenticated;
 `;
 
 describe('migração — criadores de referência', { timeout: 30_000 }, () => {
@@ -60,5 +63,6 @@ describe('migração — criadores de referência', { timeout: 30_000 }, () => {
     expect((await db.query("select ativo, observacao from public.reference_creators where handle = 'fulano'")).rows)
       .toEqual([{ ativo: false, observacao: 'pausado' }]);
     await expect(db.query("delete from public.reference_creators where handle = 'fulano'")).rejects.toThrow();
+    await expect(db.query('truncate public.reference_creators')).rejects.toThrow();
   });
 });
