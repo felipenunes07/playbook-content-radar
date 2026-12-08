@@ -13,7 +13,7 @@ import './ideaProduction.css';
 import './botReviewQueue.css';
 import {
   DECIDABLE_STATUSES, DECISION_LABELS, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
-  canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, formatDay, formatViews, groupMedia, hostLabel,
+  canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
   returnedLabel, revisionNotice,
@@ -49,6 +49,7 @@ function mediaHint(card) {
   if (card.media_kind === 'carousel') return `${card.media_count} imagens`;
   if (card.media_kind === 'image') return 'Imagem';
   if (card.media_kind === 'link') return 'Link';
+  if (card.media_kind === 'document') return 'PDF';
   return 'Só texto';
 }
 
@@ -284,18 +285,39 @@ function LinkEmbed({ attachment, kind, title }) {
   );
 }
 
+function DocumentPreview({ documents }) {
+  return (
+    <section className="brq-documents" aria-label="PDF entregue pelo bot">
+      {documents.map((d, i) => {
+        const src = mediaSrc(d);
+        const size = fileSizeLabel(d.size);
+        return (
+          <div key={d.path || i} className="brq-document">
+            {src ? <iframe src={src} title={`PDF ${i + 1}`} loading="lazy" /> : <Missing />}
+            <div className="brq-document-bar">
+              <span><FileText size={13} /> PDF {documents.length > 1 ? i + 1 : ''}{size && <small>{size}</small>}</span>
+              {src && <a href={src} target="_blank" rel="noreferrer noopener"><ExternalLink size={13} /> Abrir o PDF</a>}
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
 export function MediaPreview({ attachments, kind, title }) {
-  const { videos, images: allImages, links } = groupMedia(attachments);
+  const { videos, images: allImages, documents, links } = groupMedia(attachments);
   // Reels: a capa aparece no próprio vídeo, antes do play, e não como imagem solta.
   const cover = videos.length ? allImages.find((a) => a.role === 'cover' || a.role === 'cover_suggestion') : null;
   const images = cover ? allImages.filter((a) => a !== cover) : allImages;
-  if (!videos.length && !images.length && !links.length) {
+  if (!videos.length && !images.length && !documents.length && !links.length) {
     return <div className="ipw-original-copy">{kind === 'roteiro' ? 'Roteiro: sem mídia, só texto.' : 'O bot ainda não enviou a mídia.'}</div>;
   }
   return (
     <div className="brq-preview">
       {videos.map((v, i) => <VideoPlayer key={v.path || i} attachment={v} poster={i === 0 ? mediaSrc(cover) : null} />)}
       {images.length > 0 && <Carousel key={images[0]?.path || images[0]?.url} images={images} />}
+      {documents.length > 0 && <DocumentPreview documents={documents} />}
       {links.map((l, i) => <LinkEmbed key={l.url || i} attachment={l} kind={kind} title={title} />)}
     </div>
   );
@@ -310,6 +332,7 @@ function MiniMedia({ list }) {
         const src = mediaSrc(a);
         if (a.kind === 'video') return <VideoPlayer key={i} attachment={a} compact />;
         if (a.kind === 'image') return src ? <img key={i} src={src} alt={`Imagem ${i + 1}`} loading="lazy" /> : <Missing key={i} />;
+        if (a.kind === 'document') return src ? <a key={i} href={src} target="_blank" rel="noreferrer noopener">PDF</a> : <Missing key={i} />;
         const href = safeHref(a.url);
         return href ? <a key={i} href={href} target="_blank" rel="noreferrer noopener">{hostLabel(href)}</a> : null;
       })}

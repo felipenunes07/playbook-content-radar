@@ -25,6 +25,8 @@ export const MIME_EXT: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
+  'image/gif': 'gif',
+  'application/pdf': 'pdf',
 };
 
 const FILE_EXTS: Record<string, string[]> = {
@@ -32,7 +34,15 @@ const FILE_EXTS: Record<string, string[]> = {
   'image/jpeg': ['jpg', 'jpeg'],
   'image/png': ['png'],
   'image/webp': ['webp'],
+  'image/gif': ['gif'],
+  'application/pdf': ['pdf'],
 };
+
+/** O kind que cada arquivo leva em attachments. PDF é documento (o material do lead magnet, por exemplo). */
+export const ATTACHMENT_KINDS = ['image', 'video', 'document'] as const;
+type AttachmentKind = typeof ATTACHMENT_KINDS[number];
+const kindForMime = (mime: string): AttachmentKind =>
+  mime === 'video/mp4' ? 'video' : mime === 'application/pdf' ? 'document' : 'image';
 
 const LIMITS = {
   code: 40,
@@ -234,7 +244,7 @@ export type AttachmentRole = typeof ATTACHMENT_ROLES[number];
 export type FileToAttach = {
   path: string;
   order: number;
-  kind: 'image' | 'video';
+  kind: AttachmentKind;
   role?: AttachmentRole;
   width?: number;
   height?: number;
@@ -320,11 +330,13 @@ function parseItem(raw: unknown): UpsertItem {
 function parseFile(raw: unknown, label: string): FileToAttach {
   if (!isObj(raw)) throw new InboxError(`${label} deve ser um objeto`);
   if (typeof raw.path !== 'string' || !raw.path.trim()) throw new InboxError(`${label}.path é obrigatório`);
-  if (raw.kind !== 'image' && raw.kind !== 'video') throw new InboxError(`${label}.kind deve ser 'image' ou 'video'`);
+  if (!(ATTACHMENT_KINDS as readonly unknown[]).includes(raw.kind)) {
+    throw new InboxError(`${label}.kind deve ser um destes: ${ATTACHMENT_KINDS.join(', ')}`);
+  }
   const file: FileToAttach = {
     path: raw.path.trim(),
     order: int(raw, 'order', 0, LIMITS.order, true)!,
-    kind: raw.kind,
+    kind: raw.kind as AttachmentKind,
   };
   if (raw.role !== undefined && raw.role !== null) {
     if (!(ATTACHMENT_ROLES as readonly unknown[]).includes(raw.role)) {
@@ -480,7 +492,7 @@ export function uploadPath(itemId: string, version: number, uuid: string, mime: 
 
 /** O path tem que ser exatamente um que request_upload gera para este item. */
 export function pathBelongsToItem(path: string, itemId: string): boolean {
-  const match = new RegExp(`^items/(${UUID})/v[1-9][0-9]{0,5}/${UUID}\\.(mp4|jpg|png|webp)$`).exec(path);
+  const match = new RegExp(`^items/(${UUID})/v[1-9][0-9]{0,5}/${UUID}\\.(${Object.values(MIME_EXT).join('|')})$`).exec(path);
   return !!match && match[1] === itemId.toLowerCase();
 }
 
@@ -823,7 +835,7 @@ export async function handleInbox(
             return fail(403, `path ${file.path} não é deste item; use o path devolvido por request_upload`);
           }
           const mime = mimeForPath(file.path);
-          if ((file.kind === 'video') !== (mime === 'video/mp4')) {
+          if (file.kind !== kindForMime(mime)) {
             return fail(400, `kind '${file.kind}' não combina com o arquivo ${file.path}`);
           }
           const stored = await deps.statObject(file.path);

@@ -15,6 +15,9 @@ import { TEAM_MEMBERS } from '../teamConfig.js';
 // Vídeo de exemplo público (MDN, licença CC0).
 const MP4 = 'https://developer.mozilla.org/shared-assets/videos/flower.mp4';
 const YT = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
+// PDF e GIF de exemplo públicos (amostra do pdf.js; Wikimedia Commons).
+const PDF = 'https://mozilla.github.io/pdf.js/web/compressed.tracemonkey-pldi-09.pdf';
+const GIF = 'https://upload.wikimedia.org/wikipedia/commons/2/2c/Rotating_earth_%28large%29.gif';
 
 const SLIDE_COLORS = ['#0a66c2', '#142033', '#0d8a5c', '#b25e00', '#5b3aa8', '#c8372b', '#0a66c2'];
 const SLIDE_TEXT = [
@@ -50,6 +53,7 @@ const ids = {
   avatar: '66666666-6666-4666-8666-666666666666',
   r03tweet: '77777777-7777-4777-8777-777777777777',
   roteiro05: '88888888-8888-4888-8888-888888888888',
+  leadMagnet: '99999999-9999-4999-8999-999999999990',
 };
 
 const ago = (h) => new Date(Date.now() - h * 3600_000).toISOString();
@@ -124,6 +128,17 @@ function seed() {
       status: 'Ajustar', platform: 'Instagram', version: 1, publish_date: null, created_at: ago(20), updated_at: ago(18), parent_id: null,
       script: null, caption: '3 prompts que eu uso todo dia.', source_links: [], inspiration: [],
       attachments: [stored('items/r04/v1/avatar.mp4', MP4, { kind: 'video', mime: 'video/mp4', order: 0 })],
+    },
+    {
+      id: ids.leadMagnet, code: 'LM-0A1B2C3D', content_kind: 'roteiro', origin_bot: 'Lead Magnet', title: 'LM - Guia do SDR com IA',
+      status: 'Aguardando Victor', platform: 'LinkedIn', version: 1, publish_date: null, created_at: ago(2), updated_at: ago(2), parent_id: null,
+      script: 'Guia do SDR com IA\n\n1. Monte a lista com o ICP.\n2. Escreva a primeira mensagem com o contexto do lead.\n3. Siga em 3 toques.',
+      caption: 'Montei o guia que eu queria ter quando comecei a prospectar com IA.\n\nComente SDR que eu te mando.',
+      source_links: [{ url: 'https://www.linkedin.com/posts/exemplo', label: 'Post original' }], inspiration: [],
+      attachments: [
+        stored('items/lm/v1/guia.pdf', PDF, { kind: 'document', mime: 'application/pdf', size: 1_016_315, order: 0 }),
+        stored('items/lm/v1/demo.gif', GIF, { kind: 'image', mime: 'image/gif', order: 1 }),
+      ],
     },
     {
       id: ids.tweet, code: 'T07', content_kind: 'post_tweet', origin_bot: 'Carrossel Twitter', title: 'T07 - "IA não substitui dev"',

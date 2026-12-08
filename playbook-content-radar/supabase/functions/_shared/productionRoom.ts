@@ -458,9 +458,11 @@ export function coverSource(item: Pick<ItemRow, 'attachments' | 'cover_path'>): 
   return withCover ? { url: withCover.cover_url as string } : null;
 }
 
-export function mediaKind(atts: Attachment[]): 'video' | 'carousel' | 'image' | 'link' | 'none' {
+export function mediaKind(atts: Attachment[]): 'video' | 'document' | 'carousel' | 'image' | 'link' | 'none' {
   if (!atts.length) return 'none';
   if (atts.some((a) => a.kind === 'video')) return 'video';
+  // PDF (o material do lead magnet): as imagens que vêm junto são apoio.
+  if (atts.some((a) => a.kind === 'document')) return 'document';
   const images = atts.filter((a) => a.kind === 'image').length;
   if (images > 1) return 'carousel';
   if (images === 1) return 'image';

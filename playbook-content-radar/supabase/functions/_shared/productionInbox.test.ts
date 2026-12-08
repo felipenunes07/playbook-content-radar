@@ -255,9 +255,19 @@ describe('productionInbox: request_upload', () => {
   });
 
   it('mime fora do bucket é recusado', () => {
-    for (const mime of ['video/quicktime', 'image/gif', 'application/pdf', 'text/html', undefined]) {
+    for (const mime of ['video/quicktime', 'text/html', 'application/zip', undefined]) {
       rejects({ ...upload, mime, file_name: 'a.mov' }, /mime não aceito/);
     }
+  });
+
+  it('GIF e PDF entram, cada um com a sua extensão', async () => {
+    for (const [mime, fileName, ext] of [['image/gif', 'demo.GIF', 'gif'], ['application/pdf', 'material.pdf', 'pdf']]) {
+      const { deps } = fakeDeps({ item: ownItem() });
+      const res = await call(deps, { ...upload, mime, file_name: fileName });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ path: `items/${ITEM_ID}/v1/${FILE_UUID}.${ext}`, headers: { 'content-type': mime } });
+    }
+    rejects({ ...upload, mime: 'application/pdf', file_name: 'material.png' }, /terminar em \.pdf/);
   });
 
   it('tamanho acima de 50 MB, zero ou não inteiro é recusado', () => {
@@ -380,6 +390,26 @@ describe('productionInbox: attach_file', () => {
       expect(pathBelongsToItem(bad, ITEM_ID)).toBe(false);
     }
     expect(pathBelongsToItem(uploadPath(ITEM_ID, 3, FILE_UUID, 'image/webp'), ITEM_ID)).toBe(true);
+    expect(pathBelongsToItem(uploadPath(ITEM_ID, 1, FILE_UUID, 'image/gif'), ITEM_ID)).toBe(true);
+    expect(pathBelongsToItem(uploadPath(ITEM_ID, 1, FILE_UUID, 'application/pdf'), ITEM_ID)).toBe(true);
+  });
+
+  it('PDF entra como documento (kind document) e GIF como imagem', async () => {
+    const pdf = `items/${ITEM_ID}/v1/${FILE_UUID}.pdf`;
+    const { deps, calls } = fakeDeps({ item: ownItem(), objects: { [pdf]: { size: 2_000_000, mime: 'application/pdf' } } });
+    const res = await call(deps, { action: 'attach_file', ...key, path: pdf, order: 0, kind: 'document' });
+    expect(res.status).toBe(200);
+    expect(calls[0].item.append_attachments).toEqual([{ kind: 'document', provider: 'storage', path: pdf, mime: 'application/pdf', size: 2_000_000, order: 0, width: null, height: null }]);
+    expect((await call(deps, { action: 'attach_file', ...key, path: pdf, order: 0, kind: 'image' })).status).toBe(400);
+
+    const gif = `items/${ITEM_ID}/v1/${FILE_UUID}.gif`;
+    const gifDeps = fakeDeps({ item: ownItem(), objects: { [gif]: { size: 900_000, mime: 'image/gif' } } });
+    expect((await call(gifDeps.deps, { action: 'attach_file', ...key, path: gif, order: 0, kind: 'image' })).status).toBe(200);
+    expect((await call(gifDeps.deps, { action: 'attach_file', ...key, path: gif, order: 0, kind: 'document' })).status).toBe(400);
+  });
+
+  it('opção de capa não pode ser PDF', () => {
+    rejects({ action: 'attach_file', ...key, path: `items/${ITEM_ID}/v1/${FILE_UUID}.pdf`, order: 0, kind: 'document', role: 'cover_option' }, /opção de capa precisa ser imagem/);
   });
 
   it('arquivo que não foi enviado → 404', async () => {

@@ -33,6 +33,12 @@ describe('links e embeds', () => {
     expect(g.images.map((a) => a.path)).toEqual(['a', 'b']);
     expect(g.videos).toHaveLength(1);
   });
+
+  it('groupMedia separa os PDFs (kind document)', () => {
+    const g = groupMedia([{ kind: 'document', order: 0, path: 'm.pdf' }, { kind: 'image', order: 1, path: 'a.gif' }]);
+    expect(g.documents.map((a) => a.path)).toEqual(['m.pdf']);
+    expect(g.images.map((a) => a.path)).toEqual(['a.gif']);
+  });
 });
 
 describe('decisão', () => {
