@@ -69,26 +69,46 @@ export class InboxError extends Error {
 // ─── autenticação ───────────────────────────────────────────────────────────
 
 /** Lê BOT_INBOX_KEYS = {"<chave>":"<nome do bot>"}. Chave curta é recusada. */
-export function parseBotKeys(raw: string | undefined | null): Array<[string, string]> {
-  if (!raw) throw new InboxError('BOT_INBOX_KEYS não configurado no servidor', 500);
+export function parseBotKeys(raw: string | undefined | null, name = 'BOT_INBOX_KEYS'): Array<[string, string]> {
+  if (!raw) throw new InboxError(`${name} não configurado no servidor`, 500);
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new InboxError('BOT_INBOX_KEYS não é um JSON válido', 500);
+    throw new InboxError(`${name} não é um JSON válido`, 500);
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new InboxError('BOT_INBOX_KEYS precisa ser um objeto {"chave":"bot"}', 500);
+    throw new InboxError(`${name} precisa ser um objeto {"chave":"bot"}`, 500);
   }
   const entries = Object.entries(parsed as Record<string, unknown>);
-  if (!entries.length) throw new InboxError('BOT_INBOX_KEYS está vazio', 500);
+  if (!entries.length) throw new InboxError(`${name} está vazio`, 500);
   for (const [key, bot] of entries) {
-    if (key.length < 24) throw new InboxError('BOT_INBOX_KEYS tem chave com menos de 24 caracteres', 500);
+    if (key.length < 24) throw new InboxError(`${name} tem chave com menos de 24 caracteres`, 500);
     if (typeof bot !== 'string' || !bot.trim() || bot.length > 60) {
-      throw new InboxError('BOT_INBOX_KEYS tem nome de bot inválido', 500);
+      throw new InboxError(`${name} tem nome de bot inválido`, 500);
     }
   }
   return entries.map(([key, bot]) => [key, (bot as string).trim()]);
+}
+
+/**
+ * Junta as chaves do BOT_INBOX_KEYS com as de cada BOT_INBOX_KEYS_<bot>. Um
+ * segredo por bot deixa ligar um bot novo sem reescrever (nem ler, o Supabase
+ * não devolve o valor) as chaves dos outros. Segredo de bot quebrado fica de
+ * fora com um aviso no log (só o nome da variável); o BOT_INBOX_KEYS quebrado,
+ * ou nenhuma chave em lugar nenhum, continua erro de servidor.
+ */
+export function botKeysFromEnv(env: Record<string, string | undefined>, warn: (message: string) => void): Array<[string, string]> {
+  const perBot: Array<[string, string]> = [];
+  for (const name of Object.keys(env).filter((k) => k.startsWith('BOT_INBOX_KEYS_')).sort()) {
+    try {
+      perBot.push(...parseBotKeys(env[name], name));
+    } catch {
+      warn(`production-inbox: ${name} inválido; as chaves dele ficaram de fora`);
+    }
+  }
+  const main = env.BOT_INBOX_KEYS || !perBot.length ? parseBotKeys(env.BOT_INBOX_KEYS) : [];
+  return [...main, ...perBot];
 }
 
 const encoder = new TextEncoder();
