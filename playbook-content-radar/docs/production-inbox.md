@@ -964,4 +964,27 @@ curl -s -X PUT "<upload_url>" -H "content-type: image/png" --data-binary @print.
 
 1. Aplicar `supabase/migrations/20261205120000_ideias_dos_bots.sql` (coluna `ideas.origin_bot`, funções `idea_url_key` e `inbox_upsert_idea`). Só aditiva: as ideias atuais não mudam.
 2. Pôr a chave do `Garimpo LinkedIn` no `BOT_INBOX_KEYS` (arquivo `garimpo-linkedin.key` na pasta de chaves) e fazer deploy de novo da `production-inbox`.
-3. Post inteiro: aplicar `supabase/migrations/20261208120000_ideias_post_inteiro.sql` (colunas `ideas.full_text` e `ideas.media`, `inbox_upsert_idea` nova) e fazer deploy de novo da `production-inbox`. Só aditiva: votos, status, agendamento e texto final não mudam.
+3. Post inteiro: aplicar `supabase/migrations/20261208131922_ideias_post_inteiro.sql` (colunas `ideas.full_text` e `ideas.media`, `inbox_upsert_idea` nova) e fazer deploy de novo da `production-inbox`. Só aditiva: votos, status, agendamento e texto final não mudam.
+
+## Ideias com o post inteiro pela Bright Data (idea-enrich)
+
+Quando o Garimpo manda só resumo ou miniatura, a função `idea-enrich` busca o post
+no dataset de posts do LinkedIn da Bright Data e preenche `full_text`, `media`,
+a capa (no lugar da miniatura) e a foto do autor. Não troca o que o bot já mandou
+inteiro. Tenta até 3 vezes por ideia (`public_post_attempts`).
+
+Teste sem gravar: `POST /functions/v1/idea-enrich` com `x-cron-key` e `{"dry_run": true, "limit": 3}`.
+
+Agendamento (a cada 5 minutos, lote de 5):
+
+```sql
+select cron.schedule('ideias-post-inteiro-bright-data', '*/5 * * * *', $$
+  select net.http_post(
+    url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/idea-enrich',
+    headers := jsonb_build_object('Content-Type','application/json',
+      'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'publishable_key'),
+      'x-cron-key', (select decrypted_secret from vault.decrypted_secrets where name = 'cleanup_cron_key')),
+    body := '{"limit": 5}'::jsonb,
+    timeout_milliseconds := 140000);
+$$);
+```
