@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, AlignLeft, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  Bell, BellRing, Bot, Maximize2, RefreshCw, Save, Send, Sparkles, Upload, X, XCircle,
+  Bell, BellRing, Bot, Lightbulb, Maximize2, RefreshCw, Save, Send, Sparkles, Upload, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
@@ -20,6 +20,7 @@ import {
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
+import ReferenceForm from '../references/ReferenceForm.jsx';
 
 const KIND_ICON = {
   roteiro: FileText,
@@ -1345,17 +1346,19 @@ function NewsBell({ api, currentUser, onOpenItem, refreshKey }) {
   );
 }
 
-export default function BotReviewQueue({ api, currentUser }) {
-  const [status, setStatus] = useState(QUEUE_STATUS);
+export default function BotReviewQueue({ api, currentUser, referenceApi = null, focusId = null }) {
+  // focusId: atalho da página Referências para o roteiro que o bot entregou; abre em Todos.
+  const [status, setStatus] = useState(focusId ? '' : QUEUE_STATUS);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [data, setData] = useState({ items: [], facets: null, key: null });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedId, setSelectedId] = useState(focusId);
   const [toast, setToast] = useState('');
   const [newsKey, setNewsKey] = useState(0);
   const [layout, setLayoutState] = useState(readLayout);
-  const [modalId, setModalId] = useState(null);
+  const [modalId, setModalId] = useState(() => (focusId && readLayout() === 'grade' ? focusId : null));
+  const [referenceOpen, setReferenceOpen] = useState(false);
   const latest = useRef(0);
   const focusRef = useRef(null);
 
@@ -1365,6 +1368,11 @@ export default function BotReviewQueue({ api, currentUser }) {
     try { localStorage.setItem(LAYOUT_KEY, next); } catch { /* sem storage: vale só nesta aba */ }
   };
   const closeModal = useCallback(() => setModalId(null), []);
+  const closeReference = useCallback(() => setReferenceOpen(false), []);
+  const onReferenceSent = (reference, notified) => {
+    setReferenceOpen(false);
+    setToast(`${reference.code} mandada ao Showrunner${notified ? '' : ' (ele vê na próxima rodada)'}. O roteiro chega aqui em Aguardando Victor.`);
+  };
 
   const query = useMemo(() => {
     const base = status === RECORDING_QUEUE ? { queue: RECORDING_QUEUE } : { status };
@@ -1473,6 +1481,11 @@ export default function BotReviewQueue({ api, currentUser }) {
           </p>
         </div>
         <div className="brq-header-side">
+          {referenceApi && canReview(currentUser) && (
+            <button type="button" className="brq-reference-btn" onClick={() => setReferenceOpen(true)}>
+              <Lightbulb size={15} /> Mandar referência
+            </button>
+          )}
           <NewsBell api={api} currentUser={currentUser} onOpenItem={openFromNews} refreshKey={newsKey} />
           <div className="brq-layout-toggle" role="group" aria-label="Visualização">
             <button type="button" aria-pressed={layout === 'lista'} className={layout === 'lista' ? 'active' : ''} onClick={() => setLayout('lista')}><List size={15} /> Lista</button>
@@ -1498,6 +1511,16 @@ export default function BotReviewQueue({ api, currentUser }) {
         </div>
       )}
       {error && <Notice tone="error" onRetry={load}>Não consegui carregar os conteúdos dos bots: {error}</Notice>}
+
+      {referenceOpen && (
+        <GridModal title="Mandar referência" onClose={closeReference}>
+          <div className="brq-reference-modal">
+            <h2>Mandar referência</h2>
+            <p>Cole um vídeo ou post de que você gostou. O Showrunner faz a nossa versão e o roteiro chega aqui em Aguardando Victor. Tudo que foi mandado fica em Referências.</p>
+            <ReferenceForm api={referenceApi} currentUser={currentUser} onSent={onReferenceSent} autoFocus />
+          </div>
+        </GridModal>
+      )}
 
       {layout === 'grade' ? (
         <div className="brq-grid-view">

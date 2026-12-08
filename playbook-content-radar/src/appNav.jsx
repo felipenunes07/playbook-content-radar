@@ -30,7 +30,7 @@ export const NAV_SECTIONS = [
       { view: 'calendar', label: 'Calendário Editorial', short: 'Agenda', icon: Calendar },
       { view: 'metrics', label: 'Métricas', short: 'Métricas', icon: TrendingUp },
       { view: 'goals', label: 'Metas', short: 'Metas', icon: Target },
-      { view: 'creators', label: 'Criadores de referência', short: 'Criadores', icon: Star },
+      { view: 'creators', label: 'Referências', short: 'Referências', icon: Star },
     ],
   },
   {

@@ -1,0 +1,151 @@
+/* Referências: mesmo desenho do Radar YouTube e dos Criadores. Cores nas
+   variáveis --rf-*; o tema escuro troca só as variáveis (fim do arquivo).
+   O formulário (.ref-form) também aparece no modal da Revisão dos bots. */
+
+.ref-page, .brq-reference-modal {
+  --rf-panel: #fff;
+  --rf-panel-2: #f6f8fb;
+  --rf-line: #e3e8ef;
+  --rf-line-strong: #cfd8e3;
+  --rf-ink: #142033;
+  --rf-ink-2: #3d4f66;
+  --rf-muted: #6b7b8f;
+  --rf-accent: #0a66c2;
+  --rf-accent-bg: #e8f2fc;
+  --rf-green: #0f8a55;
+  --rf-green-bg: #e6f6ee;
+  --rf-amber: #a5600a;
+  --rf-amber-bg: #fdf3e3;
+  --rf-red: #c8372b;
+  --rf-red-bg: #fdecea;
+}
+
+.ref-page { max-width: 1180px; margin: 0 auto; padding: 28px 8px 80px; display: grid; gap: 18px; color: var(--rf-ink); }
+.ref-head h1 { margin: 0 0 6px; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; color: var(--rf-ink); }
+.ref-head p { margin: 0; max-width: 700px; color: var(--rf-muted); font-size: 14px; line-height: 1.5; }
+.ref-head strong { color: var(--rf-ink-2); }
+
+.ref-tabs { display: inline-flex; justify-self: start; gap: 4px; padding: 4px; border: 1px solid var(--rf-line); border-radius: 10px; background: var(--rf-panel); }
+.ref-tabs button { display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border: 0; border-radius: 7px; background: transparent; color: var(--rf-ink-2); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+.ref-tabs button:hover { background: var(--rf-panel-2); }
+.ref-tabs button.is-on { background: var(--rf-accent-bg); color: var(--rf-accent); }
+
+/* os Criadores dentro da página: sem o próprio cabeçalho e sem o respiro de página */
+.creators-page.is-embedded { padding: 0; max-width: none; }
+.creators-intro { margin: 0; color: var(--cr-muted); font-size: 13px; line-height: 1.5; }
+
+.ref-content { display: grid; gap: 16px; }
+.ref-panel { padding: 18px; border: 1px solid var(--rf-line); border-radius: 12px; background: var(--rf-panel); }
+
+/* ─── formulário ─── */
+.ref-form { display: grid; gap: 14px; }
+.ref-field { display: grid; gap: 6px; }
+.ref-field > span { color: var(--rf-ink-2); font-size: 12px; font-weight: 700; }
+.ref-field > span em { color: var(--rf-muted); font-style: normal; font-weight: 500; }
+.ref-url { position: relative; display: flex; align-items: center; }
+.ref-form input, .ref-form textarea {
+  box-sizing: border-box; width: 100%; padding: 10px 12px; border: 1px solid var(--rf-line); border-radius: 9px;
+  background: var(--rf-panel); color: var(--rf-ink); font: inherit; font-size: 13px; line-height: 1.45;
+}
+.ref-form input { height: 42px; padding-right: 110px; }
+.ref-form textarea { resize: vertical; }
+.ref-form input::placeholder, .ref-form textarea::placeholder { color: var(--rf-muted); }
+.ref-form input:focus, .ref-form textarea:focus { outline: 0; border-color: var(--rf-accent); box-shadow: 0 0 0 3px var(--rf-accent-bg); }
+.ref-url .ref-platform { position: absolute; right: 8px; }
+
+.ref-platform { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 99px; background: var(--rf-panel-2); color: var(--rf-ink-2); font-size: 11px; font-weight: 750; white-space: nowrap; }
+.ref-platform.is-youtube { background: rgba(255, 0, 0, .1); color: #d01f1f; }
+.ref-platform.is-linkedin { background: rgba(10, 102, 194, .12); color: #0a66c2; }
+.ref-platform.is-instagram { background: rgba(214, 41, 118, .12); color: #c1356f; }
+.ref-platform.is-x { background: rgba(20, 32, 51, .1); color: var(--rf-ink); }
+.ref-platform.is-tiktok { background: rgba(37, 244, 238, .16); color: #0d8f8b; }
+
+.ref-form-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.ref-formats { display: flex; flex-wrap: wrap; gap: 6px; }
+.ref-formats button { padding: 7px 12px; border: 1px solid var(--rf-line-strong); border-radius: 99px; background: var(--rf-panel); color: var(--rf-ink-2); font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }
+.ref-formats button:hover { border-color: var(--rf-accent); }
+.ref-formats button.is-on { border-color: var(--rf-accent); background: var(--rf-accent-bg); color: var(--rf-accent); }
+.ref-send { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 18px; border: 0; border-radius: 9px; background: var(--rf-accent); color: #fff; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.ref-send:disabled { opacity: .45; cursor: not-allowed; }
+.ref-form-locked { margin: 0; color: var(--rf-muted); font-size: 13px; }
+
+.ref-error { margin: 0; padding: 10px 12px; border-radius: 9px; background: var(--rf-red-bg); color: var(--rf-red); font-size: 13px; font-weight: 600; }
+.ref-toast { margin: 0; padding: 10px 12px; border-radius: 9px; background: var(--rf-green-bg); color: var(--rf-green); font-size: 13px; font-weight: 600; }
+.ref-empty { margin: 0; padding: 40px 16px; border: 1px dashed var(--rf-line-strong); border-radius: 12px; color: var(--rf-muted); font-size: 14px; text-align: center; }
+
+/* ─── tabela ─── */
+.ref-table-wrap { overflow-x: auto; border: 1px solid var(--rf-line); border-radius: 12px; background: var(--rf-panel); }
+.ref-table-head { display: flex; align-items: baseline; justify-content: space-between; padding: 14px 16px 12px; }
+.ref-table-head h2 { margin: 0; color: var(--rf-ink); font-size: 15px; font-weight: 700; }
+.ref-table-head span { color: var(--rf-muted); font-size: 12px; font-weight: 600; }
+.ref-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ref-table thead th { padding: 10px 16px; border-top: 1px solid var(--rf-line); border-bottom: 1px solid var(--rf-line); background: var(--rf-panel-2); color: var(--rf-muted); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-align: left; text-transform: uppercase; white-space: nowrap; }
+.ref-table td { padding: 12px 16px; border-bottom: 1px solid var(--rf-line); vertical-align: top; color: var(--rf-ink-2); line-height: 1.45; }
+.ref-table tbody tr:last-child td { border-bottom: 0; }
+.ref-table tbody tr:hover td { background: var(--rf-panel-2); }
+
+.ref-cell-source { width: 40%; min-width: 280px; }
+.ref-source { display: flex; align-items: flex-start; gap: 10px; }
+.ref-source-text { display: grid; gap: 4px; min-width: 0; }
+.ref-source-text a { display: block; overflow: hidden; color: var(--rf-ink); font-weight: 650; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; max-width: 380px; }
+.ref-source-text a svg { margin-left: 3px; vertical-align: -1px; }
+.ref-source-text a:hover { color: var(--rf-accent); text-decoration: underline; }
+.ref-source-text p { display: -webkit-box; margin: 0; overflow: hidden; color: var(--rf-muted); font-size: 12px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ref-cell-note { min-width: 200px; }
+.ref-muted { color: var(--rf-muted); }
+.ref-format { display: inline-block; padding: 3px 9px; border-radius: 99px; background: var(--rf-panel-2); color: var(--rf-ink-2); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.ref-cell-by { white-space: nowrap; }
+.ref-cell-by small { display: block; margin-top: 2px; color: var(--rf-muted); font-size: 11px; }
+.ref-cell-delivery { min-width: 190px; }
+.ref-pending { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; background: var(--rf-amber-bg); color: var(--rf-amber); font-size: 12px; font-weight: 650; white-space: nowrap; }
+.ref-delivered { display: grid; justify-items: start; gap: 2px; max-width: 260px; padding: 7px 10px; border: 1px solid var(--rf-line-strong); border-radius: 9px; background: var(--rf-panel); color: var(--rf-ink); font: inherit; text-align: left; cursor: pointer; }
+.ref-delivered:hover:not(:disabled) { border-color: var(--rf-accent); }
+.ref-delivered-title { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; }
+.ref-delivered small { color: var(--rf-green); font-size: 11px; font-weight: 650; }
+
+/* ─── modal na Revisão dos bots ─── */
+.brq-reference-modal { display: grid; gap: 14px; padding: 26px 26px 22px; color: var(--rf-ink); }
+.brq-reference-modal h2 { margin: 0; font-size: 20px; font-weight: 700; color: var(--rf-ink); }
+.brq-reference-modal > p { margin: 0; color: var(--rf-muted); font-size: 13px; line-height: 1.5; }
+
+/* ─── celular ─── */
+@media (max-width: 760px) {
+  .ref-page { padding: 18px 0 90px; }
+  .ref-panel { padding: 14px; }
+  .ref-form-foot { flex-direction: column; align-items: stretch; }
+  .ref-send { justify-content: center; }
+  .ref-table-wrap { border: 0; background: transparent; overflow: visible; }
+  .ref-table-head { padding: 0 2px 4px; }
+  .ref-table, .ref-table tbody { display: block; }
+  .ref-table thead { display: none; }
+  .ref-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; margin-top: 10px; padding: 12px; border: 1px solid var(--rf-line); border-radius: 12px; background: var(--rf-panel); }
+  .ref-table td { padding: 4px 0; border: 0; background: transparent !important; }
+  .ref-table td.ref-cell-source, .ref-table td.ref-cell-note, .ref-table td.ref-cell-delivery { grid-column: 1 / -1; min-width: 0; width: auto; }
+  .ref-table td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; color: var(--rf-muted); font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+  .ref-source-text a { max-width: 100%; }
+}
+
+/* ─── tema escuro ─── */
+.app-shell.theme-dark .ref-page, .app-shell.theme-dark .brq-reference-modal {
+  --rf-panel: var(--cl-panel);
+  --rf-panel-2: var(--cl-panel-2);
+  --rf-line: var(--cl-line);
+  --rf-line-strong: var(--cl-line-strong);
+  --rf-ink: var(--cl-text);
+  --rf-ink-2: var(--cl-text-2);
+  --rf-muted: var(--cl-muted);
+  --rf-accent: var(--cl-accent);
+  --rf-accent-bg: var(--cl-accent-bg);
+  --rf-green: #4ade80;
+  --rf-green-bg: rgba(74, 222, 128, 0.12);
+  --rf-amber: var(--cl-amber);
+  --rf-amber-bg: rgba(245, 180, 90, 0.13);
+  --rf-red: var(--cl-red);
+  --rf-red-bg: rgba(248, 113, 113, 0.12);
+}
+.app-shell.theme-dark .ref-send { color: #0c0c10; }
+.app-shell.theme-dark .ref-platform.is-youtube { background: rgba(255, 80, 80, .14); color: #ff7b7b; }
+.app-shell.theme-dark .ref-platform.is-linkedin { background: rgba(80, 160, 255, .15); color: #79b8ff; }
+.app-shell.theme-dark .ref-platform.is-instagram { background: rgba(240, 90, 160, .15); color: #f58cc0; }
+.app-shell.theme-dark .ref-platform.is-tiktok { background: rgba(37, 244, 238, .12); color: #5eead4; }
+.app-shell.theme-dark .ref-platform.is-x { background: rgba(255, 255, 255, .1); color: var(--cl-text); }

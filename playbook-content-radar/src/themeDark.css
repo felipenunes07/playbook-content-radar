@@ -230,6 +230,8 @@
 .app-shell.theme-dark .brq .brq-blocked p { color: var(--cl-text); }
 .app-shell.theme-dark .brq .brq-revision-note { color: var(--cl-text); }
 .app-shell.theme-dark .brq .brq-news-button { border-color: var(--cl-line-strong); background: var(--cl-panel-2); color: var(--cl-text); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-reference-btn { border-color: var(--cl-accent); background: var(--cl-accent-bg); color: var(--cl-accent); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-reference-btn:hover { background: var(--cl-accent); color: #0c0c10; }
 .app-shell.theme-dark .brq .brq-news-panel,
 .app-shell.theme-dark .brq .brq-news-panel header { border-color: var(--cl-line-strong); background: var(--cl-panel); color: var(--cl-text); }
 .app-shell.theme-dark .brq .brq-news-panel li+li { border-top-color: var(--cl-line); }

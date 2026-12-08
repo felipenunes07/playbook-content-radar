@@ -23,6 +23,7 @@ import { filterContent, contasInativas, semContasInativas } from './contentMetri
 import { CURATORS, TEAM_MEMBERS } from './teamConfig.js';
 import { createProductionRoomApi } from './production/productionRoomApi.js';
 import { createIdeaRequestApi } from './production/ideaRequestApi.js';
+import { createReferencesApi } from './references/referencesApi.js';
 import LinkedinIcon from './LinkedinIcon.jsx';
 import { MobileNav, NavSectionHeader, SidebarNav, navSectionsFor, useCollapsedSections } from './appNav.jsx';
 import { buildScoreContext, scoreIdea, scoreLabel } from './ideaScore.js';
@@ -35,6 +36,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const productionRoomApi = createProductionRoomApi(supabase);
 // Pedido ao bot Lead Magnet a partir de uma pauta curtida (mesma Edge Function).
 const ideaRequestApi = createIdeaRequestApi(supabase);
+const referencesApi = createReferencesApi(supabase);
 const ContentMetricsWorkspace = React.lazy(() => import('./contentMetrics/ContentMetricsWorkspace.jsx'));
 const PipelineBoard = React.lazy(() => import('./pipeline/PipelineBoard.jsx'));
 const NotionDevelopmentBoard = React.lazy(() => import('./notionDevelopment/NotionDevelopmentBoard.jsx'));
@@ -43,7 +45,7 @@ const BotReviewQueue = React.lazy(() => import('./production/BotReviewQueue.jsx'
 const YouTubeRadar = React.lazy(() => import('./youtubeRadar/YouTubeRadar.jsx'));
 const CollaborativeStudioModal = React.lazy(() => import('./production/CollaborativeStudioModal.jsx'));
 const TeamWorkspace = React.lazy(() => import('./teamWorkspace/TeamWorkspace.jsx'));
-const ReferenceCreators = React.lazy(() => import('./creators/ReferenceCreators.jsx'));
+const ReferencesPage = React.lazy(() => import('./references/ReferencesPage.jsx'));
 
 // YouTube brand icon (lucide removeu ícones de marca)
 const YoutubeIcon = ({ size = 24, ...props }) => (
@@ -751,6 +753,8 @@ function getSuggestedDecision(status, score) {
 function App({ roomApiOverride = null, initialUser = null }) {
   const isDemo = Boolean(roomApiOverride);
   const roomApi = roomApiOverride || productionRoomApi;
+  // Atalho da página Referências: abre o roteiro que o bot entregou na Revisão dos bots.
+  const [reviewFocusId, setReviewFocusId] = useState(null);
   const [state, setState] = useState(loadState);
   // Se o app foi aberto via compartilhamento de um post do LinkedIn, já entramos
   // como Felipe direto na tela de "Nova ideia" com o link pronto para importar.
@@ -849,6 +853,7 @@ function App({ roomApiOverride = null, initialUser = null }) {
 
   // Clique num item do menu (lateral ou do celular).
   function navigate(item) {
+    setReviewFocusId(null);
     if (item.view === 'metrics') {
       openMetrics(metricsSection);
       return;
@@ -1343,8 +1348,13 @@ function App({ roomApiOverride = null, initialUser = null }) {
             </React.Suspense>
           )}
           {view === 'creators' && (
-            <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando criadores…</div>}>
-              <ReferenceCreators client={supabase} currentUser={user} />
+            <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando referências…</div>}>
+              <ReferencesPage
+                client={supabase}
+                currentUser={user}
+                referencesApi={referencesApi}
+                onOpenReview={(itemId) => { setReviewFocusId(itemId); setView('bot-review'); }}
+              />
             </React.Suspense>
           )}
           {view === 'development' && (
@@ -1378,7 +1388,8 @@ function App({ roomApiOverride = null, initialUser = null }) {
           )}
           {view === 'bot-review' && (
             <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando revisão dos bots...</div>}>
-              <BotReviewQueue api={roomApi} currentUser={user} />
+              <BotReviewQueue key={reviewFocusId || 'fila'} api={roomApi} currentUser={user}
+                referenceApi={isDemo ? null : referencesApi} focusId={reviewFocusId} />
             </React.Suspense>
           )}
           {view === 'new' && isAdmin(user) && (

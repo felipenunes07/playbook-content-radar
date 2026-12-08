@@ -13,6 +13,7 @@ import {
   type IdeaWebhookPayload,
   isIdeaRequestAction,
 } from './ideaRequests.ts';
+import { handleReference, isReferenceAction, type ReferenceDeps, type ReferenceWebhookPayload } from './contentReferences.ts';
 
 export { BUCKET };
 
@@ -769,7 +770,7 @@ export function webhookPayload(request: RequestRow, roteiro: Pick<ItemRow, 'code
  * resposta de erro, rede fora ou mais de 8 s: false, e o bot vê o pedido na
  * próxima consulta de `requests`. Nunca lança.
  */
-export async function notifyBot(deps: RoomDeps, bot: string, payload: BotEvent | IdeaWebhookPayload): Promise<boolean> {
+export async function notifyBot(deps: RoomDeps, bot: string, payload: BotEvent | IdeaWebhookPayload | ReferenceWebhookPayload): Promise<boolean> {
   const hook = deps.webhooks[bot];
   if (!hook) {
     deps.warn(`production-room: sem rotina de webhook para "${bot}" no BOT_WEBHOOKS; o bot vê na próxima consulta`);
@@ -857,6 +858,8 @@ export type RoomDeps = {
   editText(input: EditInput): Promise<ItemRow>;
   /** Pedidos a partir de uma ideia curtida (quadro Lead Magnet): ideaRequests.ts. */
   ideaRequests?: IdeaRequestDeps;
+  /** Referências de conteúdo mandadas à mão para o Showrunner: contentReferences.ts. */
+  references?: ReferenceDeps;
   /** Link de upload assinado no bucket, para o navegador fazer o PUT do vídeo direto. */
   createSignedUploadUrl(path: string): Promise<{ signedUrl: string; token: string }>;
   /** Tamanho e tipo de um arquivo do bucket, ou null se ele não está lá. */
@@ -1178,6 +1181,14 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
     // Pedido a partir de uma ideia (quadro Lead Magnet): à parte, em ideaRequests.ts.
     if (isObj(body) && isIdeaRequestAction(body.action)) {
       return await handleIdeaRequest(body, deps.ideaRequests, {
+        reviewers: REVIEWERS,
+        notify: (bot, payload) => notifyBot(deps, bot, payload),
+        warn: deps.warn,
+      });
+    }
+    // Referência de conteúdo (página Referências): à parte, em contentReferences.ts.
+    if (isObj(body) && isReferenceAction(body.action)) {
+      return await handleReference(body, deps.references, {
         reviewers: REVIEWERS,
         notify: (bot, payload) => notifyBot(deps, bot, payload),
         warn: deps.warn,

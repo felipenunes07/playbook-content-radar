@@ -101,6 +101,8 @@
 /* novidades: sino no topo da tela */
 .brq-news{position:relative}
 .brq-news-button{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border:1px solid var(--linkedin-light-gray);border-radius:var(--radius-sm);background:#fff;color:var(--linkedin-dark-gray);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.idea-production-workspace.brq .brq-reference-btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 13px;border:1px solid var(--linkedin-blue);border-radius:var(--radius-sm);background:#fff;color:var(--linkedin-blue);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.idea-production-workspace.brq .brq-reference-btn:hover{background:var(--linkedin-blue);color:#fff}
 .brq-news-button strong{min-width:20px;padding:1px 6px;border-radius:999px;background:var(--linkedin-blue);color:#fff;font-size:11px;text-align:center}
 .brq-news-button.has-blocked strong{background:var(--vote-red)}
 .brq-news-panel{position:absolute;z-index:40;top:calc(100% + 6px);right:0;width:min(380px,calc(100vw - 32px));max-height:70vh;overflow:auto;border:1px solid var(--linkedin-light-gray);border-radius:var(--radius-sm);background:#fff;box-shadow:0 12px 32px rgba(0,0,0,.16)}
