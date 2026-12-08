@@ -4186,14 +4186,8 @@ function IdeasListView({
           <button className={activeFilter === 'pendente' ? "filter-chip active" : "filter-chip"} onClick={() => selectStatus('pendente')}>
             Pendentes <span className="filter-chip-count">{getStatusCount('pendente')}</span>
           </button>
-          <button className={activeFilter === 'aguardando' ? "filter-chip active" : "filter-chip"} onClick={() => selectStatus('aguardando')}>
-            Aguardando Outro <span className="filter-chip-count">{getStatusCount('aguardando')}</span>
-          </button>
           <button className={activeFilter === 'aprovado' ? "filter-chip active" : "filter-chip"} onClick={() => selectStatus('aprovado')}>
             Aprovadas <span className="filter-chip-count">{getStatusCount('aprovado')}</span>
-          </button>
-          <button className={activeFilter === 'divergente' ? "filter-chip active" : "filter-chip"} onClick={() => selectStatus('divergente')}>
-            Divergente <span className="filter-chip-count">{getStatusCount('divergente')}</span>
           </button>
           <button className={activeFilter === 'avaliar' ? "filter-chip active" : "filter-chip"} onClick={() => selectStatus('avaliar')}>
             Avaliar <span className="filter-chip-count">{getStatusCount('avaliar')}</span>
