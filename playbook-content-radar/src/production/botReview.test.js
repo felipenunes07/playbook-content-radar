@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
-  versionDiff, youtubeId, decisionToast, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
+  versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
   RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
 } from './botReview.js';
 
@@ -257,5 +257,41 @@ describe('gravação do Victor (vídeo para o Reels Editor)', () => {
   it('recordingLinkPayload: o link padrão e a observação limpa', () => {
     expect(recordingLinkPayload({ id: 'r1' }, 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQr/view', ' Corta ', 'Victor'))
       .toEqual({ item_id: 'r1', recording_url: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQr/view', comment: 'Corta', reviewer: 'Victor' });
+  });
+});
+
+describe('versões: aguardando a próxima e prévia de cada uma', () => {
+  const ajuste = { id: 'r1', version: 1, decision: 'adjust', comment: 'Música tá muito alta', reviewer: 'Victor', created_at: '2026-12-04T15:41:00Z' };
+  const item = (over = {}) => ({ status: 'Ajustar', version: 1, origin_bot: 'Reels Avatar', progress: null, ...over });
+  const NOW = new Date('2026-12-08T12:00:00Z');
+
+  it('waitingNotice: diz qual versão falta, o ajuste pedido, onde o bot está e há quanto tempo', () => {
+    const n = waitingNotice(item({ progress: { status: 'em_producao', created_at: '2026-12-07T09:31:00Z' } }), [ajuste], NOW);
+    expect(n.title).toBe('Aguardando a v2 do Reels Avatar');
+    expect(n.request).toMatch(/^Victor pediu ajuste na v1 em .*: “Música tá muito alta”$/);
+    expect(n.state).toMatch(/^O Reels Avatar começou a v2 em .* e ainda não entregou\.$/);
+    expect(n.preview).toBe('A prévia abaixo ainda é a v1, a que recebeu o ajuste.');
+    expect(n.days).toBe(3);
+  });
+
+  it('waitingNotice: bot ainda não leu, ou recebeu e não começou', () => {
+    expect(waitingNotice(item(), [ajuste], NOW).state).toBe('O Reels Avatar ainda não leu o ajuste.');
+    expect(waitingNotice(item({ progress: { status: 'recebido', created_at: '2026-12-07T09:31:00Z' } }), [ajuste], NOW).state)
+      .toMatch(/^O Reels Avatar recebeu em .* e ainda não começou\.$/);
+  });
+
+  it('waitingNotice: só em Ajustar e sem bot travado', () => {
+    expect(waitingNotice(item({ status: 'Aguardando Victor' }), [ajuste], NOW)).toBeNull();
+    expect(waitingNotice(item({ progress: { status: 'bloqueado', created_at: '2026-12-07T09:31:00Z' } }), [ajuste], NOW)).toBeNull();
+    expect(waitingNotice(null, [], NOW)).toBeNull();
+  });
+
+  it('versionMedia: a atual primeiro e cada anterior com a mídia da foto', () => {
+    const atual = [{ kind: 'video', path: 'v2.mp4' }];
+    const velho = [{ kind: 'video', path: 'v1.mp4' }];
+    expect(versionMedia({ version: 2, attachments: atual, created_at: 'x' }, [{ version: 1, created_at: '2026-12-01T10:00:00Z', snapshot: { attachments: velho } }]))
+      .toEqual([{ version: 2, current: true, attachments: atual }, { version: 1, current: false, attachments: velho }]);
+    expect(versionMedia({ version: 1, attachments: atual }, [])).toEqual([]);
+    expect(versionMedia({ version: 2, attachments: atual }, [{ version: 1, snapshot: { attachments: [] } }])).toEqual([]);
   });
 });

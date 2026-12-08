@@ -14,7 +14,7 @@ import './botReviewQueue.css';
 import {
   DECIDABLE_STATUSES, DECISION_LABELS, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, formatDay, formatViews, groupMedia, hostLabel,
-  isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff,
+  isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
   returnedLabel, revisionNotice,
 } from './botReview.js';
@@ -367,6 +367,46 @@ function useOverlayKeys(onClose, canClose = true, extra) {
     document.body.style.overflow = 'hidden';
     return () => { window.removeEventListener('keydown', onKey, true); document.body.style.overflow = overflow; };
   }, [onClose, canClose, extra]);
+}
+
+// Item em Ajustar: a versão que falta e que a prévia ainda é a antiga.
+function WaitingNote({ notice }) {
+  if (!notice) return null;
+  return (
+    <div className="brq-waiting-note" data-testid="waiting-note">
+      <Hourglass size={15} aria-hidden="true" />
+      <div>
+        <strong>{notice.title}{notice.days >= 1 ? ` · há ${notice.days} ${notice.days === 1 ? 'dia' : 'dias'}` : ''}</strong>
+        {notice.request && <p>{notice.request}</p>}
+        <p>{notice.state} {notice.preview}</p>
+      </div>
+    </div>
+  );
+}
+
+// As versões do mesmo conteúdo lado a lado, a mais antiga à esquerda.
+function VersionCompare({ versions, kind, title, onClose }) {
+  useOverlayKeys(onClose);
+  const ordered = [...versions].sort((a, b) => a.version - b.version);
+  return (
+    <div className="brq-overlay" role="dialog" aria-modal="true" aria-label="Comparar versões"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="brq-overlay-panel is-wide">
+        <header className="brq-overlay-head">
+          <div><strong>Comparar versões</strong><small>{ordered.map((v) => `v${v.version}`).join(' × ')}</small></div>
+          <button type="button" className="brq-overlay-close" onClick={onClose} aria-label="Fechar"><X size={18} /></button>
+        </header>
+        <div className="brq-version-grid">
+          {ordered.map((v) => (
+            <section key={v.version} className={`brq-version-col ${v.current ? 'is-current' : ''}`} aria-label={`Versão ${v.version}`}>
+              <strong>v{v.version}{v.current ? ' · atual' : ' · anterior'}</strong>
+              <MediaPreview attachments={v.attachments} kind={kind} title={title} />
+            </section>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 // Todas as opções grandes, lado a lado, para comparar a frase e a imagem de
@@ -873,6 +913,9 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(null);
   const [cover, setCover] = useState(null);
+  const [shownVersion, setShownVersion] = useState(null);
+  const [comparing, setComparing] = useState(false);
+  useEffect(() => { setShownVersion(null); setComparing(false); }, [id]);
   const [requesting, setRequesting] = useState(null);
   const [requestNotice, setRequestNotice] = useState(null);
   const [upload, setUpload] = useState(null);
@@ -1088,6 +1131,9 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const hasMedia = Boolean(item?.attachments?.length);
   const options = item ? coverOptions(item.attachments) : [];
   const media = item ? postMedia(item.attachments, cover, options[0]?.path) : [];
+  const waiting = useMemo(() => (data ? waitingNotice(data.item, data.reviews) : null), [data]);
+  const byVersion = useMemo(() => (data ? versionMedia(data.item, data.versions) : []), [data]);
+  const shownOld = byVersion.find((v) => !v.current && v.version === shownVersion) || null;
 
   return (
     <article className="ipw-inspector brq-inspector" aria-label="Detalhe do conteúdo">
@@ -1108,6 +1154,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       </header>
 
       {item && <BlockedBanner progress={item.progress} />}
+      {item && <WaitingNote notice={waiting} />}
       {item && revision && (
         <div className="brq-revision-note" data-testid="revision-note">
           <GitCompare size={15} aria-hidden="true" />
@@ -1124,9 +1171,33 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
         <div className={`ipw-editorial-grid ${hasMedia ? '' : 'is-text-only'}`}>
           {hasMedia && (
             <section className="ipw-original-pane" aria-label="Prévia">
-              <div className="ipw-pane-label"><span>01</span><div><strong>Prévia</strong><small>Clique na imagem para ver grande</small></div></div>
-              <MediaPreview attachments={media} kind={item.content_kind} title={item.title} />
-              <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />
+              <div className="ipw-pane-label"><span>01</span><div>
+                <strong>Prévia · Versão {shownOld ? shownOld.version : item.version}</strong>
+                <small>{shownOld ? `Você está vendo a v${shownOld.version} (anterior)` : 'Clique na imagem para ver grande'}</small>
+              </div></div>
+              {byVersion.length > 0 && (
+                <div className="brq-version-tabs">
+                  <div role="group" aria-label="Versão da prévia">
+                    {byVersion.map((v) => {
+                      const on = v.current ? !shownOld : shownOld?.version === v.version;
+                      return (
+                        <button type="button" key={v.version} aria-pressed={on} className={on ? 'is-on' : ''}
+                          onClick={() => setShownVersion(v.current ? null : v.version)}>
+                          v{v.version}{v.current ? ' · atual' : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button type="button" className="ipw-secondary-action" onClick={() => setComparing(true)}>
+                    <GitCompare size={13} /> Lado a lado
+                  </button>
+                </div>
+              )}
+              {shownOld
+                ? <MediaPreview attachments={shownOld.attachments} kind={item.content_kind} title={item.title} />
+                : <MediaPreview attachments={media} kind={item.content_kind} title={item.title} />}
+              {!shownOld && <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />}
+              {comparing && <VersionCompare versions={byVersion} kind={item.content_kind} title={item.title} onClose={() => setComparing(false)} />}
             </section>
           )}
           <section className="ipw-playbook-pane">

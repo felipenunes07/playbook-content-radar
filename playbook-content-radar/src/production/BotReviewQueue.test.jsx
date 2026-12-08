@@ -987,3 +987,47 @@ describe('Andamento dos bots e novidades', () => {
     await waitFor(() => expect(news).toHaveBeenCalledTimes(2));
   });
 });
+
+describe('Versões: aguardando a próxima e comparar com a anterior', () => {
+  const AJUSTAR = '88888888-8888-4888-8888-888888888888';
+  const ajustarCard = card({ id: AJUSTAR, code: 'R03', content_kind: 'reels_avatar', origin_bot: 'Reels Avatar', title: 'R03 avatar', status: 'Ajustar', version: 1 });
+
+  it('em Ajustar: diz que espera a v2, o ajuste pedido e que a prévia ainda é a v1', async () => {
+    const api = fakeApi({
+      list: vi.fn(async () => ({ ...LIST, items: [ajustarCard] })),
+      get: vi.fn(async () => detail({
+        ...ajustarCard,
+        progress: { bot: 'Reels Avatar', status: 'em_producao', message: 'Baixando a música', version: 1, created_at: '2026-12-07T09:31:00Z' },
+        attachments: [{ kind: 'video', provider: 'storage', path: 'items/r03/v1.mp4', order: 0, signed_url: 'https://signed/v1.mp4' }],
+      }, { reviews: [{ id: 'r1', version: 1, decision: 'adjust', comment: 'Música tá muito alta', reviewer: 'Victor', created_at: '2026-12-04T15:41:00Z' }] })),
+    });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const dialog = await openCard('R03 avatar');
+    const note = within(dialog).getByTestId('waiting-note');
+    expect(note).toHaveTextContent('Aguardando a v2 do Reels Avatar');
+    expect(note).toHaveTextContent('“Música tá muito alta”');
+    expect(note).toHaveTextContent(/O Reels Avatar começou a v2 em .* e ainda não entregou/);
+    expect(note).toHaveTextContent('A prévia abaixo ainda é a v1, a que recebeu o ajuste.');
+    expect(within(dialog).getByRole('region', { name: 'Prévia' })).toHaveTextContent('Versão 1');
+  });
+
+  it('com v2: alterna a prévia para a v1 e abre as duas lado a lado', async () => {
+    render(<BotReviewQueue api={fakeApi()} currentUser="Victor" />);
+    const dialog = await openCard('R03 reels');
+    const preview = within(dialog).getByRole('region', { name: 'Prévia' });
+    const tabs = within(preview).getByRole('group', { name: 'Versão da prévia' });
+    expect(within(tabs).getByRole('button', { name: 'v2 · atual' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(preview).getByTestId('bot-video')).toHaveAttribute('src', 'https://signed/final.mp4');
+
+    fireEvent.click(within(tabs).getByRole('button', { name: 'v1' }));
+    expect(within(preview).getByTestId('bot-video')).toHaveAttribute('src', 'https://signed/velho.mp4');
+    expect(preview).toHaveTextContent('Você está vendo a v1 (anterior)');
+
+    fireEvent.click(within(preview).getByRole('button', { name: /Lado a lado/ }));
+    const compare = await screen.findByRole('dialog', { name: 'Comparar versões' });
+    expect(within(compare).getAllByTestId('bot-video').map((v) => v.getAttribute('src')))
+      .toEqual(['https://signed/velho.mp4', 'https://signed/final.mp4']);
+    fireEvent.click(within(compare).getByRole('button', { name: 'Fechar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Comparar versões' })).toBeNull());
+  });
+});

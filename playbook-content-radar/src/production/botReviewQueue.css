@@ -537,3 +537,15 @@
 .idea-production-workspace.brq .brq-drive-link-row{display:flex;gap:8px;align-items:center}
 .idea-production-workspace.brq .brq-drive-link input{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--linkedin-light-gray);border-radius:8px;background:var(--li-bg-light);color:var(--linkedin-dark-gray);font-size:13px}
 .idea-production-workspace.brq .brq-drive-link input:focus{outline:0;border-color:var(--linkedin-blue);box-shadow:0 0 0 3px var(--linkedin-blue-light)}
+/* Versões: a que falta, e a prévia de cada uma */
+.idea-production-workspace.brq .brq-waiting-note{display:flex;align-items:flex-start;gap:10px;margin:0 0 14px;padding:10px 14px;border:1px solid #f0c36d;border-radius:var(--radius-sm);background:#fff8e8;color:var(--linkedin-dark-gray);font-size:14px;line-height:1.45}
+.idea-production-workspace.brq .brq-waiting-note>svg{flex:0 0 auto;margin-top:3px;color:#b7791f}
+.idea-production-workspace.brq .brq-waiting-note p{margin:2px 0 0}
+.idea-production-workspace.brq .brq-version-tabs{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px}
+.idea-production-workspace.brq .brq-version-tabs [role=group]{display:inline-flex;padding:3px;border:1px solid var(--ipw-line);border-radius:999px;background:#f4f6f9}
+.idea-production-workspace.brq .brq-version-tabs [role=group] button{padding:5px 12px;border:0;border-radius:999px;background:transparent;color:var(--linkedin-mid-gray);font-size:13px;font-weight:700;cursor:pointer}
+.idea-production-workspace.brq .brq-version-tabs [role=group] button.is-on{background:#fff;color:var(--linkedin-dark-gray);box-shadow:0 1px 3px rgba(15,23,42,.12)}
+.brq-version-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;padding:16px;overflow:auto}
+.brq-version-col{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid #e2e8f0;border-radius:12px;background:#fff}
+.brq-version-col.is-current{border-color:var(--linkedin-blue,#0a66c2)}
+.brq-version-col>strong{font-size:14px}

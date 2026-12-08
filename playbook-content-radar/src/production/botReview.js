@@ -312,6 +312,43 @@ export function versionDiff(item, versions, reviews) {
   return { previousVersion: previous.version, currentVersion: item.version, fields, trigger: editedBy ? null : trigger, editedBy };
 }
 
+/**
+ * Item em Ajustar: qual versão falta, o ajuste pedido e onde o bot está. A
+ * prévia ainda é a versão que recebeu o ajuste, e isso precisa ficar escrito.
+ */
+export function waitingNotice(item, reviews, now = new Date()) {
+  if (!item || item.status !== 'Ajustar' || item.progress?.status === 'bloqueado') return null;
+  const bot = item.origin_bot || 'o bot';
+  const v = item.version;
+  const next = `v${v + 1}`;
+  const asked = (reviews || [])
+    .filter((r) => r.version === v && r.decision === 'adjust')
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
+  const p = item.progress;
+  let state = `O ${bot} ainda não leu o ajuste.`;
+  if (p?.status === 'em_producao') state = `O ${bot} começou a ${next} em ${formatDateTime(p.created_at)} e ainda não entregou.`;
+  if (p?.status === 'recebido') state = `O ${bot} recebeu em ${formatDateTime(p.created_at)} e ainda não começou.`;
+  const since = asked ? Date.parse(asked.created_at) : NaN;
+  return {
+    title: `Aguardando a ${next} do ${bot}`,
+    request: asked ? `${asked.reviewer} pediu ajuste na v${v} em ${formatDateTime(asked.created_at)}: “${asked.comment}”` : null,
+    state,
+    preview: `A prévia abaixo ainda é a v${v}, a que recebeu o ajuste.`,
+    days: Number.isNaN(since) ? null : Math.floor((now.getTime() - since) / 86_400_000),
+  };
+}
+
+/** Mídia de cada versão para alternar a prévia: a atual primeiro. Vazio se não há anterior com mídia. */
+export function versionMedia(item, versions) {
+  if (!item || item.version <= 1) return [];
+  const older = (versions || [])
+    .filter((v) => v.version < item.version && v.snapshot?.attachments?.length)
+    .sort((a, b) => b.version - a.version)
+    .map((v) => ({ version: v.version, current: false, attachments: v.snapshot.attachments }));
+  if (!older.length) return [];
+  return [{ version: item.version, current: true, attachments: item.attachments || [] }, ...older];
+}
+
 // ─── formatos ───────────────────────────────────────────────────────────────
 
 export function formatDay(value) {
