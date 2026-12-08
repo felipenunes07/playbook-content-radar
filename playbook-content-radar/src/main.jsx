@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { motion, AnimatePresence, useMotionValue, useTransform } from 'framer-motion';
 import {
@@ -2192,8 +2193,8 @@ function LinkedInCard({ idea, comments = [], onVote, onOpenComment, addToast }) 
         </div>
       )}
 
-      {/* Immersive Glassmorphic Lightbox Modal */}
-      <AnimatePresence>
+      {/* Ampliada vai direto no body: o card tem transform (arraste) e prenderia o fixed dentro dele. */}
+      {createPortal(<AnimatePresence>
         {lightboxOpen && (
           <motion.div
             className="playbook-lightbox-overlay"
@@ -2266,7 +2267,7 @@ function LinkedInCard({ idea, comments = [], onVote, onOpenComment, addToast }) 
             />
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>, document.body)}
 
       {/* Barra de contadores sociais — rótulos por plataforma (Instagram não tem repost) */}
       <div className="li-social-counters-row">
