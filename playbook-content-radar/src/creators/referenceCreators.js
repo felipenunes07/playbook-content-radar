@@ -31,7 +31,7 @@ export function sortCreators(rows) {
   return [...rows].sort((a, b) => (Number(b.ativo) - Number(a.ativo)) || label(a).localeCompare(label(b)));
 }
 
-const COLUMNS = 'id, handle, url, nome, plataforma, idioma, observacao, ativo, adicionado_por, created_at';
+const COLUMNS = 'id, handle, url, nome, plataforma, idioma, observacao, ativo, adicionado_por, created_at, foto_url';
 
 export function createReferenceCreatorsApi(client) {
   const table = () => client.from('reference_creators');
@@ -50,5 +50,11 @@ export function createReferenceCreatorsApi(client) {
       handle, url: profileUrl(handle), nome: nome || null, idioma: idioma || null, adicionado_por: adicionadoPor || null,
     })),
     update: (id, patch) => one(table().update(patch).eq('id', id)),
+    /** Pede à função creator-photos as fotos que faltam. Devolve { saved }. */
+    refreshPhotos: async () => {
+      const { data, error } = await client.functions.invoke('creator-photos', { body: {} });
+      if (error) throw error;
+      return data || { saved: 0 };
+    },
   };
 }
