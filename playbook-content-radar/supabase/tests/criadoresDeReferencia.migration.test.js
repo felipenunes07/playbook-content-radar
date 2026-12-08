@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { afterEach, describe, expect, it } from 'vitest';
 
 const read = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
-const MIGRACAO = read('../migrations/20261208200000_criadores_de_referencia.sql');
+const MIGRACAO = read('../migrations/20261208210000_criadores_de_referencia.sql');
 
 const PAPEIS = `
   create role anon nologin;
