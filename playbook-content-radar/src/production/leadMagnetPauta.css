@@ -613,3 +613,11 @@
 .lmp-editing{display:grid;gap:14px}
 .lmp-edit{width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--pqb-line);border-radius:10px;background:var(--pqb-soft);color:inherit;font:inherit;font-size:14px;line-height:1.55;resize:vertical}
 .lmp-edit:focus{outline:2px solid var(--pqb-blue);outline-offset:0;border-color:transparent}
+
+/* Opções de post que o bot mandou. */
+.lmp-options{display:flex;flex-wrap:wrap;gap:6px}
+.lmp-option{display:inline-flex;align-items:center;gap:5px;padding:6px 12px;border:1px solid var(--pqb-line);border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+.lmp-option:hover{border-color:var(--pqb-blue);color:var(--pqb-blue)}
+.lmp-option.is-active{border-color:var(--pqb-blue);background:var(--pqb-blue);color:#fff}
+.lmp-option-foot{justify-content:space-between;align-items:center}
+.lmp-chosen{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:700;color:var(--pqb-green, #08734f)}

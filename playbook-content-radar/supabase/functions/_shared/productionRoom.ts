@@ -410,7 +410,7 @@ export type FacetRow = { status: string; content_kind: string | null; origin_bot
 export const LIST_COLUMNS =
   'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, created_at, updated_at, parent_id, attachments, cover_path, script, caption';
 export const DETAIL_COLUMNS =
-  `${LIST_COLUMNS}, source_links, inspiration, scheduled_at, published_url, status_changed_at`;
+  `${LIST_COLUMNS}, source_links, inspiration, scheduled_at, published_url, status_changed_at, caption_options`;
 
 const EXCERPT_MAX = 240;
 

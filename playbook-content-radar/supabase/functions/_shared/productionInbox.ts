@@ -255,7 +255,27 @@ export type UpsertItem = ItemKey & {
   source_links?: SourceLink[];
   inspiration?: Inspiration[];
   publish_date?: string | null;
+  /** Versões do post para o time escolher (2 a 5). [] apaga. Gravadas à parte, depois do item. */
+  caption_options?: string[];
 };
+
+export const CAPTION_OPTIONS_MIN = 2;
+export const CAPTION_OPTIONS_MAX = 5;
+
+/** null ou [] = apagar; senão de 2 a 5 textos, cada um com até 5.000 caracteres. */
+function captionOptions(value: unknown): string[] {
+  if (value === null) return [];
+  if (!Array.isArray(value)) throw new InboxError('caption_options deve ser uma lista de textos');
+  if (!value.length) return [];
+  if (value.length < CAPTION_OPTIONS_MIN || value.length > CAPTION_OPTIONS_MAX) {
+    throw new InboxError(`caption_options tem de ${CAPTION_OPTIONS_MIN} a ${CAPTION_OPTIONS_MAX} opções`);
+  }
+  return value.map((option, i) => {
+    if (typeof option !== 'string' || !option.trim()) throw new InboxError(`caption_options[${i}] deve ser um texto`);
+    if (option.length > LIMITS.caption) throw new InboxError(`caption_options[${i}] passa de ${LIMITS.caption} caracteres`);
+    return option.trim();
+  });
+}
 
 /** Papel do anexo. Sem role = card/mídia do post. 'cover_option' = opção de capa para o Victor escolher. */
 export const ATTACHMENT_ROLES = ['cover_option'] as const;
@@ -344,6 +364,11 @@ function parseItem(raw: unknown): UpsertItem {
   if (links) item.source_links = links;
   const insp = inspiration(raw);
   if (insp) item.inspiration = insp;
+  if ('caption_options' in raw) {
+    item.caption_options = captionOptions(raw.caption_options);
+    // Sem legenda no envio, a primeira opção é o post até o time escolher outra.
+    if (item.caption_options.length && !('caption' in raw)) item.caption = item.caption_options[0];
+  }
   return item;
 }
 
@@ -614,6 +639,8 @@ export type InboxDeps = {
   createSignedUploadUrl(path: string): Promise<{ signedUrl: string; token: string }>;
   statObject(path: string): Promise<StoredObject | null>;
   uuid(): string;
+  /** Chama public.inbox_set_caption_options: troca as opções de post do item do bot. */
+  setCaptionOptions(bot: string, code: string, kind: string, options: string[]): Promise<void>;
   /** v_content_review_feed com created_at > since, em ordem crescente. originBot null = todos. */
   feed(since: string, originBot: string | null, limit: number): Promise<FeedRow[]>;
   /** v_content_request_feed do bot com created_at > since, em ordem crescente. */
@@ -824,8 +851,16 @@ export async function handleInbox(
   try {
     switch (req.action) {
       case 'upsert_item': {
-        const before = await deps.findItem(req.item.code, req.item.content_kind);
-        return await upsert(deps, bot, req.item, before);
+        const { caption_options: options, ...item } = req.item;
+        const before = await deps.findItem(item.code, item.content_kind);
+        const saved = await upsert(deps, bot, item, before);
+        if (options === undefined || saved.status >= 300) return saved;
+        try {
+          await deps.setCaptionOptions(bot, item.code, item.content_kind, options);
+        } catch (error) {
+          return dbErrorToResponse(error);
+        }
+        return saved;
       }
 
       case 'request_upload': {

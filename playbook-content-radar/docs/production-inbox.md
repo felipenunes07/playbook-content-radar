@@ -83,11 +83,14 @@ Erro:
 | `platform` | não (padrão `Instagram` ao criar) | 40 |
 | `script` | não | 50.000 |
 | `caption` | não | 5.000 |
+| `caption_options` | não | de 2 a 5 textos de até 5.000 cada; `[]` apaga |
 | `source_links` | não | até 20 itens `{url, label}` |
 | `inspiration` | não | até 20 itens `{url, platform, posted_at, views}` |
 | `publish_date` | não | `AAAA-MM-DD` |
 
 Toda URL precisa começar com `http://` ou `https://`.
+
+`caption_options` são versões do post para o time escolher na pauta. Sem `caption`, a legenda nasce com a primeira opção. Escolher outra opção na tela grava essa como `caption`, numa versão nova; as opções continuam guardadas. Mandar o item de novo sem `caption_options` mantém as que estão lá.
 
 ```bash
 curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
@@ -359,7 +362,7 @@ No quadro **Lead Magnet** (o antigo Produção), o Victor curte um lead magnet d
     "source_author": "Zane Czepek", "author_headline": null, "image_url": "https://…" } }
 ```
 
-- Entregue com `upsert_item` usando **exatamente** o `code` e o `content_kind` de `deliver_as`: `script` com o material do lead magnet, `caption` com o post que oferece o material. O PDF do material vai por `request_upload` (`application/pdf`) + `attach_file` com `kind: "document"`; as capas, como opções de capa (`role: "cover_option"`).
+- Entregue com `upsert_item` usando **exatamente** o `code` e o `content_kind` de `deliver_as`: `script` com o material do lead magnet, `caption_options` com 2 ou 3 versões do post que oferece o material (a primeira vira a legenda até o time escolher outra). O PDF do material vai por `request_upload` (`application/pdf`) + `attach_file` com `kind: "document"`; as capas, como opções de capa (`role: "cover_option"`).
 - A entrega cai na Revisão dos bots com status **Aguardando Victor**, e o quadro Lead Magnet mostra "Bot entregou" no card da pauta.
 - `delivered: true`: já existe roteiro com esse `code`. Para mudar, reenvie o item normalmente (nasce a versão seguinte).
 - Uma ideia tem no máximo um pedido. O Victor pedir de novo não cria pedido novo.
@@ -384,12 +387,12 @@ Caso contrário:
 3. Leia o pedido: ideia.title, ideia.summary (texto do post original), ideia.playbook_angle (o ângulo que a Playbook quer), ideia.category, ideia.source_author e ideia.linkedin_url. A observação do Victor está em comment (pode vir null). Se o summary vier curto, abra o linkedin_url e leia o post inteiro.
 4. Monte a nossa versão. Não copie frases nem a estrutura do autor original: use o ângulo da Playbook e a observação do Victor.
    - Material do lead magnet: o conteúdo completo que a pessoa recebe, em texto e em PDF.
-   - Post do LinkedIn que oferece o material, com CTA para comentar uma palavra.
+   - 2 ou 3 versões do post do LinkedIn que oferece o material, com ganchos diferentes e CTA para comentar uma palavra.
    - De 3 a 6 opções de capa, imagens 1080x1350 (png, jpeg ou gif).
 5. Entregue com upsert_item usando EXATAMENTE deliver_as.code e deliver_as.content_kind ("roteiro"):
    - title: título da nossa versão
    - script: o material completo em texto
-   - caption: o post do LinkedIn
+   - caption_options: 2 ou 3 versões do post do LinkedIn, cada uma com um gancho diferente (não mande caption: a primeira opção vira a legenda até o time escolher)
    - platform: "LinkedIn"
    - source_links: [{"url": ideia.linkedin_url, "label": "Post original"}]
 6. PDF: request_upload com mime "application/pdf" e file_name terminando em .pdf, PUT na upload_url, depois attach_file com o path, kind "document" e order 0.
