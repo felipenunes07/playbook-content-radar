@@ -364,6 +364,7 @@ export type ItemRow = {
   scheduled_at?: string | null;
   published_url?: string | null;
   status_changed_at?: string | null;
+  caption_options?: unknown[] | null;
 };
 
 export type VersionRow = { version: number; snapshot: Record<string, unknown>; created_by: string | null; created_at: string };
@@ -974,6 +975,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
         ...toCard(item, null, reviewCount),
         script: item.script ?? null,
         caption: item.caption ?? null,
+        caption_options: Array.isArray(item.caption_options) ? item.caption_options : [],
         source_links: Array.isArray(item.source_links) ? item.source_links : [],
         inspiration: Array.isArray(item.inspiration) ? item.inspiration : [],
         scheduled_at: item.scheduled_at ?? null,
