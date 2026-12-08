@@ -931,6 +931,67 @@ curl -s -X PUT "<upload_url>" -H "content-type: image/png" --data-binary @print.
 - Um pedido por arquivo: para um post com GIF e 3 imagens, peça 4 links.
 - Depois do PUT, mande o `path` num item de `media` (ou como `image_path`, para a capa). A ideia guarda o link público.
 
+## Radar Conteúdo YouTube (bot Radar de Conteúdo)
+
+Vídeo do YouTube que foi bem acima da média do canal vira um **card** na aba **Radar Conteúdo YouTube** (logo abaixo de Lead Magnet). O Victor marca **Gostei** ou **Não gostei** e pode deixar um comentário; o bot lê os votos para aprender. Mesmo endereço (`$INBOX`) e mesmo cabeçalho `x-bot-key`; a origem (`origin_bot`) vem da chave. Tabela: `public.youtube_video_ideas`.
+
+- Chave do bot: arquivo `radar-de-conteudo.key` na pasta de chaves (`Shared/playbook-lab/.chaves-sala-producao/`), nome `Radar de Conteúdo`, no segredo `BOT_INBOX_KEYS_RADAR_CONTEUDO`. Nunca imprima nem cole a chave.
+
+### Ação `upsert_youtube_idea`: manda um vídeo (sem duplicar)
+
+```bash
+BOT_KEY="$(cat "$KEYS_DIR/radar-de-conteudo.key")"
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
+  "action": "upsert_youtube_idea",
+  "idea": {
+    "video_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "title": "Título do vídeo de referência",
+    "channel_name": "Nome do canal",
+    "channel_url": "https://www.youtube.com/@canal",
+    "views": 250000,
+    "channel_avg_views": 60000,
+    "proposed_angle": "Como o Victor faria isso para IA em vendas B2B.",
+    "why_it_worked": "Gancho, formato, tema do momento.",
+    "published_at": "2026-12-01T15:00:00Z"
+  }
+}'
+# → 201 {"ok":true,"idea":{"id":"…","result":"created","filled":[],"video_key":"dQw4w9WgXcQ","outlier_factor":4.17}}
+```
+
+- Obrigatórios: `video_url` (youtube.com/watch, youtu.be, /shorts, /live ou /embed) e `title` (até 300).
+- Opcionais: `channel_name` (até 200), `channel_url` (https), `views` e `channel_avg_views` (inteiros ≥ 0), `outlier_factor` (número; se faltar, a função calcula `views / channel_avg_views`), `proposed_angle` e `why_it_worked` (até 5.000), `thumbnail_url` (https; padrão: a miniatura do próprio YouTube), `published_at` (data ISO).
+- **Sem duplicar:** o mesmo vídeo (mesmo id de 11 caracteres, em qualquer formato de link) atualiza o card que já existe: `200` com `result: "updated"`. Os números (`views`, `channel_avg_views`, `outlier_factor`) ficam com o valor mais novo; os textos vazios são preenchidos (listados em `filled`). Título, voto, comentário e status **não mudam**.
+- Erro de validação: `400` com o motivo. Chave errada: `401`.
+
+### Ação `youtube_votes`: o que o Victor achou
+
+```bash
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" \
+  -d '{"action":"youtube_votes","since":"2026-12-08T00:00:00Z","limit":100}'
+# → {"ok":true,"summary":{"gostei":3,"nao_gostei":1,"so_comentario":0},
+#    "votes":[{"id":"…","video_url":"…","title":"…","channel_name":"…","views":250000,"outlier_factor":4.17,
+#              "proposed_angle":"…","vote":"gostei","vote_comment":"tema bom, título fraco","voted_by":"Victor","voted_at":"…"}],
+#    "next_since":"…","has_more":false}
+```
+
+- Traz os cards votados ou comentados depois de `since` (padrão: desde o início), do mais antigo ao mais novo, até `limit` (1 a 500, padrão 100). Guarde `next_since` e mande na próxima leitura; `has_more: true` = leia de novo já.
+- `vote` é `gostei`, `nao_gostei` ou `null` (só comentou). Se o Victor desfaz o voto e não deixou comentário, o card sai desta lista (`voted_at` volta a vazio).
+
+### Leitura por SQL (alternativa)
+
+```sql
+select title, channel_name, video_url, views, outlier_factor, proposed_angle,
+       vote, vote_comment, voted_by, voted_at
+from public.youtube_video_ideas
+where voted_at is not null
+order by voted_at;
+```
+
+### Regras
+
+- O app só muda `vote`, `vote_comment`, `voted_by` e `status` (`ativa` ou `arquivada`). Nada é apagado: o Victor arquiva.
+- `voted_at` é carimbado pelo banco quando o voto ou o comentário muda.
+
 ## Limites
 
 - **50 MB por arquivo** (limite do bucket `bot-deliveries`, igual ao máximo do plano grátis).
@@ -999,6 +1060,13 @@ curl -s -X PUT "<upload_url>" -H "content-type: image/png" --data-binary @print.
 1. Aplicar `supabase/migrations/20261205120000_ideias_dos_bots.sql` (coluna `ideas.origin_bot`, funções `idea_url_key` e `inbox_upsert_idea`). Só aditiva: as ideias atuais não mudam.
 2. Pôr a chave do `Garimpo LinkedIn` no `BOT_INBOX_KEYS` (arquivo `garimpo-linkedin.key` na pasta de chaves) e fazer deploy de novo da `production-inbox`.
 3. Post inteiro: aplicar `supabase/migrations/20261208131922_ideias_post_inteiro.sql` (colunas `ideas.full_text` e `ideas.media`, `inbox_upsert_idea` nova) e fazer deploy de novo da `production-inbox`. Só aditiva: votos, status, agendamento e texto final não mudam.
+
+### Radar Conteúdo YouTube
+
+1. Aplicar `supabase/migrations/20261208220000_radar_youtube.sql` (tabela `youtube_video_ideas` e função `inbox_upsert_youtube_idea`). Só aditiva; roda duas vezes sem erro.
+2. Gravar o segredo `BOT_INBOX_KEYS_RADAR_CONTEUDO` = `{"<chave>":"Radar de Conteúdo"}`, com a chave do arquivo `radar-de-conteudo.key` na pasta de chaves (por arquivo: `supabase secrets set --env-file …`).
+3. Deploy de novo da `production-inbox` (ações `upsert_youtube_idea` e `youtube_votes`).
+4. Teste: um `upsert_youtube_idea` responde `201`; o mesmo envio de novo responde `200` com `result: "updated"`.
 
 ## Ideias com o post inteiro pela Bright Data (idea-enrich)
 
