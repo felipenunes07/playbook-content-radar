@@ -10,6 +10,7 @@ import {
   Sparkles, Zap, Eye, Award, Flame, Clock,
   PanelLeftClose, PanelLeftOpen, Moon, Sun, Globe2, Bot
 } from 'lucide-react';
+import { PostMediaGallery, PostText, normalizeMedia, playsAsVideo } from './postMedia.jsx';
 import './styles.css';
 import './themeDark.css';
 import { createClient } from '@supabase/supabase-js';
@@ -954,6 +955,8 @@ function App({ roomApiOverride = null, initialUser = null }) {
         category: item.category,
         contentType: item.content_type,
         imageUrl: item.image_url,
+        fullText: item.full_text || '',
+        media: Array.isArray(item.media) ? item.media : [],
         initialPriority: item.initial_priority,
         internalNotes: item.internal_notes,
         status: item.status,
@@ -2114,15 +2117,20 @@ function IdeaContextPanel({ idea, votes, user, score }) {
 }
 
 // ==================== THE LINKEDIN CARD COMPONENT (LIGHT THEME CLONE) ====================
-function LinkedInCard({ idea, comments = [], onVote, onOpenComment, addToast }) {
+function LinkedInCard({ idea, comments = [], onVote, onOpenComment, addToast, textOpen = false }) {
   const [imageError, setImageError] = useState(false);
-  const [lightboxOpen, setLightboxOpen] = useState(false);
+  // Ampliada: guarda qual mídia foi clicada ({ url, video }); null = fechada.
+  const [lightbox, setLightbox] = useState(null);
+  const lightboxOpen = Boolean(lightbox);
+  const setLightboxOpen = (open) => setLightbox(open ? { url: idea.imageUrl, video: false } : null);
   const platform = detectPlatform(idea.linkedinUrl);
   const isInstagram = platform === 'instagram';
+  const postMedia = normalizeMedia(idea.media);
+  const hasGallery = postMedia.length > 0;
 
   React.useEffect(() => {
     setImageError(false);
-    setLightboxOpen(false);
+    setLightbox(null);
   }, [idea.id]);
 
   const displayDate = useMemo(() => {
@@ -2166,13 +2174,19 @@ function LinkedInCard({ idea, comments = [], onVote, onOpenComment, addToast }) 
         </div>
       </div>
 
-      {/* Post Text Body with Exact white-space: pre-wrap preservation - fully expanded by default */}
-      <div className="li-post-text-body">
-        {idea.summary || ''}
-      </div>
+      {/* Texto do post: o inteiro (full_text) quando o Garimpo mandou; longo abre com "ver mais". */}
+      <PostText text={idea.fullText || idea.summary || ''} startOpen={textOpen} />
+
+      {/* Post inteiro: todas as mídias na ordem, GIF/vídeo em loop sem som. */}
+      {hasGallery && (
+        <PostMediaGallery
+          media={postMedia}
+          onOpen={(item) => setLightbox({ url: item.url, video: playsAsVideo(item) })}
+        />
+      )}
 
       {/* Edge to Edge Image inside card */}
-      {idea.imageUrl && !imageError && isVideoUrl(idea.imageUrl) && (
+      {!hasGallery && idea.imageUrl && !imageError && isVideoUrl(idea.imageUrl) && (
         <div className="li-post-image-wrap">
           <video
             className="li-post-image"
@@ -2187,7 +2201,7 @@ function LinkedInCard({ idea, comments = [], onVote, onOpenComment, addToast }) 
         </div>
       )}
 
-      {idea.imageUrl && !imageError && !isVideoUrl(idea.imageUrl) && (
+      {!hasGallery && idea.imageUrl && !imageError && !isVideoUrl(idea.imageUrl) && (
         <div className="li-post-image-wrap">
           {mediaKind(idea.imageUrl) && (
             <a
@@ -2266,9 +2280,25 @@ function LinkedInCard({ idea, comments = [], onVote, onOpenComment, addToast }) 
               <X size={20} />
             </button>
 
-            {/* Immersive Image Frame */}
+            {/* Immersive Image Frame (a mídia clicada; GIF/vídeo segue em loop sem som) */}
+            {lightbox.video ? (
+              <motion.video
+                src={lightbox.url}
+                autoPlay
+                muted
+                loop
+                playsInline
+                aria-label="Mídia ampliada"
+                initial={{ scale: 0.95, y: 15 }}
+                animate={{ scale: 1, y: 0 }}
+                exit={{ scale: 0.95, y: 15 }}
+                transition={{ type: 'spring', damping: 25, stiffness: 350 }}
+                onClick={(e) => e.stopPropagation()}
+                style={{ maxWidth: '95vw', maxHeight: '90vh', objectFit: 'contain', borderRadius: '8px', boxShadow: '0 10px 40px rgba(0, 0, 0, 0.6)' }}
+              />
+            ) : (
             <motion.img
-              src={idea.imageUrl}
+              src={lightbox.url}
               alt="Imagem de referência ampliada"
               initial={{ scale: 0.95, y: 15 }}
               animate={{ scale: 1, y: 0 }}
@@ -2285,6 +2315,7 @@ function LinkedInCard({ idea, comments = [], onVote, onOpenComment, addToast }) 
                 cursor: 'default'
               }}
             />
+            )}
           </motion.div>
         )}
       </AnimatePresence>, document.body)}
@@ -5118,9 +5149,12 @@ function PublisherStudioModal({ idea, currentUser, onClose, updateState, addToas
                           authorHeadline: 'Curador Editorial na Playbook Lab',
                           authorAvatar: USER_AVATARS[previewPersona],
                           summary: copyText || '✍️ [O post formatado aparecerá aqui após você digitar a copy...]',
+                          fullText: '',
+                          media: [],
                           imageUrl: imageUrl || '',
                           linkedinUrl: ''
                         }}
+                        textOpen
                         comments={[]}
                         onVote={() => { }}
                         onOpenComment={() => { }}
