@@ -175,7 +175,7 @@ describe('imagem do post', () => {
     const client = fakeClient();
     render(<Studio client={client} />);
     const nosso = await nossoPost();
-    fireEvent.click(within(nosso).getByRole('button', { name: 'Usar Criativo 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Usar Criativo 2' }));
     expect(within(nosso).getByRole('img', { name: 'Criativo 2' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() => expect(client.table.upsert).toHaveBeenCalled());
@@ -296,11 +296,27 @@ describe('teclado', () => {
   });
 });
 
-describe('material, apoio e comentários', () => {
-  it('ficam recolhidos e dizem quanto têm', async () => {
+describe('passos do lead magnet', () => {
+  it('material, post do LinkedIn e capa aparecem abertos, numerados, nessa ordem', async () => {
     render(<Studio client={fakeClient()} />);
     await nossoPost();
-    expect(screen.getByRole('button', { name: /Material do lead magnet/ })).toHaveAttribute('aria-expanded', 'false');
+    const passos = screen.getAllByRole('region', { name: /^Passo \d/ });
+    expect(passos.map((p) => p.getAttribute('aria-label')))
+      .toEqual(['Passo 1: Material do lead magnet', 'Passo 2: Post do LinkedIn', 'Passo 3: Capa e imagens']);
+    expect(within(passos[0]).getByLabelText('Link do material (Notion)')).toBeInTheDocument();
+    expect(within(passos[0]).getByLabelText('Formulário de entrega (Tally)')).toBeInTheDocument();
+    expect(within(passos[1]).getByRole('textbox', { name: 'Texto do post' })).toBeInTheDocument();
+    expect(within(passos[1]).getByRole('button', { name: /Escrever com IA/ })).toBeInTheDocument();
+    expect(within(passos[2]).getByLabelText(/Subir a capa/)).toBeInTheDocument();
+    expect(within(passos[2]).getByLabelText(/Subir imagem do post/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Material do lead magnet/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('material, apoio e comentários', () => {
+  it('apoio e comentários ficam recolhidos e dizem quanto têm', async () => {
+    render(<Studio client={fakeClient()} />);
+    await nossoPost();
     // A anotação do canvas antigo conta como apoio e continua visível ao abrir.
     const apoio = screen.getByRole('button', { name: /Apoio para a IA/ });
     expect(apoio).toHaveTextContent('1');
@@ -312,7 +328,6 @@ describe('material, apoio e comentários', () => {
     const client = fakeClient();
     render(<Studio client={client} />);
     await nossoPost();
-    fireEvent.click(screen.getByRole('button', { name: /Material do lead magnet/ }));
     fireEvent.change(screen.getByLabelText('Link do material (Notion)'), { target: { value: 'https://www.notion.so/kit' } });
     fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() => expect(client.table.upsert).toHaveBeenCalled());

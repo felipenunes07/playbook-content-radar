@@ -35,7 +35,7 @@ function Cover({ idea }) {
   );
 }
 
-function BoardCard({ idea, status, primary, archivable, onOpen, onArchive }) {
+function BoardCard({ idea, status, primary, secondary, archivable, onOpen, onArchive }) {
   const titleId = `pqb-card-title-${idea.id}`;
   const PrimaryIcon = primary?.icon;
   return (
@@ -51,11 +51,16 @@ function BoardCard({ idea, status, primary, archivable, onOpen, onArchive }) {
             : <small className="pqb-card-note">{status.text}</small>)}
         </span>
       </button>
-      {(primary || archivable) && (
+      {(primary || secondary || archivable) && (
         <div className="pqb-card-actions">
           {primary && (
             <button type="button" className={primary.solid ? 'pqb-card-primary is-solid' : 'pqb-card-primary'} disabled={primary.busy} onClick={() => primary.run(idea)}>
               <PrimaryIcon size={13} /> {primary.busy ? 'Pedindo…' : primary.label}
+            </button>
+          )}
+          {secondary && (
+            <button type="button" className="pqb-card-secondary" onClick={() => secondary.run(idea)}>
+              {secondary.label}
             </button>
           )}
           {archivable && (
@@ -184,6 +189,11 @@ export default function IdeaProductionWorkspace({ ideas, currentUser, updateStat
     return { label: 'Revisar', icon: CheckCircle2, run: openStudio };
   };
 
+  /** Em Curtidas, com o bot à mão: produzir à mão continua a um clique. */
+  const secondaryFor = (idea) => (
+    canAskBot && !requests[idea.id] && stageOf(idea) === 'queue' ? { label: 'Produzir eu mesmo', run: produce } : null
+  );
+
   /** O que dá para fazer com a pauta aberta, fora a decisão sobre a entrega do bot. */
   const pautaActionsFor = (idea) => {
     const request = requests[idea.id];
@@ -265,6 +275,7 @@ export default function IdeaProductionWorkspace({ ideas, currentUser, updateStat
                         idea={idea}
                         status={cardStatus(idea, requests[idea.id])}
                         primary={primaryFor(idea)}
+                        secondary={secondaryFor(idea)}
                         archivable={canArchive(idea)}
                         onOpen={openPauta}
                         onArchive={archive}

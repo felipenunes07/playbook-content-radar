@@ -259,8 +259,9 @@
 
 .pqb-card-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 0 10px 10px 14px;
 }
 
@@ -431,3 +432,17 @@
 .app-shell.theme-dark .pqb-icon-btn:hover { background: rgba(255, 255, 255, 0.08); }
 .app-shell.theme-dark .pqb-undo { background: var(--cl-panel-3); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); color: var(--cl-text); }
 .app-shell.theme-dark .pqb-undo button { color: var(--cl-accent); }
+
+.pqb-card-secondary {
+  order: 3;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--pqb-blue);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pqb-card-secondary:hover { background: var(--pqb-blue-bg); }

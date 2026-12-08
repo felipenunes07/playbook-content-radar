@@ -5,7 +5,7 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, CalendarDays, Check, ChevronDown, CircleCheck, Copy, ExternalLink, FileText, ImagePlus,
-  Link2, MessageSquare, Package, Paperclip, Plus, Save, Send, Sparkles, Trash2, Upload, X,
+  Link2, MessageSquare, Paperclip, Plus, Save, Send, Sparkles, Trash2, Upload, X,
 } from 'lucide-react';
 import './studio.css';
 import { BOT_REVIEWERS } from '../teamConfig.js';
@@ -13,7 +13,7 @@ import { canReview } from './botReview.js';
 import { extractSourceMaterial } from './extractSourceMaterial.js';
 import {
   PRODUCTION_STATUS, REVIEW_STATUS, WORKSPACE_TABLE, aiExtraSources, aiRequestBody, approvalOf, blankWorkspace,
-  copiesOf, creativesOf, deliveryCount, deliveryOf, hasRealTally, humanSize, initialStatus, linkUrl, newVersion,
+  copiesOf, creativesOf, deliveryOf, hasRealTally, humanSize, initialStatus, linkUrl, newVersion,
   notesOf, nowIso, safeFileName, selectedCopy, selectedCreative, shortDate, studioStage, supportCount, toPayload, uid,
 } from './studioWorkspace.js';
 import victorPhoto from '../assets/victor.png';
@@ -136,6 +136,22 @@ function Section({ icon: Icon, title, count, hint, startOpen = false, children }
   );
 }
 
+/** Passo do lead magnet: sempre aberto, numerado, na ordem de trabalho. */
+function Step({ n, title, hint, children }) {
+  return (
+    <section className="st-step" aria-label={`Passo ${n}: ${title}`}>
+      <header className="st-step-head">
+        <span className="st-step-n" aria-hidden="true">{n}</span>
+        <div>
+          <h3>{title}</h3>
+          {hint && <p>{hint}</p>}
+        </div>
+      </header>
+      <div className="st-step-body">{children}</div>
+    </section>
+  );
+}
+
 function FileRow({ name, detail, href, image, onRemove, removeLabel }) {
   return (
     <li className="st-file">
@@ -160,11 +176,10 @@ function UploadButton({ label, busyLabel, busy, accept, multiple = true, onFiles
 
 const fileDetail = (file) => (file.extractionStatus === 'ready' ? 'Texto lido pela IA' : humanSize(file.size));
 
-function DeliverySection({ workspace, busy, onChange, onUploadFiles, onUploadCover, onRemoveFile }) {
+function DeliverySection({ workspace, busy, onChange, onUploadFiles, onRemoveFile }) {
   const delivery = deliveryOf(workspace);
   return (
     <>
-      <p className="st-help">O que a pessoa recebe quando comenta no post.</p>
       <div className="st-fields">
         <label className="st-field">
           <span>Link do material (Notion)</span>
@@ -175,9 +190,8 @@ function DeliverySection({ workspace, busy, onChange, onUploadFiles, onUploadCov
           <input type="url" value={hasRealTally(delivery) ? delivery.tallyUrl : ''} onChange={(event) => onChange('tallyUrl', event.target.value)} placeholder="https://tally.so/r/…" />
         </label>
       </div>
-      {(delivery.materials.length > 0 || delivery.coverUrl) && (
+      {delivery.materials.length > 0 && (
         <ul className="st-files">
-          {delivery.coverUrl && <FileRow name="Capa do material" detail="Usada no Notion e no Tally" href={delivery.coverUrl} image={delivery.coverUrl} />}
           {delivery.materials.map((file) => (
             <FileRow key={file.id} name={file.name} detail={fileDetail(file)} href={file.url} removeLabel={`Excluir ${file.name}`} onRemove={() => onRemoveFile(file)} />
           ))}
@@ -185,9 +199,50 @@ function DeliverySection({ workspace, busy, onChange, onUploadFiles, onUploadCov
       )}
       <div className="st-row">
         <UploadButton label="Subir arquivo do material" busyLabel="Enviando…" busy={busy === 'delivery'} accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.csv,.txt,.md,.zip" onFiles={onUploadFiles} />
-        <UploadButton label={delivery.coverUrl ? 'Trocar a capa' : 'Subir a capa'} busyLabel="Enviando…" busy={busy === 'cover'} accept="image/*" multiple={false} onFiles={onUploadCover} />
       </div>
     </>
+  );
+}
+
+/** A capa do material (Notion e Tally) e as imagens do post, num lugar só. */
+function CoverAndImages({ coverUrl, busy, onUploadCover, creatives, chosenId, onChoose, onRemove, onUploadImages }) {
+  return (
+    <div className="st-cover-images">
+      <div className="st-cover-block">
+        <h4 className="st-label">Capa do material</h4>
+        <p className="st-help">Usada no Notion e no Tally.</p>
+        {coverUrl && (
+          <a className="st-cover-preview" href={coverUrl} target="_blank" rel="noreferrer"><img src={coverUrl} alt="Capa do material" /></a>
+        )}
+        <UploadButton label={coverUrl ? 'Trocar a capa' : 'Subir a capa'} busyLabel="Enviando…" busy={busy === 'cover'} accept="image/*" multiple={false} onFiles={onUploadCover} />
+      </div>
+      <div className="st-images">
+        <h4 className="st-label">Imagens do post</h4>
+        <p className="st-help">A marcada vai no post do LinkedIn.</p>
+        <ul>
+          {creatives.map((item, index) => {
+            const name = imageName(item, index);
+            const chosen = item.id === chosenId;
+            return (
+              <li key={item.id} className={chosen ? 'st-thumb is-chosen' : 'st-thumb'}>
+                <button type="button" className="st-thumb-pick" aria-pressed={chosen} aria-label={`Usar ${name}`} title={name} onClick={() => onChoose(item.id)}>
+                  <img src={item.imageUrl} alt="" />
+                  {chosen && <span className="st-thumb-check"><Check size={12} /></span>}
+                </button>
+                <DeleteButton label={`Excluir ${name}`} onConfirm={() => onRemove(item)} />
+              </li>
+            );
+          })}
+          <li className="st-thumb is-add">
+            <label className={busy === 'image' ? 'is-busy' : undefined}>
+              <input type="file" className="st-file-input" multiple accept="image/*" aria-label="Subir imagem do post" disabled={busy === 'image'} onChange={onUploadImages} />
+              <Plus size={16} />
+              <span>{busy === 'image' ? 'Enviando…' : 'Subir'}</span>
+            </label>
+          </li>
+        </ul>
+      </div>
+    </div>
   );
 }
 
@@ -601,6 +656,17 @@ export default function CollaborativeStudioModal({ idea, currentUser, client, on
           <main className="st-main">
             {loading ? <p className="st-loading" role="status">Abrindo o que já foi feito…</p> : (
               <>
+                <Step n={1} title="Material do lead magnet" hint="O que a pessoa recebe quando comenta no post: o material no Notion e o formulário do Tally.">
+                  <DeliverySection
+                    workspace={current}
+                    busy={busy}
+                    onChange={(field, value) => editDelivery(() => ({ [field]: value }))}
+                    onUploadFiles={uploadDeliveryFiles}
+                    onRemoveFile={removeDeliveryFile}
+                  />
+                </Step>
+
+                <Step n={2} title="Post do LinkedIn" hint="O texto que vai no LinkedIn. Escreva, ou peça à IA a primeira versão; cada versão vira uma opção.">
                 <section className="st-ours" aria-label="Nosso post">
                   <div className="st-ours-head">
                     <h3 className="st-label">Nosso post</h3>
@@ -678,45 +744,22 @@ export default function CollaborativeStudioModal({ idea, currentUser, client, on
                     )}
                   </article>
 
-                  {creatives.length > 0 && (
-                    <div className="st-images">
-                      <h3 className="st-label">Imagens</h3>
-                      <ul>
-                        {creatives.map((item, index) => {
-                          const name = imageName(item, index);
-                          const chosen = item.id === creative?.id;
-                          return (
-                            <li key={item.id} className={chosen ? 'st-thumb is-chosen' : 'st-thumb'}>
-                              <button type="button" className="st-thumb-pick" aria-pressed={chosen} aria-label={`Usar ${name}`} title={name} onClick={() => chooseImage(item.id)}>
-                                <img src={item.imageUrl} alt="" />
-                                {chosen && <span className="st-thumb-check"><Check size={12} /></span>}
-                              </button>
-                              <DeleteButton label={`Excluir ${name}`} onConfirm={() => removeImage(item)} />
-                            </li>
-                          );
-                        })}
-                        <li className="st-thumb is-add">
-                          <label className={busy === 'image' ? 'is-busy' : undefined}>
-                            <input type="file" className="st-file-input" multiple accept="image/*" aria-label="Subir outra imagem" disabled={busy === 'image'} onChange={uploadImages} />
-                            <Plus size={16} />
-                            <span>{busy === 'image' ? 'Enviando…' : 'Subir'}</span>
-                          </label>
-                        </li>
-                      </ul>
-                    </div>
-                  )}
                 </section>
+                </Step>
 
-                <Section icon={Package} title="Material do lead magnet" count={deliveryCount(current)} hint="nada ainda" startOpen={deliveryCount(current) > 0}>
-                  <DeliverySection
-                    workspace={current}
+                <Step n={3} title="Capa e imagens" hint="A capa do material e a imagem que acompanha o post.">
+                  <CoverAndImages
+                    coverUrl={deliveryOf(current).coverUrl}
                     busy={busy}
-                    onChange={(field, value) => editDelivery(() => ({ [field]: value }))}
-                    onUploadFiles={uploadDeliveryFiles}
                     onUploadCover={uploadCover}
-                    onRemoveFile={removeDeliveryFile}
+                    creatives={creatives}
+                    chosenId={creative?.id}
+                    onChoose={chooseImage}
+                    onRemove={removeImage}
+                    onUploadImages={uploadImages}
                   />
-                </Section>
+                </Step>
+
                 <Section icon={Paperclip} title="Apoio para a IA" count={supportCount(current)} hint="arquivos e links">
                   <SupportSection workspace={current} busy={busy} onUpload={uploadSupport} onRemoveFile={removeSupportFile} onAddLink={addLink} onRemoveLink={removeLink} />
                 </Section>

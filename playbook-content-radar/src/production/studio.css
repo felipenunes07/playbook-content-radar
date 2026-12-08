@@ -1027,3 +1027,71 @@ html:has(.st-root) { overflow: hidden; }
 }
 
 .app-shell.theme-dark .st-root .st-post.is-ours { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
+
+/* ─── passos do lead magnet ──────────────────────────────────────────────── */
+
+.st-root .st-step {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--st-line);
+  border-radius: 14px;
+  background: var(--st-surface);
+}
+
+.st-root .st-step-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.st-root .st-step-n {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--st-accent, #0a66c2);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.st-root .st-step-head h3 {
+  margin: 2px 0 0;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.st-root .st-step-head p {
+  margin: 2px 0 0;
+  color: var(--st-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.st-root .st-cover-images {
+  display: grid;
+  grid-template-columns: minmax(160px, 220px) 1fr;
+  gap: 20px;
+}
+
+.st-root .st-cover-block {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+
+.st-root .st-cover-preview img {
+  width: 100%;
+  max-height: 180px;
+  object-fit: cover;
+  border: 1px solid var(--st-line);
+  border-radius: 10px;
+}
+
+.st-root .st-cover-images h4 { margin: 0; }
+
+@media (max-width: 720px) {
+  .st-root .st-cover-images { grid-template-columns: 1fr; }
+}
