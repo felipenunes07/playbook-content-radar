@@ -5,9 +5,9 @@ import {
   ExternalLink, Plus, BarChart3, UserRound, Check, X, Star, RotateCcw,
   Search, Download, Trash2, AlertCircle, MessageSquare, FileText,
   CheckCircle2, XCircle, AlertTriangle, ArrowLeft, Archive,
-  ThumbsUp, ThumbsDown, Lightbulb, MoreHorizontal, Calendar,
+  ThumbsUp, ThumbsDown, Lightbulb, MoreHorizontal, Calendar, SkipForward,
   Sparkles, Zap, Eye, Award, Flame, Clock,
-  PanelLeftClose, PanelLeftOpen, Moon, Sun
+  PanelLeftClose, PanelLeftOpen, Moon, Sun, Globe2, Bot
 } from 'lucide-react';
 import './styles.css';
 import './themeDark.css';
@@ -23,6 +23,7 @@ import { createProductionRoomApi } from './production/productionRoomApi.js';
 import { createIdeaRequestApi } from './production/ideaRequestApi.js';
 import LinkedinIcon from './LinkedinIcon.jsx';
 import { MobileNav, NavSectionHeader, SidebarNav, navSectionsFor, useCollapsedSections } from './appNav.jsx';
+import { buildScoreContext, scoreIdea, scoreLabel } from './ideaScore.js';
 
 const SUPABASE_URL = 'https://xcihctupmfawtawbzwvm.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhjaWhjdHVwbWZhd3Rhd2J6d3ZtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAyNTY1MTIsImV4cCI6MjA5NTgzMjUxMn0.GFVSHYY0S9nwfunxUyGGio5EQgsZE04nvFZAFz-L4Ow';
@@ -71,27 +72,6 @@ const InstagramIcon = ({ size = 24, ...props }) => (
     <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
     <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
     <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
-  </svg>
-);
-
-// Simple Repost Icon Component
-const RepostIcon = ({ size = 18, ...props }) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    {...props}
-  >
-    <path d="M17 1l4 4-4 4" />
-    <path d="M3 11V9a4 4 0 0 1 4-4h14" />
-    <path d="M7 23l-4-4 4-4" />
-    <path d="M21 13v2a4 4 0 0 1-4 4H3" />
   </svg>
 );
 
@@ -1586,7 +1566,27 @@ function VoteView({ user, ideas, votes, updateState, addToast, onBackToSelect })
   const [customComment, setCustomComment] = useState('');
   const [selectedQuickComment, setSelectedQuickComment] = useState('');
 
-  const current = pending[index];
+  // Posts do LinkedIn das contas ativas da Playbook: base da Nota Playbook.
+  const [playbookPosts, setPlaybookPosts] = useState([]);
+  React.useEffect(() => {
+    let alive = true;
+    (async () => {
+      const [posts, accounts] = await Promise.all([
+        supabase.from('v_latest_linkedin_post_metrics').select('hook, content, engagement_total, likes, comments, owner_name, is_repost, post_url, published_at'),
+        supabase.from('content_accounts').select('owner_name, platform, status'),
+      ]);
+      if (!alive || posts.error) return;
+      const active = new Set((accounts.data || []).filter(a => a.platform === 'linkedin' && a.status === 'active').map(a => a.owner_name));
+      setPlaybookPosts((posts.data || []).filter(p => !p.is_repost && (active.size === 0 || active.has(p.owner_name))));
+    })();
+    return () => { alive = false; };
+  }, []);
+  const scoreCtx = useMemo(() => buildScoreContext({ playbookPosts, ideas, votes }), [playbookPosts, ideas, votes]);
+  const scoreOf = (idea) => (playbookPosts.length ? scoreIdea(idea, scoreCtx) : null);
+
+  const safeIndex = Math.min(index, Math.max(pending.length - 1, 0));
+  const current = pending[safeIndex];
+  const upNext = pending.slice(safeIndex + 1, safeIndex + 4);
 
   // Motion values — apenas o eixo X é usado para votar (swipe horizontal).
   // O eixo vertical fica livre para a rolagem nativa da página (ler posts longos).
@@ -1609,8 +1609,30 @@ function VoteView({ user, ideas, votes, updateState, addToast, onBackToSelect })
     setCommentPanelOpen(true);
   }
 
+  // Comentar sem ter escolhido o voto: a caixa abre e pede o voto.
+  function openCommentOnly() {
+    setCurrentVote(null);
+    setCommentPanelOpen(true);
+  }
+
+  // Fechar a caixa (clique fora, Esc) não registra voto.
+  function closeCommentPanel() {
+    setCommentPanelOpen(false);
+    setCurrentVote(null);
+    setCustomComment('');
+    setSelectedQuickComment('');
+    dragX.set(0);
+  }
+
+  // Pula sem decidir: a ideia continua pendente e volta no fim da fila.
+  function skipIdea() {
+    if (pending.length < 2) return;
+    dragX.set(0);
+    setIndex((safeIndex + 1) % pending.length);
+  }
+
   function handleSaveVote(withComment = true) {
-    if (!current) return;
+    if (!current || !currentVote) return;
 
     const finalComment = withComment
       ? (selectedQuickComment ? `[${selectedQuickComment}] ${customComment}`.trim() : customComment.trim())
@@ -1644,9 +1666,14 @@ function VoteView({ user, ideas, votes, updateState, addToast, onBackToSelect })
 
   // Keyboard curation listeners for desktop efficiency
   React.useEffect(() => {
-    if (commentPanelOpen || !current) return;
+    if (!current) return;
 
     function handleKeyDown(e) {
+      if (commentPanelOpen) {
+        if (e.key === 'Escape') closeCommentPanel();
+        return;
+      }
+      if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
       const key = e.key.toLowerCase();
       if (key === 'arrowright' || key === 'd') {
         e.preventDefault();
@@ -1657,16 +1684,18 @@ function VoteView({ user, ideas, votes, updateState, addToast, onBackToSelect })
       } else if (key === 'arrowup' || key === 'w') {
         e.preventDefault();
         handleVoteTrigger('maybe');
+      } else if (key === 's') {
+        e.preventDefault();
+        skipIdea();
       } else if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
-        setCurrentVote('maybe');
-        setCommentPanelOpen(true);
+        openCommentOnly();
       }
     }
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [commentPanelOpen, current]);
+  }, [commentPanelOpen, current, safeIndex, pending.length]);
 
   const sessionSummary = useMemo(() => {
     const userVotes = votes.filter(v => v.voterName === user);
@@ -1716,14 +1745,14 @@ function VoteView({ user, ideas, votes, updateState, addToast, onBackToSelect })
   }
 
   return (
-    <section style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
+    <section className="vote-screen" style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
       <div className="top-line">
         <div>
           <p className="eyebrow">LinkedIn Content Radar</p>
           <h2>Olá {user}, você tem {pending.length} ideias no feed</h2>
         </div>
         <div className="counter-badge">
-          Ideia {index + 1} de {pending.length}
+          Ideia {safeIndex + 1} de {pending.length}
         </div>
       </div>
 
@@ -1765,10 +1794,7 @@ function VoteView({ user, ideas, votes, updateState, addToast, onBackToSelect })
                     idea={current}
                     comments={ideaComments}
                     onVote={handleVoteTrigger}
-                    onOpenComment={() => {
-                      setCurrentVote('maybe');
-                      setCommentPanelOpen(true);
-                    }}
+                    onOpenComment={openCommentOnly}
                     addToast={addToast}
                   />
                 </motion.div>
@@ -1806,89 +1832,88 @@ function VoteView({ user, ideas, votes, updateState, addToast, onBackToSelect })
 
               <button
                 className="tinder-btn comment"
-                onClick={() => {
-                  setCurrentVote('maybe');
-                  setCommentPanelOpen(true);
-                }}
+                onClick={openCommentOnly}
                 title="Adicionar Justificativa (Espaço / Enter)"
               >
                 <MessageSquare size={20} />
               </button>
+
+              <button
+                className="tinder-btn skip"
+                onClick={skipIdea}
+                disabled={pending.length < 2}
+                title="Pular sem decidir (S)"
+              >
+                <SkipForward size={18} />
+                <span>Pular</span>
+              </button>
             </div>
 
             <div className="vote-actions-container">
-              <p className="swipe-hint" style={{ marginTop: '10px' }}>Arraste para a <strong>Direita</strong> (Gostei) ou <strong>Esquerda</strong> (Não Gostei). Role a tela normalmente para ler o post inteiro. Para “Talvez”, use o botão 💡.</p>
+              <p className="swipe-hint">Arraste para a direita (gostei) ou para a esquerda (não gostei)</p>
             </div>
           </div>
         </div>
 
-        {/* Desktop Sidebar Info Widget Panel */}
-        <div className="playbook-feed-sidebar">
-          <div className="sidebar-widget curador-widget">
-            <div className="curador-header-cover"></div>
-            <div className="curador-badge-avatar" style={{ padding: 0, overflow: 'hidden' }}>
-              <img
-                src={USER_AVATARS[user]}
-                alt={user}
-                style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }}
-                onError={(e) => {
-                  e.target.onerror = null;
-                  e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(user)}&background=0a66c2&color=fff&bold=true`;
-                }}
-              />
-            </div>
-            <div className="curador-badge-body">
-              <h4>{user}</h4>
-              <p className="curador-headline">Curador Editorial</p>
-              <p className="curador-company">Playbook Lab</p>
-            </div>
-            <div className="curador-quick-stats">
-              <div className="quick-stat-box">
-                <span className="label">Votadas por você</span>
-                <span className="value">{votes.filter(v => v.voterName === user).length}</span>
-              </div>
-              <div className="quick-stat-box border-left">
-                <span className="label">Restantes no feed</span>
-                <span className="value text-blue">{pending.length}</span>
-              </div>
-            </div>
-          </div>
+        {/* Coluna direita: contexto do post em votação + próximas da fila */}
+        <aside className="playbook-feed-sidebar">
+          <IdeaContextPanel idea={current} votes={votes} user={user} score={current ? scoreOf(current) : null} />
 
-          <div className="sidebar-widget keybindings-widget">
-            <h5>Atalhos de Teclado Operacionais</h5>
-            <p className="widget-desc">Classifique as referências do feed instantaneamente no desktop:</p>
-            <div className="keyboard-guides-list">
-              <div className="guide-shortcut-row">
-                <div className="keys-wrap"><kbd>D</kbd> ou <kbd>→</kbd></div>
-                <span>Gostei</span>
-              </div>
-              <div className="guide-shortcut-row">
-                <div className="keys-wrap"><kbd>A</kbd> ou <kbd>←</kbd></div>
-                <span>Não Gostei</span>
-              </div>
-              <div className="guide-shortcut-row">
-                <div className="keys-wrap"><kbd>W</kbd> ou <kbd>↑</kbd></div>
-                <span>Talvez</span>
-              </div>
-              <div className="guide-shortcut-row">
-                <div className="keys-wrap"><kbd>Espaço</kbd> ou <kbd>↵</kbd></div>
-                <span>Justificar Voto</span>
-              </div>
+          {upNext.length > 0 && (
+            <div className="sidebar-widget rail-widget">
+              <h5 className="rail-title">A seguir no feed</h5>
+              <ul className="rail-next-list">
+                {upNext.map((item, i) => (
+                  <li key={item.id}>
+                    <button type="button" className="rail-next-item" onClick={() => { dragX.set(0); setIndex(safeIndex + 1 + i); }}>
+                      <AuthorAvatar idea={item} size={32} />
+                      <span className="rail-next-text">
+                        <strong>{item.sourceAuthor || 'Autor'}</strong>
+                        <span>{item.title || item.summary}</span>
+                      </span>
+                      {(() => { const sc = scoreOf(item); return sc ? <span className={`rail-next-score band-${scoreBand(sc.score)}`}>{sc.score}</span> : null; })()}
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
-          </div>
-        </div>
+          )}
+
+          <p className="rail-shortcuts">
+            <kbd>D</kbd> gostei · <kbd>A</kbd> não gostei · <kbd>W</kbd> talvez · <kbd>S</kbd> pular · <kbd>Espaço</kbd> justificar
+          </p>
+        </aside>
       </div>
 
       {/* Interactive Comment Dialog */}
       <AnimatePresence>
         {commentPanelOpen && (
-          <div className="comment-overlay-backdrop" onClick={() => handleSaveVote(false)}>
+          <div className="comment-overlay-backdrop" onClick={closeCommentPanel}>
             <div className="comment-panel" onClick={e => e.stopPropagation()}>
               <h4>
                 <MessageSquare size={18} className="text-blue-primary" />
                 Deseja justificar ou classificar?
               </h4>
               <p className="desc">Aperte um atalho rápido ou descreva o direcionamento para o redator.</p>
+
+              <div className="comment-vote-choice" role="radiogroup" aria-label="Seu voto">
+                {[
+                  { value: 'like', label: 'Gostei', Icon: ThumbsUp },
+                  { value: 'maybe', label: 'Talvez', Icon: Lightbulb },
+                  { value: 'dislike', label: 'Não gostei', Icon: X },
+                ].map(({ value, label, Icon }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={currentVote === value}
+                    className={`comment-vote-pill ${value}${currentVote === value ? ' active' : ''}`}
+                    onClick={() => setCurrentVote(value)}
+                  >
+                    <Icon size={14} /> {label}
+                  </button>
+                ))}
+              </div>
 
               <div className="comment-tags-grid">
                 {QUICK_COMMENTS.map(tag => (
@@ -1910,10 +1935,13 @@ function VoteView({ user, ideas, votes, updateState, addToast, onBackToSelect })
               />
 
               <div className="comment-actions">
-                <button className="skip" onClick={() => handleSaveVote(false)}>
-                  Apenas Votar
+                <button className="cancel" onClick={closeCommentPanel}>
+                  Cancelar
                 </button>
-                <button className="save" onClick={() => handleSaveVote(true)}>
+                <button className="skip" disabled={!currentVote} onClick={() => handleSaveVote(false)}>
+                  Só votar
+                </button>
+                <button className="save" disabled={!currentVote} onClick={() => handleSaveVote(true)}>
                   Salvar Comentário
                 </button>
               </div>
@@ -1922,6 +1950,145 @@ function VoteView({ user, ideas, votes, updateState, addToast, onBackToSelect })
         )}
       </AnimatePresence>
     </section>
+  );
+}
+
+// Foto do autor; sem foto (os bots ainda não mandam), mostra as iniciais num
+// círculo neutro, como o LinkedIn faz com perfis sem foto.
+function AuthorAvatar({ idea, size = 48 }) {
+  const [failed, setFailed] = useState(false);
+  React.useEffect(() => setFailed(false), [idea.authorAvatar]);
+  const initials = (idea.sourceAuthor || 'A').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+  const style = { width: size, height: size, fontSize: Math.round(size * 0.38) };
+  if (idea.authorAvatar && !failed) {
+    return <img className="li-avatar" style={style} src={idea.authorAvatar} alt={idea.sourceAuthor || ''} onError={() => setFailed(true)} />;
+  }
+  return <span className="li-avatar li-avatar-initials" style={style} aria-hidden="true">{initials}</span>;
+}
+
+// Vídeo e carrossel do LinkedIn não abrem sem login: guardamos a capa com
+// #video ou #documento no fim do link, e o card mostra um selo que abre o post.
+function mediaKind(url) {
+  const m = String(url || '').match(/#(video|documento)$/);
+  return m ? m[1] : null;
+}
+
+// Vídeo do post (o LinkedIn transforma alguns GIFs em vídeo).
+function isVideoUrl(url) {
+  return /dms\.licdn\.com\/playlist|\.(mp4|webm)(\?|$)/i.test(String(url || ''));
+}
+
+function formatCount(n) {
+  return Number(n || 0).toLocaleString('pt-BR');
+}
+
+// Tempo desde que a ideia entrou no Radar, no formato curto do LinkedIn (3 h, 2 d, 1 sem).
+function timeAgo(iso) {
+  const ms = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(ms)) return '';
+  const min = Math.max(1, Math.round(ms / 60000));
+  if (min < 60) return `${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h} h`;
+  const d = Math.round(h / 24);
+  if (d < 7) return `${d} d`;
+  const w = Math.round(d / 7);
+  if (w < 5) return `${w} sem`;
+  return `${Math.round(d / 30)} m`;
+}
+
+function scoreBand(score) {
+  if (score >= 70) return 'great';
+  if (score >= 50) return 'good';
+  if (score >= 30) return 'ok';
+  return 'low';
+}
+
+const SCORE_PARTS = [
+  { key: 'fit', label: 'Combina com nossos posts', hint: 'Parecido com posts do Victor que engajaram' },
+  { key: 'team', label: 'Gosto do time', hint: 'Quanto o time aprovou ideias desse tema' },
+  { key: 'traction', label: 'Tração no original', hint: 'Reações e comentários do post de origem' },
+];
+
+// Coluna direita da votação: nota Playbook, o que o bot viu no post e como o time votou.
+function IdeaContextPanel({ idea, votes, user, score }) {
+  if (!idea) return null;
+  const teamVotes = votes.filter(v => v.ideaId === idea.id && v.voterName !== user);
+  const band = score ? scoreBand(score.score) : 'ok';
+  const closest = score?.closest;
+
+  return (
+    <div className="sidebar-widget rail-widget">
+      <div className="rail-score">
+        <div className={`rail-score-ring band-${band}`} style={{ '--pct': score ? score.score : 0 }}>
+          <span>{score ? score.score : '…'}</span>
+        </div>
+        <div className="rail-score-text">
+          <span className="rail-eyebrow">Nota Playbook</span>
+          <strong>{score ? scoreLabel(score.score) : 'Calculando…'}</strong>
+          <span className="rail-score-sub">de 0 a 100, com base nos posts do Victor</span>
+        </div>
+      </div>
+
+      {score && (
+        <ul className="rail-bars">
+          {SCORE_PARTS.map(part => (
+            <li key={part.key} title={part.hint}>
+              <span className="rail-bar-label">{part.label}</span>
+              <span className="rail-bar"><span className={`band-${band}`} style={{ width: `${Math.round(score.parts[part.key] * 100)}%` }} /></span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {closest && (
+        <div className="rail-section">
+          <span className="rail-eyebrow">Parecido com este post nosso</span>
+          {closest.post_url
+            ? <a className="rail-closest" href={closest.post_url} target="_blank" rel="noopener noreferrer">{closest.hook}</a>
+            : <p className="rail-closest">{closest.hook}</p>}
+          <span className="rail-closest-meta">
+            {formatCount(closest.likes)} reações · {formatCount(closest.comments)} comentários
+          </span>
+        </div>
+      )}
+
+      {idea.playbookAngle && (
+        <div className="rail-section">
+          <span className="rail-eyebrow">Ângulo sugerido</span>
+          <p className="rail-angle-text">{idea.playbookAngle}</p>
+        </div>
+      )}
+
+      <div className="rail-chips">
+        {idea.category && <span className="rail-chip">{idea.category}</span>}
+        {idea.initialPriority && <span className={`rail-chip prio-${idea.initialPriority === 'Alta' ? 'high' : idea.initialPriority === 'Baixa' ? 'low' : 'mid'}`}>Prioridade {idea.initialPriority.toLowerCase()}</span>}
+        <span className="rail-chip muted"><Bot size={12} /> {idea.originBot || 'Coleta manual'}</span>
+      </div>
+
+      <div className="rail-section">
+        <span className="rail-eyebrow">Votos do time</span>
+        {teamVotes.length === 0 ? (
+          <p className="rail-empty">Você é o primeiro a votar.</p>
+        ) : (
+          <ul className="rail-team-list">
+            {teamVotes.map(v => (
+              <li key={v.id}>
+                <img src={USER_AVATARS[v.voterName] || USER_AVATARS.Felipe} alt="" />
+                <span><strong>{v.voterName}</strong> {v.vote === 'like' ? 'gostou' : v.vote === 'maybe' ? 'marcou talvez' : 'não gostou'}</span>
+                {v.comment && <em title={v.comment}>“{v.comment}”</em>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {idea.linkedinUrl && (
+        <a className="rail-open" href={idea.linkedinUrl} target="_blank" rel="noopener noreferrer">
+          Abrir post no {detectPlatform(idea.linkedinUrl) === 'instagram' ? 'Instagram' : 'LinkedIn'} <ExternalLink size={13} />
+        </a>
+      )}
+    </div>
   );
 }
 
@@ -1946,31 +2113,17 @@ function LinkedInCard({ idea, comments = [], onVote, onOpenComment, addToast }) 
       {/* LinkedIn Post Header */}
       <div className="li-post-header">
         <div className="li-post-author-row">
-          {idea.authorAvatar ? (
-            <img
-              className="li-post-avatar-img"
-              src={idea.authorAvatar}
-              alt={idea.sourceAuthor}
-              onError={(e) => {
-                e.target.onerror = null;
-                e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(idea.sourceAuthor || 'Autor')}&background=0a66c2&color=fff&bold=true`;
-              }}
-            />
-          ) : (
-            <div className="li-post-avatar-fallback">{idea.sourceAuthor ? idea.sourceAuthor.charAt(0) : 'L'}</div>
-          )}
+          <AuthorAvatar idea={idea} size={48} />
           <div className="li-post-author-meta">
             <span className="li-post-author-name">
               {idea.sourceAuthor || (isInstagram ? 'Perfil do Instagram' : 'Autor LinkedIn')}
-              {isInstagram
-                ? <span className="li-post-connection-degree">• Instagram</span>
-                : <><span className="li-premium-badge">in</span><span className="li-post-connection-degree">• 2nd</span></>}
+              {isInstagram && <span className="li-post-connection-degree">• Instagram</span>}
             </span>
             <span className="li-post-author-headline">
               {idea.authorHeadline || (isInstagram ? 'Instagram' : 'Profissional no LinkedIn')}
             </span>
             <span className="li-post-time-globe">
-              3d · 🌐
+              {timeAgo(idea.createdAt)} • <Globe2 size={12} />
             </span>
           </div>
         </div>
@@ -1981,25 +2134,9 @@ function LinkedInCard({ idea, comments = [], onVote, onOpenComment, addToast }) 
               target="_blank"
               rel="noopener noreferrer"
               className="li-post-connect-btn"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                fontSize: '12px',
-                fontWeight: 700,
-                color: '#0a66c2',
-                textDecoration: 'none',
-                padding: '5px 12px',
-                borderRadius: '100px',
-                border: '1px solid #0a66c2',
-                transition: 'all 0.2s ease',
-                background: 'transparent'
-              }}
               onClick={(e) => e.stopPropagation()}
-              onMouseOver={(e) => { e.currentTarget.style.background = 'rgba(10, 102, 194, 0.08)'; }}
-              onMouseOut={(e) => { e.currentTarget.style.background = 'transparent'; }}
             >
-              <ExternalLink size={11} /> Ver original ↗
+              Ver original <ExternalLink size={14} />
             </a>
           )}
           <div className="li-post-more-btn">
@@ -2014,8 +2151,34 @@ function LinkedInCard({ idea, comments = [], onVote, onOpenComment, addToast }) 
       </div>
 
       {/* Edge to Edge Image inside card */}
-      {idea.imageUrl && !imageError && (
+      {idea.imageUrl && !imageError && isVideoUrl(idea.imageUrl) && (
         <div className="li-post-image-wrap">
+          <video
+            className="li-post-image"
+            src={idea.imageUrl}
+            autoPlay
+            muted
+            loop
+            playsInline
+            controls
+            onError={() => setImageError(true)}
+          />
+        </div>
+      )}
+
+      {idea.imageUrl && !imageError && !isVideoUrl(idea.imageUrl) && (
+        <div className="li-post-image-wrap">
+          {mediaKind(idea.imageUrl) && (
+            <a
+              className={`li-media-badge ${mediaKind(idea.imageUrl)}`}
+              href={idea.linkedinUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {mediaKind(idea.imageUrl) === 'video' ? <><span className="li-media-play">▶</span> Ver vídeo no LinkedIn</> : <>Carrossel · ver no LinkedIn</>}
+            </a>
+          )}
           <img
             className="li-post-image"
             src={idea.imageUrl}
@@ -2119,18 +2282,11 @@ function LinkedInCard({ idea, comments = [], onVote, onOpenComment, addToast }) 
               </>
             )}
           </div>
-          <span>
-            {isInstagram
-              ? `${(idea.mockLikes || 0) + idea.score} curtidas`
-              : `Flavia Sant Ana Dias e ${(idea.mockLikes || 105) + idea.score} outros`}
-          </span>
+          <span>{formatCount(idea.mockLikes)}{isInstagram ? ' curtidas' : ''}</span>
         </div>
-        <div>
-          <span>
-            {isInstagram
-              ? `${(idea.mockCommentsCount || 0) + comments.length} comentários`
-              : `${(idea.mockCommentsCount || 6) + comments.length} comments • ${idea.mockRepostsCount || 7} reposts`}
-          </span>
+        <div className="li-social-right">
+          <span>{formatCount(idea.mockCommentsCount)} comentários</span>
+          {!isInstagram && <span> • {formatCount(idea.mockRepostsCount)} compartilhamentos</span>}
         </div>
       </div>
 
@@ -2164,17 +2320,17 @@ function LinkedInCard({ idea, comments = [], onVote, onOpenComment, addToast }) 
 
       {/* Post Actions Footer Bar matching standard LinkedIn feed actions */}
       <div className="li-post-actions-bar">
-        <button className="li-post-action-btn" onClick={(e) => { e.stopPropagation(); onVote('like'); }} title="Reagir">
-          <ThumbsUp size={16} />
-          <span>Reagir</span>
+        <button className="li-post-action-btn" onClick={(e) => { e.stopPropagation(); onVote('like'); }} title="Gostei (D)">
+          <ThumbsUp size={18} />
+          <span>Gostei</span>
         </button>
         <button className="li-post-action-btn comment" onClick={(e) => { e.stopPropagation(); onOpenComment(); }} title="Comentar">
-          <MessageSquare size={16} />
+          <MessageSquare size={18} />
           <span>Comentar</span>
         </button>
-        <button className="li-post-action-btn maybe" onClick={(e) => { e.stopPropagation(); onVote('maybe'); }} title="Compartilhar">
-          <RepostIcon size={16} />
-          <span>Compartilhar</span>
+        <button className="li-post-action-btn maybe" onClick={(e) => { e.stopPropagation(); onVote('maybe'); }} title="Talvez (W)">
+          <Lightbulb size={18} />
+          <span>Talvez</span>
         </button>
         <button
           className="li-post-action-btn"
@@ -2189,7 +2345,7 @@ function LinkedInCard({ idea, comments = [], onVote, onOpenComment, addToast }) 
           }}
           title="Copiar link do post"
         >
-          <SendIcon size={16} />
+          <SendIcon size={18} />
           <span>Enviar</span>
         </button>
       </div>
@@ -4124,7 +4280,9 @@ function IdeasListView({
                             onMouseOver={(e) => { e.currentTarget.style.transform = 'scale(1.08)'; }}
                             onMouseOut={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
                           >
-                            <img src={idea.imageUrl} alt="Preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                            {isVideoUrl(idea.imageUrl)
+                              ? <video src={idea.imageUrl} muted loop autoPlay playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                              : <img src={idea.imageUrl} alt="Preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
                           </div>
                         ) : (
                           <div
@@ -4220,7 +4378,7 @@ function IdeasListView({
       {/* Curation comment modal in Feed View */}
       <AnimatePresence>
         {commentingIdea && (
-          <div className="comment-overlay-backdrop" onClick={() => handleSaveFeedComment(false)}>
+          <div className="comment-overlay-backdrop" onClick={() => { setCommentingIdea(null); setCustomComment(''); setSelectedQuickComment(''); }}>
             <div className="comment-panel" onClick={e => e.stopPropagation()}>
               <h4>
                 <MessageSquare size={18} className="text-blue-primary" />

@@ -14,12 +14,13 @@ const IMAGE_EXT: Record<string, string[]> = {
   'image/jpeg': ['jpg', 'jpeg'],
   'image/png': ['png'],
   'image/webp': ['webp'],
+  'image/gif': ['gif'],
 };
 
 const LIMITS = { title: 300, text: 5_000, short: 200, url: 2_048, fileName: 200 };
 const MAX_COUNT = 100_000_000;
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const IDEA_PATH = new RegExp(`^ideas/${UUID}\\.(jpg|png|webp)$`);
+const IDEA_PATH = new RegExp(`^ideas/${UUID}\\.(jpg|png|webp|gif)$`);
 
 export class IdeaError extends Error {
   constructor(message: string, readonly status = 400) {
@@ -163,7 +164,66 @@ export type IdeaDeps = {
   statIdeaImage(path: string): Promise<{ size: number; mime: string | null } | null>;
   ideaImageUrl(path: string): string;
   uuid(): string;
+  /** Lê a página pública do post. `gifUrl` só vem quando a imagem do post é GIF. Pode falhar: a ideia é gravada assim mesmo. */
+  lookupPublicPost?(url: string): Promise<PublicPost | null>;
 };
+
+/**
+ * Foto do autor e imagem do post a partir do JSON-LD da página pública do
+ * LinkedIn. null quando a página não traz o post (login, post apagado).
+ */
+export type PublicPost = { authorAvatar?: string; imageUrl?: string; videoCover?: string; isDocument?: boolean; text?: string };
+
+export function parsePublicPost(html: string): PublicPost | null {
+  for (const match of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+    let data: Obj;
+    try {
+      data = JSON.parse(match[1]);
+    } catch {
+      continue;
+    }
+    if (!isObj(data) || data['@type'] !== 'SocialMediaPosting') continue;
+    const out: PublicPost = {};
+    const author = isObj(data.author) ? data.author : {};
+    const avatar = isObj(author.image) ? author.image.url : author.image;
+    if (typeof avatar === 'string' && avatar.startsWith('https://') && !/static\.licdn|ghost/.test(avatar)) out.authorAvatar = avatar;
+    const image = Array.isArray(data.image) ? data.image[0] : data.image;
+    const imageUrl = isObj(image) ? image.url : image;
+    if (typeof imageUrl === 'string' && imageUrl.startsWith('https://')) out.imageUrl = imageUrl;
+    const text = typeof data.articleBody === 'string' ? data.articleBody.trim() : '';
+    if (text) out.text = text;
+    // Vídeo e carrossel só abrem com login: fica a capa e a marca para a tela.
+    const poster = html.match(/data-poster-url="([^"]+)"/)?.[1]?.replace(/&amp;/g, '&');
+    if (poster?.startsWith('https://')) {
+      out.videoCover = poster;
+      delete out.imageUrl;
+    } else if (/feedshare-document/.test(html)) {
+      out.isDocument = true;
+      delete out.imageUrl;
+    }
+    return out;
+  }
+  return null;
+}
+
+type IdeaMedia = { summary?: unknown; image_url?: unknown; author_avatar?: unknown };
+
+/**
+ * O que a página pública do post muda na ideia. Os bots mandam sem foto do autor,
+ * com um resumo de uma linha e com uma miniatura do post (160 a 480 px) que
+ * estoura na tela; a página tem o texto e a imagem inteiros, GIF incluído.
+ * Rodar de novo sobre o resultado não muda nada.
+ */
+export function applyPublicPost(idea: IdeaMedia, found: PublicPost | null): IdeaMedia {
+  const out: IdeaMedia = { summary: idea.summary, image_url: idea.image_url, author_avatar: idea.author_avatar };
+  if (!found) return out;
+  if (found.authorAvatar && !out.author_avatar) out.author_avatar = found.authorAvatar;
+  if (found.text && found.text.length > String(out.summary ?? '').length) out.summary = found.text;
+  if (found.imageUrl) out.image_url = found.imageUrl;
+  if (found.videoCover) out.image_url = `${found.videoCover}#video`;
+  if (found.isDocument && typeof out.image_url === 'string') out.image_url = `${out.image_url.split('#')[0]}#documento`;
+  return out;
+}
 
 export type IdeaResponse = { status: number; body: Record<string, unknown> };
 
@@ -201,6 +261,14 @@ export async function handleIdea(bot: string, body: Obj, deps: IdeaDeps): Promis
     if (!stored) return fail(404, `Imagem ${imagePath} não está no bucket; faça o PUT na upload_url antes`);
     if (stored.size > MAX_IDEA_IMAGE_BYTES) return fail(400, `Imagem ${imagePath} passa de 25 MB`);
     payload.image_url = deps.ideaImageUrl(imagePath);
+  }
+
+  if (deps.lookupPublicPost) {
+    try {
+      Object.assign(payload, applyPublicPost(payload, await deps.lookupPublicPost(idea.linkedin_url)));
+    } catch {
+      // Página fora do ar ou lenta: grava o que o bot mandou.
+    }
   }
 
   try {
