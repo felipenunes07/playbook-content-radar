@@ -78,6 +78,8 @@ create policy youtube_video_ideas_anon_update on public.youtube_video_ideas
   for update to anon using (true) with check (true);
 
 -- O app só mexe no voto, no comentário e no status (arquivar). Sem insert e sem delete.
+-- O Supabase dá tudo ao anon/authenticated em tabela nova; fica só o previsto.
+revoke all on public.youtube_video_ideas from anon, authenticated;
 grant select on public.youtube_video_ideas to anon;
 grant update (vote, vote_comment, voted_by, status) on public.youtube_video_ideas to anon;
 

@@ -12,6 +12,8 @@ const PAPEIS = `
   create role authenticated nologin;
   create role service_role nologin bypassrls;
   grant usage on schema public to anon, authenticated, service_role;
+  -- Igual ao Supabase: tabela nova em public nasce com tudo liberado para anon/authenticated.
+  alter default privileges in schema public grant all on tables to anon, authenticated;
 `;
 
 const IDEIA = {
@@ -81,6 +83,7 @@ describe('migração — Radar Conteúdo YouTube', { timeout: 30_000 }, () => {
     await expect(db.query("update public.youtube_video_ideas set title = 'x'")).rejects.toThrow();
     await expect(db.query("insert into public.youtube_video_ideas (video_key, video_url, title, origin_bot) values ('aaaaaaaaaaa', 'u', 't', 'b')")).rejects.toThrow();
     await expect(db.query('delete from public.youtube_video_ideas')).rejects.toThrow();
+    await expect(db.query('truncate public.youtube_video_ideas')).rejects.toThrow();
     await expect(upsert(IDEIA)).rejects.toThrow();
     await db.exec('reset role');
     expect((await linhas())[0]).toMatchObject({ vote: 'gostei', status: 'arquivada' });
