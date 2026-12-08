@@ -94,11 +94,12 @@
 }
 
 /* ─── fundo da tela: quase preto com uma trama bem leve, como no Content Lab ── */
-/* Só nas telas que já têm o tema (Revisão dos bots e Lead Magnet): a página
-   inteira escurece, sem a moldura clara em volta do conteúdo. */
+/* Só nas telas que já têm o tema (Revisão dos bots, Lead Magnet e Radar
+   YouTube): a página inteira escurece, sem a moldura clara em volta. */
 
 .app-shell.theme-dark.on-bot-review,
-.app-shell.theme-dark.on-lead-magnet {
+.app-shell.theme-dark.on-lead-magnet,
+.app-shell.theme-dark.on-youtube-radar {
   background-color: var(--cl-bg);
   background-image:
     radial-gradient(ellipse 70% 50% at 50% 0%, rgba(141, 155, 255, .06), transparent 70%),
