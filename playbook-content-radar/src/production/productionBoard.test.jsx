@@ -165,6 +165,15 @@ describe('Pedir ao bot Lead Magnet', () => {
     expect(within(moved).queryByRole('button', { name: 'Pedir ao bot' })).not.toBeInTheDocument();
   });
 
+  it('em Curtidas o card oferece os dois caminhos: Pedir ao bot e Produzir eu mesmo', () => {
+    const onOpenStudio = vi.fn();
+    render(<Board ideaApi={fakeApi()} onOpenStudio={onOpenStudio} />);
+    const curtida = card('BYE BYE SDR agencies');
+    expect(within(curtida).getByRole('button', { name: 'Pedir ao bot' })).toBeInTheDocument();
+    fireEvent.click(within(curtida).getByRole('button', { name: 'Produzir eu mesmo' }));
+    expect(onOpenStudio).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', manualStatus: 'em_producao' }));
+  });
+
   it('pela pauta dá para mandar uma observação junto', async () => {
     const api = fakeApi();
     render(<Board ideaApi={api} />);
