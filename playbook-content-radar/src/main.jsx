@@ -3892,6 +3892,15 @@ function IdeasListView({
     addToast(`Voto "${voteLabel(voteType)}" registrado!`);
   }
 
+  // Tira o voto do curador: a ideia volta para o feed de votação dele.
+  function handleRemoveVote(ideaId) {
+    updateState(prev => ({
+      ...prev,
+      votes: prev.votes.filter(v => !(v.ideaId === ideaId && v.voterName === currentUser))
+    }));
+    addToast('Voto retirado. A ideia voltou para o seu feed.');
+  }
+
   function handleSaveFeedComment(withComment = true) {
     if (!commentingIdea) return;
     if (!isCurator(currentUser)) {
@@ -3936,20 +3945,21 @@ function IdeasListView({
     setSelectedQuickComment('');
   }
 
-  const filteredIdeas = useMemo(() => {
-    return ideas.filter(idea => {
-      // 1. Status Filter
-      if (activeFilter !== 'todas') {
-        if (activeFilter === 'pendente') {
-          if (idea.computedStatus !== 'pendente') return false;
-        } else if (activeFilter === 'aguardando') {
-          if (idea.computedStatus !== 'aguardando outro voto') return false;
-        } else {
-          if (idea.computedStatus !== activeFilter) return false;
-        }
-      }
+  const matchesStatus = (idea, status) => {
+    if (status === 'todas') return true;
+    if (status === 'aguardando') return idea.computedStatus === 'aguardando outro voto';
+    return idea.computedStatus === status;
+  };
 
-      // 2. Curator Curation Filter
+  // Curador, origem e busca. Os contadores de status usam o mesmo filtro da lista,
+  // para o número do chip bater com o que aparece ao clicar nele.
+  // "Pendente" é ideia sem voto: com um filtro de voto ligado a lista ficaria vazia,
+  // então Pendentes sempre olha todos os curadores.
+  const curatorFor = (status) => (status === 'pendente' && !curatorFilter.endsWith('_pending') ? 'todos' : curatorFilter);
+
+  const filterOthers = (curatorFilter) => {
+    return ideas.filter(idea => {
+      // Curator Curation Filter
       if (curatorFilter !== 'todos') {
         if (curatorFilter === 'victor_voted') {
           if (!idea.victorVote) return false;
@@ -3971,7 +3981,12 @@ function IdeasListView({
       const searchStr = `${idea.title} ${idea.summary} ${idea.category} ${idea.contentType} ${idea.sourceAuthor}`.toLowerCase();
       return searchStr.includes(query.toLowerCase());
     });
-  }, [ideas, activeFilter, curatorFilter, originFilter, query]);
+  };
+
+  const filteredIdeas = useMemo(
+    () => filterOthers(curatorFor(activeFilter)).filter(idea => matchesStatus(idea, activeFilter)),
+    [ideas, activeFilter, curatorFilter, originFilter, query]
+  );
 
   function handleDelete(id) {
     if (!confirm('Deseja excluir permanentemente a referência do radar? Os votos associados também serão excluídos.')) return;
@@ -3990,11 +4005,11 @@ function IdeasListView({
     addToast('Status interno modificado.');
   }
 
-  const getStatusCount = (status) => {
-    if (status === 'todas') return ideas.length;
-    if (status === 'pendente') return ideas.filter(i => i.computedStatus === 'pendente').length;
-    if (status === 'aguardando') return ideas.filter(i => i.computedStatus === 'aguardando outro voto').length;
-    return ideas.filter(i => i.computedStatus === status).length;
+  const getStatusCount = (status) => filterOthers(curatorFor(status)).filter(idea => matchesStatus(idea, status)).length;
+
+  const selectStatus = (status) => {
+    setActiveFilter(status);
+    if (curatorFor(status) !== curatorFilter) setCuratorFilter('todos');
   };
 
   const curatorType = curatorFilter.startsWith('victor_') ? 'victor' : 'todos';
@@ -4134,34 +4149,34 @@ function IdeasListView({
         )}
 
         <div className="filters-scroll">
-          <button className={activeFilter === 'todas' ? "filter-chip active" : "filter-chip"} onClick={() => setActiveFilter('todas')}>
+          <button className={activeFilter === 'todas' ? "filter-chip active" : "filter-chip"} onClick={() => selectStatus('todas')}>
             Todas <span className="filter-chip-count">{getStatusCount('todas')}</span>
           </button>
-          <button className={activeFilter === 'pendente' ? "filter-chip active" : "filter-chip"} onClick={() => setActiveFilter('pendente')}>
+          <button className={activeFilter === 'pendente' ? "filter-chip active" : "filter-chip"} onClick={() => selectStatus('pendente')}>
             Pendentes <span className="filter-chip-count">{getStatusCount('pendente')}</span>
           </button>
-          <button className={activeFilter === 'aguardando' ? "filter-chip active" : "filter-chip"} onClick={() => setActiveFilter('aguardando')}>
+          <button className={activeFilter === 'aguardando' ? "filter-chip active" : "filter-chip"} onClick={() => selectStatus('aguardando')}>
             Aguardando Outro <span className="filter-chip-count">{getStatusCount('aguardando')}</span>
           </button>
-          <button className={activeFilter === 'aprovado' ? "filter-chip active" : "filter-chip"} onClick={() => setActiveFilter('aprovado')}>
+          <button className={activeFilter === 'aprovado' ? "filter-chip active" : "filter-chip"} onClick={() => selectStatus('aprovado')}>
             Aprovadas <span className="filter-chip-count">{getStatusCount('aprovado')}</span>
           </button>
-          <button className={activeFilter === 'divergente' ? "filter-chip active" : "filter-chip"} onClick={() => setActiveFilter('divergente')}>
+          <button className={activeFilter === 'divergente' ? "filter-chip active" : "filter-chip"} onClick={() => selectStatus('divergente')}>
             Divergente <span className="filter-chip-count">{getStatusCount('divergente')}</span>
           </button>
-          <button className={activeFilter === 'avaliar' ? "filter-chip active" : "filter-chip"} onClick={() => setActiveFilter('avaliar')}>
+          <button className={activeFilter === 'avaliar' ? "filter-chip active" : "filter-chip"} onClick={() => selectStatus('avaliar')}>
             Avaliar <span className="filter-chip-count">{getStatusCount('avaliar')}</span>
           </button>
-          <button className={activeFilter === 'rejeitado' ? "filter-chip active" : "filter-chip"} onClick={() => setActiveFilter('rejeitado')}>
+          <button className={activeFilter === 'rejeitado' ? "filter-chip active" : "filter-chip"} onClick={() => selectStatus('rejeitado')}>
             Rejeitadas <span className="filter-chip-count">{getStatusCount('rejeitado')}</span>
           </button>
-          <button className={activeFilter === 'em_producao' ? "filter-chip active" : "filter-chip"} onClick={() => setActiveFilter('em_producao')}>
+          <button className={activeFilter === 'em_producao' ? "filter-chip active" : "filter-chip"} onClick={() => selectStatus('em_producao')}>
             Em Produção <span className="filter-chip-count">{getStatusCount('em_producao')}</span>
           </button>
-          <button className={activeFilter === 'publicada' ? "filter-chip active" : "filter-chip"} onClick={() => setActiveFilter('publicada')}>
+          <button className={activeFilter === 'publicada' ? "filter-chip active" : "filter-chip"} onClick={() => selectStatus('publicada')}>
             Publicadas <span className="filter-chip-count">{getStatusCount('publicada')}</span>
           </button>
-          <button className={activeFilter === 'arquivada' ? "filter-chip active" : "filter-chip"} onClick={() => setActiveFilter('arquivada')}>
+          <button className={activeFilter === 'arquivada' ? "filter-chip active" : "filter-chip"} onClick={() => selectStatus('arquivada')}>
             Arquivadas <span className="filter-chip-count">{getStatusCount('arquivada')}</span>
           </button>
         </div>
@@ -4239,12 +4254,39 @@ function IdeasListView({
                     addToast={addToast}
                   />
 
-                  {/* Curator votes statuses row under the card */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 20px', background: '#fafafa', borderTop: '1px solid rgba(0,0,0,0.06)', fontSize: '12.5px', color: 'var(--linkedin-dark-gray)' }}>
+                  {/* Voto do Victor; o curador logado troca ou tira o próprio voto aqui */}
+                  <div className="feed-vote-row">
                     <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <img src={USER_AVATARS.Victor} alt="Victor" style={{ width: '18px', height: '18px', borderRadius: '50%', objectFit: 'cover' }} />
                       Victor: <strong style={{ color: idea.victorVote === 'like' ? 'var(--vote-green)' : idea.victorVote === 'maybe' ? 'var(--vote-amber)' : idea.victorVote === 'dislike' ? 'var(--vote-red)' : 'var(--linkedin-mid-gray)' }}>{voteLabel(idea.victorVote)}</strong>
                     </span>
+                    {isCurator(currentUser) && (() => {
+                      const mine = votes.find(v => v.ideaId === idea.id && v.voterName === currentUser)?.vote;
+                      return (
+                        <span className="feed-vote-switch" role="group" aria-label="Trocar meu voto">
+                          {[
+                            { value: 'like', label: 'Gostei', Icon: ThumbsUp },
+                            { value: 'maybe', label: 'Talvez', Icon: Lightbulb },
+                            { value: 'dislike', label: 'Não gostei', Icon: X },
+                          ].map(({ value, label, Icon }) => (
+                            <button
+                              key={value}
+                              type="button"
+                              aria-pressed={mine === value}
+                              className={`comment-vote-pill ${value}${mine === value ? ' active' : ''}`}
+                              onClick={() => mine !== value && handleDirectVote(idea.id, value)}
+                            >
+                              <Icon size={13} /> {label}
+                            </button>
+                          ))}
+                          {mine && (
+                            <button type="button" className="feed-vote-remove" onClick={() => handleRemoveVote(idea.id)}>
+                              Tirar voto
+                            </button>
+                          )}
+                        </span>
+                      );
+                    })()}
                   </div>
 
                 </div>

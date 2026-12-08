@@ -203,7 +203,30 @@ export function parsePublicPost(html: string): PublicPost | null {
     }
     return out;
   }
-  return null;
+  return parsePostFromHtml(html);
+}
+
+const decodeEntities = (value: string) => value
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'")
+  .replace(/&nbsp;/g, ' ').replace(/&#(\d+);/g, (_m, code) => String.fromCodePoint(Number(code)))
+  .replace(/&amp;/g, '&');
+
+// Repost (e outras páginas sem JSON-LD): o post original está no HTML. O texto
+// é o primeiro bloco de texto e a imagem é a primeira do post; o que vem depois
+// do primeiro comentário é dos comentários.
+function parsePostFromHtml(html: string): PublicPost | null {
+  const commentAt = html.search(/<section class="comment\b/);
+  const post = commentAt === -1 ? html : html.slice(0, commentAt);
+  const out: PublicPost = {};
+  const body = post.match(/<p[^>]*class="attributed-text-segment-list__content[^"]*"[^>]*>([\s\S]*?)<\/p>/)?.[1];
+  if (body) {
+    const text = decodeEntities(body.replace(/<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, ''))
+      .split('\n').map((line) => line.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    if (text) out.text = text;
+  }
+  const image = post.match(/(?:data-delayed-url|src)="(https:\/\/media\.licdn\.com\/dms\/image\/[^"]*feedshare[^"]*)"/)?.[1];
+  if (image) out.imageUrl = image.replace(/&amp;/g, '&');
+  return out.text || out.imageUrl ? out : null;
 }
 
 type IdeaMedia = { summary?: unknown; image_url?: unknown; author_avatar?: unknown };
