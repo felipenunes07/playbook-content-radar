@@ -174,7 +174,7 @@ function seed() {
     { item_id: ids.avatar, version: 1, bot: 'Reels Avatar', status: 'recebido', message: null, created_at: ago(17) },
     { item_id: ids.avatar, version: 1, bot: 'Reels Avatar', status: 'bloqueado', message: 'O HeyGen só aceita velocidade 0,9 ou 1,0. Posso usar 0,9?', created_at: ago(3) },
   ];
-  return { items, versions, reviews, requests, progress, resets: [] };
+  return { items, versions, reviews, requests, progress, resets: [], notes: [] };
 }
 
 // Mesma regra da view v_content_news (migração 20261205130000).
@@ -215,6 +215,33 @@ export function createDemoRoomApi() {
       return db.requests.filter((r) => r.target_kind === RECORDING_KIND).map((r) => r.source_item_id);
     },
     async recordingResets() { return db.resets; },
+    async getEditNotes(itemId, version) {
+      return db.notes.filter((n) => n.item_id === itemId && n.version === version && !n.sent_at)
+        .sort((a, b) => (a.at_seconds ?? 1e9) - (b.at_seconds ?? 1e9) || a.created_at.localeCompare(b.created_at));
+    },
+    async addEditNote(note) {
+      const row = { id: `note-${db.notes.length + 1}`, ...note, created_at: new Date().toISOString(), sent_at: null, review_id: null };
+      db.notes.push(row);
+      return row;
+    },
+    async deleteEditNote(noteId) {
+      const i = db.notes.findIndex((n) => n.id === noteId && !n.sent_at);
+      if (i < 0) return false;
+      db.notes.splice(i, 1);
+      return true;
+    },
+    async sendEditNotes({ id, version, reviewer }) {
+      const pending = await deps.getEditNotes(id, version);
+      if (!pending.length) throw dbError('22023', 'nenhum ajuste pendente para mandar nesta versão');
+      const time = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      const comment = [`Ajustes da edição (v${version}):`, ...pending.map((n, i) =>
+        `${i + 1}. ${n.at_seconds !== null ? `[${time(n.at_seconds)}] ` : ''}${n.comment}${n.image_path ? ' (com print)' : ''} — ${n.author}`)].join('\n');
+      const item = await deps.reviewItem({ id, version, decision: 'adjust', comment, reviewer, cover_path: null });
+      const review = db.reviews[db.reviews.length - 1];
+      pending.forEach((n) => { n.sent_at = review.created_at; n.review_id = review.id; });
+      return { item, comment, review_id: review.id };
+    },
+    async sentEditNotes(reviewIds) { return db.notes.filter((n) => reviewIds.includes(n.review_id)); },
     async resetRecording({ item_id: itemId, reviewer }) {
       const src = db.items.find((i) => i.id === itemId);
       if (!src) throw dbError('P0002', 'item não existe');
@@ -334,6 +361,10 @@ export function createDemoRoomApi() {
     requestRecording: (payload) => call({ action: 'request_recording', ...payload }),
     requestRecordingLink: (payload) => call({ action: 'request_recording_link', ...payload }),
     resetRecording: (payload) => call({ action: 'reset_recording', ...payload }),
+    addEditNote: (payload) => call({ action: 'add_edit_note', ...payload }),
+    editNoteUpload: (payload) => call({ action: 'edit_note_upload', ...payload }),
+    deleteEditNote: (payload) => call({ action: 'delete_edit_note', ...payload }),
+    sendEditNotes: (payload) => call({ action: 'send_edit_notes', ...payload }),
     // Upload falso: ~3 s de progresso, cancelável; o vídeo fica num link local.
     upload: (link, file, onProgress, signal) => new Promise((resolve, reject) => {
       let pct = 0;

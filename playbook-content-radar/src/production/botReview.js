@@ -120,6 +120,22 @@ export function derivativePayload(item, kind, note, reviewer) {
 export const RECORDING_KIND = 'reels_editado';
 /** Aba "Gravação": roteiro aprovado sem o vídeo enviado (igual a RECORDING_QUEUE da função). Não é status. */
 export const RECORDING_QUEUE = 'gravacao';
+/** Aba "Edição": gravado esperando o Reels Editor e vídeo editado em revisão (igual a EDIT_QUEUE da função). */
+export const EDIT_QUEUE = 'edicao';
+/** Ajuste de edição: print até 5 MB, PNG/JPG/WEBP (igual à função). */
+export const NOTE_IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp'];
+export const NOTE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+/** "1:05" ou "65" -> 65; vazio -> null; inválido -> undefined. */
+export function parseVideoTime(raw) {
+  const t = String(raw ?? '').trim();
+  if (!t) return null;
+  const m = t.match(/^(\d{1,3}):([0-5]\d)$/);
+  if (m) return Number(m[1]) * 60 + Number(m[2]);
+  if (/^\d{1,5}$/.test(t)) return Number(t);
+  return undefined;
+}
+export const formatVideoTime = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 /** Limite por arquivo do bucket bot-deliveries (plano free do Supabase). */
 export const RECORDING_MAX_BYTES = 50 * 1024 * 1024;
 const MB = 1024 * 1024;

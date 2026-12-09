@@ -7,12 +7,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, AlignLeft, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  Bell, BellRing, Bot, Lightbulb, Maximize2, RefreshCw, RotateCcw, Save, Send, Sparkles, Upload, X, XCircle,
+  Bell, BellRing, Bot, Lightbulb, Maximize2, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
 import {
-  DECIDABLE_STATUSES, DECISION_LABELS, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
+  DECIDABLE_STATUSES, DECISION_LABELS, EDIT_QUEUE, NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MIMES, formatVideoTime, parseVideoTime, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
@@ -605,6 +605,127 @@ function Block({ title, icon: Icon, children, label }) {
   );
 }
 
+// Ajustes da edição: Victor e Felipe juntam comentário, minuto e print (colado
+// com Ctrl+V ou anexado) e mandam todos de uma vez pelo "Mandar N ajustes".
+function EditNotes({ item, notes, currentUser, api, onChanged }) {
+  const [text, setText] = useState('');
+  const [minute, setMinute] = useState('');
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const preview = useMemo(() => (file && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : ''), [file]);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  const canEdit = canReview(currentUser) && item.status === 'Aguardando Victor';
+
+  const takeFile = (f) => {
+    if (!f) return;
+    if (!NOTE_IMAGE_MIMES.includes(f.type)) { setError('O print precisa ser PNG, JPG ou WEBP.'); return; }
+    if (f.size > NOTE_IMAGE_MAX_BYTES) { setError('O print passa de 5 MB.'); return; }
+    setError('');
+    setFile(f);
+  };
+  const onPaste = (e) => {
+    const f = [...(e.clipboardData?.files || [])].find((x) => x.type?.startsWith('image/'));
+    if (f) { e.preventDefault(); takeFile(f); }
+  };
+  const useVideoTime = (e) => {
+    const video = e.currentTarget.closest('article')?.querySelector('video');
+    if (video) setMinute(formatVideoTime(video.currentTime || 0));
+  };
+  const add = async () => {
+    const at = parseVideoTime(minute);
+    if (at === undefined) { setError('Minuto inválido: use minuto:segundo, como 1:05.'); return; }
+    if (!text.trim()) { setError('Escreva o ajuste.'); return; }
+    setBusy(true);
+    setError('');
+    try {
+      let imagePath = null;
+      if (file) {
+        const link = await api.editNoteUpload({ item_id: item.id, mime: file.type, size: file.size, reviewer: currentUser });
+        await api.upload(link, file, () => {});
+        imagePath = link.path;
+      }
+      await api.addEditNote({ item_id: item.id, version: item.version, at_seconds: at, comment: text.trim(), image_path: imagePath, reviewer: currentUser });
+      setText('');
+      setMinute('');
+      setFile(null);
+      onChanged();
+    } catch (err) {
+      setError(err?.message || 'Não consegui salvar o ajuste. Tente de novo.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async (note) => {
+    setBusy(true);
+    try {
+      await api.deleteEditNote({ note_id: note.id, reviewer: currentUser });
+      onChanged();
+    } catch (err) {
+      setError(err?.message || 'Não consegui apagar o ajuste.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Block title={`Ajustes da edição · v${item.version}`} icon={Scissors} label="Ajustes da edição">
+      {notes.length > 0 ? (
+        <ul className="brq-notes">
+          {notes.map((n) => (
+            <li key={n.id}>
+              {n.at && <span className="brq-note-time">{n.at}</span>}
+              {n.image_url && (
+                <a href={n.image_url} target="_blank" rel="noreferrer noopener" className="brq-note-print">
+                  <img src={n.image_url} alt={n.at ? `Print do ajuste em ${n.at}` : 'Print do ajuste'} />
+                </a>
+              )}
+              <span className="brq-note-text">{n.comment}<small>{n.author}</small></span>
+              {canEdit && (
+                <button type="button" className="brq-note-remove" aria-label="Apagar ajuste" disabled={busy} onClick={() => remove(n)}>
+                  <Trash2 size={14} />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="brq-notes-empty">Nenhum ajuste ainda. Assista ao vídeo e anote cada ponto; no fim, mande todos juntos.</p>
+      )}
+      {canEdit && (
+        <div className="brq-note-form">
+          <label className="brq-note-field">
+            <span>Ajuste</span>
+            <textarea rows={2} value={text} maxLength={1000} onChange={(e) => setText(e.target.value)} onPaste={onPaste}
+              placeholder="O que mudar neste ponto do vídeo? Cole um print com Ctrl+V." />
+          </label>
+          <div className="brq-note-row">
+            <label className="brq-note-minute">
+              <span>Minuto</span>
+              <input value={minute} onChange={(e) => setMinute(e.target.value)} placeholder="0:04" inputMode="numeric" />
+            </label>
+            <button type="button" className="ipw-secondary-action" onClick={useVideoTime}><Clock3 size={13} /> Usar o tempo do vídeo</button>
+            <label className="ipw-secondary-action brq-note-attach">
+              <Paperclip size={13} /> Anexar print
+              <input type="file" accept={NOTE_IMAGE_MIMES.join(',')} onChange={(e) => { takeFile(e.target.files?.[0]); e.target.value = ''; }} />
+            </label>
+            <button type="button" className="ipw-primary-action" disabled={busy || !text.trim()} onClick={add}>
+              {busy ? <Loader2 size={13} className="brq-spin" /> : null} Adicionar ajuste
+            </button>
+          </div>
+          {file && (
+            <div className="brq-note-preview">
+              <img src={preview} alt="Print colado" />
+              <button type="button" className="brq-note-remove" aria-label="Tirar o print" onClick={() => setFile(null)}><X size={14} /></button>
+            </div>
+          )}
+        </div>
+      )}
+      {error && <p className="brq-note-error" role="alert">{error}</p>}
+    </Block>
+  );
+}
+
 // O vídeo editado é a continuação do roteiro: o texto aprovado fica junto,
 // para o Victor conferir o vídeo contra o que ele gravou.
 function ApprovedScript({ parent, onOpenItem }) {
@@ -924,7 +1045,7 @@ function TextBlocks({ item, currentUser, draft, setDraft, saving, notice, onStar
   );
 }
 
-function DecisionPanel({ item, currentUser, comment, setComment, busy, editing, onDecide, cover }) {
+function DecisionPanel({ item, currentUser, comment, setComment, busy, editing, onDecide, cover, notes = null }) {
   if (!canReview(currentUser)) {
     return <div className="brq-decision-note">Só {BOT_REVIEWERS.join(' ou ')} decidem. Você está como {currentUser || 'visitante'}.</div>;
   }
@@ -943,15 +1064,23 @@ function DecisionPanel({ item, currentUser, comment, setComment, busy, editing, 
         {needsCover && <p className="brq-cover-hint" data-testid="cover-hint"><ImageIcon size={13} /> Escolha a capa para aprovar.</p>}
       </div>
       <textarea id="brq-comment" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={5000}
-        placeholder="O que o bot precisa mudar? Obrigatório para pedir ajuste ou reprovar." />
+        placeholder={notes ? 'Comentário para reprovar ou aprovar. Os ajustes vão na lista de ajustes da edição.' : 'O que o bot precisa mudar? Obrigatório para pedir ajuste ou reprovar.'} />
       {/* Ordem da direita para a esquerda por peso: aprovar é a ação principal. */}
       <div className="brq-decision-buttons">
         <button type="button" className="brq-btn is-reject" disabled={blocked('reject')} title={hint('reject')} onClick={() => onDecide('reject')}>
           {icon('reject', X)} Reprovar
         </button>
-        <button type="button" className="brq-btn is-adjust" disabled={blocked('adjust')} title={hint('adjust')} onClick={() => onDecide('adjust')}>
-          {icon('adjust', PenLine)} Pedir ajuste
-        </button>
+        {notes ? (
+          // Vídeo em edição: o ajuste é a lista de cima, mandada de uma vez.
+          <button type="button" className="brq-btn is-adjust" disabled={Boolean(busy) || editing || notes.count === 0}
+            title={notes.count === 0 ? 'Adicione os ajustes na lista de cima' : undefined} onClick={notes.onSend}>
+            {icon('adjust', Send)} {notes.count === 1 ? 'Mandar 1 ajuste' : `Mandar ${notes.count} ajustes`}
+          </button>
+        ) : (
+          <button type="button" className="brq-btn is-adjust" disabled={blocked('adjust')} title={hint('adjust')} onClick={() => onDecide('adjust')}>
+            {icon('adjust', PenLine)} Pedir ajuste
+          </button>
+        )}
         <button type="button" className="brq-btn is-approve" disabled={blocked('approve')} title={hint('approve')} onClick={() => onDecide('approve')}>
           {icon('approve', Check)} Aprovar
         </button>
@@ -1143,6 +1272,22 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     }
   };
 
+  const sendNotes = async () => {
+    if (!data?.item || busy) return;
+    setBusy('adjust');
+    setNotice(null);
+    try {
+      const res = await api.sendEditNotes({ id: data.item.id, version: data.item.version, reviewer: currentUser });
+      onDecided('adjust', { ...data.item, ...(res?.item || {}) }, res?.notified);
+      await load();
+    } catch (err) {
+      setNotice({ tone: 'error', text: err?.message || 'Não consegui mandar os ajustes. Tente de novo.' });
+      await load();
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const resetRecording = async () => {
     const target = resetTarget(data?.item, data?.parent);
     if (!target || resetting) return;
@@ -1258,6 +1403,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const hasMedia = Boolean(item?.attachments?.length);
   const scriptParent = data?.parent?.content_kind === 'roteiro' && data.parent.script ? data.parent : null;
   const resetFor = api.resetRecording && canReview(currentUser) ? resetTarget(item, data?.parent) : null;
+  const editNotesOn = Boolean(item && item.content_kind === RECORDING_KIND && api.addEditNote && (item.status === 'Aguardando Victor' || data?.edit_notes?.length));
+  const notesMode = editNotesOn && api.sendEditNotes ? { count: data?.edit_notes?.length || 0, onSend: () => sendNotes() } : null;
   const options = item ? coverOptions(item.attachments) : [];
   const media = item ? postMedia(item.attachments, cover, options[0]?.path) : [];
   const waiting = useMemo(() => (data ? waitingNotice(data.item, data.reviews) : null), [data]);
@@ -1344,6 +1491,9 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             {hasMedia && <div className="ipw-pane-label"><span>02</span><div><strong>Conteúdo</strong><small>Texto, fontes e histórico</small></div></div>}
             {!hasMedia && item.content_kind !== 'roteiro' && <Notice tone="warn">O bot ainda não enviou a mídia.</Notice>}
             <WhatChanged diff={diff} sectionRef={diffRef} />
+            {editNotesOn && (
+              <EditNotes item={item} notes={data.edit_notes || []} currentUser={currentUser} api={api} onChanged={load} />
+            )}
             {scriptParent && <ApprovedScript parent={scriptParent} onOpenItem={onOpenItem} />}
             <ReferenceVideos items={item.inspiration} />
             <TextBlocks item={item} currentUser={currentUser} draft={draft} setDraft={setDraft} saving={saving}
@@ -1367,7 +1517,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
 
       {item && (
         <footer className="ipw-inspector-actions brq-actions">
-          <DecisionPanel item={item} currentUser={currentUser} comment={comment} setComment={setComment} busy={busy || (saving && 'save')} editing={Boolean(draft)} onDecide={decide} cover={cover} />
+          <DecisionPanel item={item} currentUser={currentUser} comment={comment} setComment={setComment} busy={busy || (saving && 'save')} editing={Boolean(draft)} onDecide={decide} cover={cover} notes={notesMode} />
         </footer>
       )}
     </article>
@@ -1482,7 +1632,7 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   };
 
   const query = useMemo(() => {
-    const base = status === RECORDING_QUEUE ? { queue: RECORDING_QUEUE } : { status };
+    const base = status === RECORDING_QUEUE || status === EDIT_QUEUE ? { queue: status } : { status };
     return Object.fromEntries(Object.entries({ ...base, ...filters }).filter(([, v]) => v));
   }, [status, filters]);
   const queryKey = JSON.stringify(query);
@@ -1543,11 +1693,15 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
 
   const recordingTab = { key: RECORDING_QUEUE, label: 'Gravação', icon: Clapperboard, count: data.facets?.to_record ?? 0 };
   const statusTabs = REVIEW_STATUSES.map((s) => ({ key: s, label: statusLabel(s), icon: STATUS_ICON[s], count: counts[s] || 0 }));
-  const tabs = [statusTabs[0], recordingTab, ...statusTabs.slice(1), { key: '', label: 'Todos', icon: Layers, count: data.facets?.total ?? 0 }];
+  const editTab = { key: EDIT_QUEUE, label: 'Edição', icon: Scissors, count: data.facets?.in_edit ?? 0 };
+  const tabs = [statusTabs[0], recordingTab, editTab, ...statusTabs.slice(1), { key: '', label: 'Todos', icon: Layers, count: data.facets?.total ?? 0 }];
   const recording = status === RECORDING_QUEUE;
-  const activeLabel = recording ? 'Gravação' : status ? statusLabel(status) : 'Todos os conteúdos';
+  const editing = status === EDIT_QUEUE;
+  const activeLabel = recording ? 'Gravação' : editing ? 'Edição' : status ? statusLabel(status) : 'Todos os conteúdos';
   const emptyList = !error && (recording ? (
     <div className="ipw-list-empty"><Clapperboard size={20} /><strong>Nada para gravar agora</strong><span>Roteiro aprovado aparece aqui até você enviar o vídeo gravado.</span></div>
+  ) : editing ? (
+    <div className="ipw-list-empty"><Scissors size={20} /><strong>Nada em edição agora</strong><span>Vídeo gravado fica aqui com o Reels Editor e volta aqui editado para os ajustes.</span></div>
   ) : (
     <div className="ipw-list-empty"><CheckCircle2 size={20} /><strong>{status === QUEUE_STATUS ? 'Nada esperando o Victor agora' : 'Nada com esses filtros'}</strong><span>Quando um bot entregar, aparece aqui.</span></div>
   ));

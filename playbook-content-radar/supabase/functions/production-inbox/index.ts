@@ -18,6 +18,7 @@ import {
   type ProgressRow,
   botKeysFromEnv,
   type RequestFeedRow,
+  type SentNoteRow,
 } from '../_shared/productionInbox.ts';
 import { IDEA_BUCKET, parsePublicPost } from '../_shared/ideaInbox.ts';
 import type { IdeaVoteRow, LessonDecisionRow, RewriteRow } from '../_shared/botLessons.ts';
@@ -80,6 +81,13 @@ function deps(keys: Array<[string, string]>): InboxDeps {
       const { data, error } = await query;
       if (error) throw error;
       return (data ?? []) as FeedRow[];
+    },
+    async editNotes(reviewIds) {
+      const { data, error } = await client.from('content_edit_notes')
+        .select('review_id, at_seconds, comment, author, image_path').in('review_id', reviewIds)
+        .order('at_seconds', { ascending: true, nullsFirst: false }).order('created_at', { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as SentNoteRow[];
     },
     async requests(since, targetBot, limit) {
       const { data, error } = await client
