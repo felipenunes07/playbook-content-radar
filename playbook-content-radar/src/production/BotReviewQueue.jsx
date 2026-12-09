@@ -12,7 +12,7 @@ import {
 import './ideaProduction.css';
 import './botReviewQueue.css';
 import {
-  DECIDABLE_STATUSES, DECISION_LABELS, EDIT_QUEUE, MATERIAL_QUEUE, NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MIMES, formatVideoTime, parseVideoTime, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
+  DECIDABLE_STATUSES, DECISION_LABELS, EDIT_QUEUE, MATERIAL_QUEUE, NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MIMES, formatVideoTime, materialTrack, parseVideoTime, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
@@ -1144,26 +1144,74 @@ function RecordedVideo({ row }) {
 
 // Material do Reels: o Instagram Magnet monta no Notion o que quem comenta
 // recebe e devolve o link para o hub. Só com ele pronto o Social Media agenda.
+// O bloco mostra em que etapa está, deixa pedir ajuste ao bot, editar o link e
+// a palavra-chave, e guarda o histórico.
 const MATERIAL_BOT = 'Instagram Magnet';
+const MATERIAL_POLL_MS = 15_000;
 const clock = (d) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-function MaterialBlock({ item, currentUser, api }) {
+const PROGRESS_TEXT = { recebido: 'recebeu o pedido', em_producao: 'começou a montar', bloqueado: 'travou' };
+
+function materialHistory(events, progress) {
+  const rows = [
+    ...events.map((e) => {
+      if (e.kind === 'pedido') return { at: e.created_at, who: e.actor, text: 'pediu o material', extra: e.notified === false ? 'o bot não respondeu' : null };
+      if (e.kind === 'ajuste') return { at: e.created_at, who: e.actor, text: 'pediu ajuste', quote: e.comment, extra: e.notified === false ? 'o bot não respondeu' : null };
+      if (e.kind === 'entregue') return { at: e.created_at, who: e.actor, text: 'entregou', keyword: e.keyword, url: e.notion_url };
+      return { at: e.created_at, who: e.actor, text: 'editou o link e a palavra-chave', keyword: e.keyword, url: e.notion_url };
+    }),
+    ...progress.map((p) => ({ at: p.created_at, who: MATERIAL_BOT, text: PROGRESS_TEXT[p.status] || p.status, quote: p.message })),
+  ];
+  return rows.sort((a, b) => new Date(b.at) - new Date(a.at));
+}
+
+function MaterialBlock({ item, currentUser, api, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null);
+  const [mode, setMode] = useState(null); // 'ajuste' | 'editar' | null
+  const [comment, setComment] = useState('');
+  const [url, setUrl] = useState('');
+  const [keyword, setKeyword] = useState('');
   const m = item.material;
-  const ask = async () => {
+  const events = item.material_events || [];
+  const progress = item.material_progress || [];
+  const track = materialTrack({ status: item.status, scheduled_at: item.scheduled_at, material: m, events, progress });
+  const history = materialHistory(events, progress);
+  const canAsk = canReview(currentUser);
+  // Chegou a entrega: o aviso do pedido já não vale.
+  const deliveredAt = track.delivered ? m.delivered_at : null;
+  useEffect(() => { if (deliveredAt) setNote((n) => (n?.tone === 'error' ? null : n)); }, [deliveredAt]);
+  // Enquanto o bot prepara, a tela confere sozinha a cada 15 s se já chegou.
+  useEffect(() => {
+    if (!track.preparing || !onChanged) return undefined;
+    const timer = setInterval(() => { onChanged(); }, MATERIAL_POLL_MS);
+    return () => clearInterval(timer);
+  }, [track.preparing, onChanged]);
+
+  const run = async (call, ok, fail) => {
     setBusy(true);
     try {
-      const res = await api.requestMaterial({ id: item.id, reviewer: currentUser });
-      setNote(res?.notified
-        ? { tone: 'ok', text: `Mandado às ${clock(new Date())}. Ele monta no Notion e devolve o link para cá; aí o Social Media é avisado para agendar.` }
-        : { tone: 'error', text: `O ${MATERIAL_BOT} não respondeu agora. Confira a rotina dele no OpenBot e mande de novo.` });
+      const res = await call();
+      setNote(res?.notified === false ? { tone: 'error', text: fail } : { tone: 'ok', text: ok });
+      setMode(null);
+      await onChanged?.();
     } catch (err) {
-      setNote({ tone: 'error', text: err?.message || `Não consegui mandar para o ${MATERIAL_BOT}.` });
+      setNote({ tone: 'error', text: err?.message || 'Não consegui salvar agora.' });
     } finally {
       setBusy(false);
     }
   };
-  const canAsk = Boolean(api.requestMaterial) && canReview(currentUser);
+  const ask = () => run(() => api.requestMaterial({ id: item.id, reviewer: currentUser }),
+    `Mandado às ${clock(new Date())}. Ele monta no Notion e devolve o link para cá; aí o Social Media é avisado para agendar.`,
+    `O ${MATERIAL_BOT} não respondeu agora. Confira a rotina dele no OpenBot e mande de novo.`);
+  const sendAdjust = () => run(() => api.adjustMaterial({ id: item.id, reviewer: currentUser, comment: comment.trim() }),
+    `Ajuste mandado às ${clock(new Date())}. Quando ele entregar de novo, o link novo aparece aqui.`,
+    `O ${MATERIAL_BOT} não respondeu agora. O ajuste ficou no histórico; mande de novo daqui a pouco.`);
+  const saveEdit = () => run(() => api.editMaterial({ id: item.id, reviewer: currentUser, notion_url: url.trim(), keyword: keyword.trim() || null }),
+    'Material salvo. O Social Media foi avisado com o link novo.',
+    'Material salvo, mas o Social Media não respondeu agora.');
+  const openEdit = () => { setUrl(m?.notion_url || ''); setKeyword(m?.keyword || ''); setMode('editar'); setNote(null); };
+  const openAdjust = () => { setComment(''); setMode('ajuste'); setNote(null); };
+
   return (
     <Block title="Material do Reels" icon={Gift} label="Material do Reels">
       <div className="brq-material">
@@ -1171,32 +1219,118 @@ function MaterialBlock({ item, currentUser, api }) {
           <BotAvatar name={MATERIAL_BOT} size={36} />
           <div>
             <strong>{MATERIAL_BOT}</strong>
-            <span>{m ? `Entregou às ${clock(new Date(m.delivered_at))}` : 'Ainda não entregou'}</span>
+            <span className={`brq-mat-headline is-${track.headline.tone}`}>{track.headline.text}</span>
           </div>
         </div>
-        {m ? (
-          <>
-            <a className="ipw-inline-link" href={m.notion_url} target="_blank" rel="noreferrer noopener">Abrir o material no Notion <ExternalLink size={12} /></a>
-            <p>{m.keyword ? <>Quem comentar <strong>{m.keyword}</strong> recebe o link.</> : 'Sem palavra-chave.'} O Social Media já pode agendar.</p>
-            {canAsk && (
-              <button type="button" className="ipw-secondary-action" disabled={busy} onClick={ask}>
-                {busy ? <Loader2 size={13} className="brq-spin" /> : <RefreshCw size={13} />} Pedir outro material
-              </button>
-            )}
-          </>
-        ) : (
-          <>
-            <p>Ele monta no Notion o material de quem comenta no Reels (links do que aparece no vídeo e um passo a passo) e devolve o link para cá.</p>
-            {canAsk && (
+
+        <ol className="brq-mat-steps" aria-label="Andamento do material">
+          {track.steps.map((st) => (
+            <li key={st.key} data-state={st.state} aria-current={st.state === 'now' || st.state === 'blocked' ? 'step' : undefined}>
+              <span className="brq-mat-dot" aria-hidden="true">
+                {st.state === 'done' ? <Check size={12} /> : st.state === 'blocked' ? <AlertTriangle size={12} /> : null}
+              </span>
+              <strong>{st.label}</strong>
+              <small>{st.at ? formatDateTime(st.at) : st.state === 'now' ? 'agora' : ''}</small>
+            </li>
+          ))}
+        </ol>
+
+        {m && (
+          <div className="brq-mat-result">
+            <a className="ipw-secondary-action" href={m.notion_url} target="_blank" rel="noreferrer noopener">
+              <ExternalLink size={13} /> Abrir o material no Notion
+            </a>
+            {m.keyword
+              ? <span className="brq-mat-keyword">Quem comentar <strong>{m.keyword}</strong> recebe o link.</span>
+              : <span className="brq-mat-keyword">Sem palavra-chave.</span>}
+          </div>
+        )}
+
+        {canAsk && mode === null && (
+          <div className="brq-mat-actions">
+            {!m && !track.preparing && api.requestMaterial && (
               <button type="button" className="ipw-primary-action brq-material-ask" disabled={busy} onClick={ask}
                 aria-label={`Mandar o ${MATERIAL_BOT} fazer o material`}>
                 {busy ? <Loader2 size={14} className="brq-spin" /> : <BotAvatar name={MATERIAL_BOT} size={20} />}
                 {busy ? 'Mandando…' : `Mandar o ${MATERIAL_BOT} fazer o material`}
               </button>
             )}
-          </>
+            {track.preparing && api.requestMaterial && (
+              <button type="button" className="ipw-secondary-action" disabled={busy} onClick={ask}>
+                {busy ? <Loader2 size={13} className="brq-spin" /> : <RefreshCw size={13} />} Mandar de novo
+              </button>
+            )}
+            {m && api.adjustMaterial && (
+              <button type="button" className="ipw-secondary-action" disabled={busy} onClick={openAdjust}>
+                <Send size={13} /> Pedir ajuste ao bot
+              </button>
+            )}
+            {api.editMaterial && (
+              <button type="button" className="ipw-secondary-action" disabled={busy} onClick={openEdit}
+                aria-label="Editar link ou palavra-chave">
+                <PenLine size={13} /> {m ? 'Editar link ou palavra-chave' : 'Já tenho o link'}
+              </button>
+            )}
+          </div>
         )}
+
+        {mode === 'ajuste' && (
+          <div className="brq-mat-form">
+            <label>
+              <span>O que mudar no material?</span>
+              <textarea rows={3} maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)}
+                placeholder="Ex.: troca o prompt por um mais curto e coloca o link do repositório no topo" />
+            </label>
+            <div className="brq-mat-actions">
+              <button type="button" className="ipw-primary-action" disabled={busy || !comment.trim()} onClick={sendAdjust}>
+                {busy ? <Loader2 size={13} className="brq-spin" /> : <Send size={13} />} Mandar ajuste
+              </button>
+              <button type="button" className="ipw-secondary-action" disabled={busy} onClick={() => setMode(null)}>Cancelar</button>
+            </div>
+          </div>
+        )}
+
+        {mode === 'editar' && (
+          <div className="brq-mat-form">
+            <label>
+              <span>Link do Notion</span>
+              <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.notion.so/…" />
+            </label>
+            <label>
+              <span>Palavra-chave</span>
+              <input type="text" maxLength={60} value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="Ex.: RETROSPECTIVA" />
+            </label>
+            <p className="brq-mat-hint">O texto do material você edita direto no Notion. Aqui muda só o link e a palavra do comentário.</p>
+            <div className="brq-mat-actions">
+              <button type="button" className="ipw-primary-action" disabled={busy || !/^https:\/\/\S+$/.test(url.trim())} onClick={saveEdit}
+                aria-label="Salvar material">
+                {busy ? <Loader2 size={13} className="brq-spin" /> : <Save size={13} />} Salvar
+              </button>
+              <button type="button" className="ipw-secondary-action" disabled={busy} onClick={() => setMode(null)}>Cancelar</button>
+            </div>
+          </div>
+        )}
+
         {note && <p className={`brq-material-note is-${note.tone}`} role={note.tone === 'ok' ? 'status' : 'alert'}>{note.text}</p>}
+
+        {history.length > 0 && (
+          <details className="brq-mat-history" open>
+            <summary><History size={12} /> Histórico do material</summary>
+            <ol aria-label="Histórico do material">
+              {history.map((h, i) => (
+                <li key={`${h.at}-${i}`}>
+                  <time>{formatDateTime(h.at)}</time>
+                  <span>
+                    <strong>{h.who}</strong> {h.text}
+                    {h.quote && <>: <q>{h.quote}</q></>}
+                    {h.keyword && <> · <em>{h.keyword}</em></>}
+                    {h.extra && <> · {h.extra}</>}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </details>
+        )}
       </div>
     </Block>
   );
@@ -1558,7 +1692,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       {resetNotice && <Notice tone={resetNotice.tone} onClose={() => setResetNotice(null)}>{resetNotice.text}</Notice>}
       {recordedRow && <div className="brq-recorded"><RecordedVideo row={recordedRow} /></div>}
       {item?.content_kind === RECORDING_KIND && 'material' in item && ['Aprovado', 'Agendado'].includes(item.status) && (
-        <div className="brq-recorded"><MaterialBlock item={item} currentUser={currentUser} api={api} /></div>
+        <div className="brq-recorded"><MaterialBlock item={item} currentUser={currentUser} api={api} onChanged={load} /></div>
       )}
       {item && revision && (
         <div className="brq-revision-note" data-testid="revision-note">

@@ -485,7 +485,7 @@ export function decisionToast(decision, item, when = new Date(), notified = null
   if (decision === 'approve' && item.content_kind === RECORDING_KIND) {
     const magnet = now('Instagram Magnet')
       ? 'O Instagram Magnet foi avisado e monta o material no Notion; depois o Social Media agenda.'
-      : 'O Instagram Magnet não respondeu agora: use "Mandar o Instagram Magnet fazer o material" no vídeo.';
+      : 'O Instagram Magnet não respondeu agora: use "Mandar de novo" no bloco Material do vídeo.';
     return `${code}Aprovado às ${at} e foi para a aba Material. ${magnet}`;
   }
   if (decision === 'approve' && item.content_kind !== 'roteiro' && now('Social Media')) {
@@ -564,4 +564,38 @@ export function readNewsSeen(user, now = Date.now()) {
 
 export function writeNewsSeen(user, at) {
   try { localStorage.setItem(newsSeenKey(user), at); } catch { /* sem storage: vale só nesta aba */ }
+}
+
+/**
+ * Onde está o material do Reels (bloco Material): pedido → preparando →
+ * entregue → agendado, com a frase do momento. Um ajuste pedido depois da
+ * entrega volta para "Preparando" até o Instagram Magnet entregar de novo.
+ * Andamento do bot só conta se for depois do último pedido.
+ */
+export function materialTrack({ status, scheduled_at = null, material, events = [], progress = [] }) {
+  const time = (v) => new Date(v).getTime();
+  const asks = events.filter((e) => e.kind === 'pedido' || e.kind === 'ajuste');
+  const lastAsk = asks.at(-1) ?? null;
+  const delivered = Boolean(material) && (!lastAsk || time(material.delivered_at) >= time(lastAsk.created_at));
+  const prog = lastAsk ? progress.filter((p) => time(p.created_at) >= time(lastAsk.created_at)).at(-1) ?? null : null;
+  const scheduled = ['Agendado', 'Published', 'Publicado'].includes(status);
+  const preparing = Boolean(lastAsk) && !delivered;
+
+  const steps = [
+    { key: 'pedido', label: lastAsk?.kind === 'ajuste' && preparing ? 'Ajuste pedido' : 'Pedido', state: lastAsk || material ? 'done' : 'todo', at: lastAsk?.created_at ?? null, by: lastAsk?.actor ?? null },
+    { key: 'preparando', label: 'Preparando', state: delivered ? 'done' : preparing ? (prog?.status === 'bloqueado' ? 'blocked' : 'now') : 'todo', at: prog?.created_at ?? null },
+    { key: 'entregue', label: 'Entregue', state: delivered ? 'done' : 'todo', at: delivered ? material.delivered_at : null },
+    { key: 'agendado', label: 'Agendado', state: scheduled && delivered ? 'done' : delivered ? 'now' : 'todo', at: scheduled ? scheduled_at : null },
+  ];
+
+  let headline;
+  if (preparing && prog?.status === 'bloqueado') headline = { tone: 'blocked', text: `Travado: ${prog.message || 'o bot não disse o motivo'}` };
+  else if (preparing && prog?.status === 'em_producao') headline = { tone: 'busy', text: 'O Instagram Magnet está montando o material.' };
+  else if (preparing && prog?.status === 'recebido') headline = { tone: 'busy', text: 'O Instagram Magnet recebeu o pedido.' };
+  else if (preparing && lastAsk.notified === false) headline = { tone: 'warn', text: 'O Instagram Magnet não respondeu ao pedido. Mande de novo.' };
+  else if (preparing) headline = { tone: 'busy', text: 'Esperando o Instagram Magnet pegar o pedido.' };
+  else if (delivered && scheduled) headline = { tone: 'done', text: 'Material entregue e post agendado.' };
+  else if (delivered) headline = { tone: 'done', text: 'Material entregue. Falta o Social Media agendar.' };
+  else headline = { tone: 'idle', text: 'Ainda não foi pedido ao Instagram Magnet.' };
+  return { steps, headline, delivered, preparing };
 }

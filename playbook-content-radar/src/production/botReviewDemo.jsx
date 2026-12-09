@@ -174,7 +174,7 @@ function seed() {
     { item_id: ids.avatar, version: 1, bot: 'Reels Avatar', status: 'recebido', message: null, created_at: ago(17) },
     { item_id: ids.avatar, version: 1, bot: 'Reels Avatar', status: 'bloqueado', message: 'O HeyGen só aceita velocidade 0,9 ou 1,0. Posso usar 0,9?', created_at: ago(3) },
   ];
-  return { items, versions, reviews, requests, progress, resets: [], notes: [], materials: {} };
+  return { items, versions, reviews, requests, progress, resets: [], notes: [], materials: {}, materialEvents: [] };
 }
 
 // Mesma regra da view v_content_news (migração 20261205130000).
@@ -243,6 +243,14 @@ export function createDemoRoomApi() {
     },
     async materialItemIds() { return Object.keys(db.materials); },
     async getMaterial(id) { return db.materials[id] ?? null; },
+    async getMaterialEvents(id) { return db.materialEvents.filter((e) => e.item_id === id); },
+    async addMaterialEvent(e) { db.materialEvents.push({ notion_url: null, keyword: null, ...e, created_at: new Date().toISOString() }); },
+    async editMaterial({ id, reviewer, notion_url, keyword }) {
+      const kw = keyword ? keyword.trim().toUpperCase() : null;
+      db.materials[id] = { notion_url, keyword: kw, version: 2, delivered_at: new Date().toISOString(), delivered_by: reviewer };
+      db.materialEvents.push({ item_id: id, kind: 'editado', actor: reviewer, comment: null, notion_url, keyword: kw, notified: null, created_at: new Date().toISOString() });
+      return db.materials[id];
+    },
     async reopenEdit({ id }) {
       const item = db.items.find((i) => i.id === id);
       if (!item) throw dbError('P0002', 'item não existe');
@@ -355,6 +363,11 @@ export function createDemoRoomApi() {
     },
   };
 
+  const demoDeliver = (id) => setTimeout(() => {
+    const at = new Date().toISOString();
+    db.materials[id] = { notion_url: 'https://www.notion.so/exemplo-material', keyword: 'CURSOR', version: 2, delivered_at: at, delivered_by: 'Instagram Magnet' };
+    db.materialEvents.push({ item_id: id, kind: 'entregue', actor: 'Instagram Magnet', comment: null, notion_url: db.materials[id].notion_url, keyword: 'CURSOR', notified: null, created_at: at });
+  }, 4000);
   const call = async (body) => {
     await new Promise((r) => setTimeout(r, 250));
     const res = await handleRoom({ method: 'POST', body: JSON.stringify(body) }, deps);
@@ -377,11 +390,18 @@ export function createDemoRoomApi() {
     sendEditNotes: (payload) => call({ action: 'send_edit_notes', ...payload }),
     reopenEdit: (payload) => call({ action: 'reopen_edit', ...payload }),
     // Na demonstração, pedir o material "entrega" na hora um Notion de exemplo.
+    // Na demonstração, o "Instagram Magnet" entrega um Notion de exemplo 4 s depois do pedido ou do ajuste.
     requestMaterial: async (payload) => {
       const res = await call({ action: 'request_material', ...payload });
-      db.materials[payload.id] = { notion_url: 'https://www.notion.so/exemplo-material', keyword: 'CURSOR', version: 2, delivered_at: new Date().toISOString(), delivered_by: 'Instagram Magnet' };
+      demoDeliver(payload.id);
       return res;
     },
+    adjustMaterial: async (payload) => {
+      const res = await call({ action: 'adjust_material', ...payload });
+      demoDeliver(payload.id);
+      return res;
+    },
+    editMaterial: (payload) => call({ action: 'edit_material', ...payload }),
     // Upload falso: ~3 s de progresso, cancelável; o vídeo fica num link local.
     upload: (link, file, onProgress, signal) => new Promise((resolve, reject) => {
       let pct = 0;

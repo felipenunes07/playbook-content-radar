@@ -28,6 +28,7 @@ import {
   type RequestRow,
   type EditNoteRow,
   type MaterialRow,
+  type MaterialEventRow,
   type ResetResult,
   type SentNoteRow,
   type RoomDeps,
@@ -183,6 +184,23 @@ function deps(): RoomDeps {
         .select('notion_url, keyword, version, delivered_at, delivered_by').eq('item_id', itemId).maybeSingle();
       if (error) throw error;
       return (data ?? null) as MaterialRow | null;
+    },
+    async getMaterialEvents(itemId) {
+      const { data, error } = await client.from('content_material_events')
+        .select('kind, actor, comment, notion_url, keyword, notified, created_at').eq('item_id', itemId).order('created_at', { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as MaterialEventRow[];
+    },
+    async addMaterialEvent(event) {
+      const { error } = await client.from('content_material_events').insert(event);
+      if (error) throw error;
+    },
+    async editMaterial(input) {
+      const { data, error } = await client.rpc('edit_material', {
+        p_item_id: input.id, p_by: input.reviewer, p_notion_url: input.notion_url, p_keyword: input.keyword,
+      }).single();
+      if (error) throw error;
+      return data as MaterialRow;
     },
     async reopenEdit(input) {
       const { data, error } = await client.rpc('reopen_edit', { p_item_id: input.id, p_by: input.reviewer }).single();

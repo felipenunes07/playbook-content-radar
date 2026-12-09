@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
   versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
-  RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
+  materialTrack, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
 } from './botReview.js';
 
 describe('links e embeds', () => {
@@ -135,7 +135,7 @@ describe('andamento e novidades', () => {
     expect(decisionToast('approve', item(), at, { Showrunner: true, 'Instagram Magnet': true }))
       .toBe('R03 · Aprovado às 14:32 e foi para a aba Material. O Instagram Magnet foi avisado e monta o material no Notion; depois o Social Media agenda.');
     expect(decisionToast('approve', item(), at, { Showrunner: true, 'Instagram Magnet': false }))
-      .toBe('R03 · Aprovado às 14:32 e foi para a aba Material. O Instagram Magnet não respondeu agora: use "Mandar o Instagram Magnet fazer o material" no vídeo.');
+      .toBe('R03 · Aprovado às 14:32 e foi para a aba Material. O Instagram Magnet não respondeu agora: use "Mandar de novo" no bloco Material do vídeo.');
   });
 
   it('decisionToast diz quem já foi acordado na hora (notified da production-room)', () => {
@@ -309,5 +309,46 @@ describe('versões: aguardando a próxima e prévia de cada uma', () => {
       .toEqual([{ version: 2, current: true, attachments: atual }, { version: 1, current: false, attachments: velho }]);
     expect(versionMedia({ version: 1, attachments: atual }, [])).toEqual([]);
     expect(versionMedia({ version: 2, attachments: atual }, [{ version: 1, snapshot: { attachments: [] } }])).toEqual([]);
+  });
+});
+
+describe('materialTrack: onde está o material do Reels', () => {
+  const ask = (at, over = {}) => ({ kind: 'pedido', actor: 'Victor', comment: null, notion_url: null, keyword: null, notified: true, created_at: at, ...over });
+  const mat = (at) => ({ notion_url: 'https://notion.so/r19', keyword: 'RETRO', version: 1, delivered_at: at, delivered_by: 'Instagram Magnet' });
+  const states = (t) => t.steps.map((s) => `${s.label}:${s.state}`);
+
+  it('nada pedido ainda', () => {
+    const t = materialTrack({ status: 'Aprovado', material: null, events: [], progress: [] });
+    expect(states(t)).toEqual(['Pedido:todo', 'Preparando:todo', 'Entregue:todo', 'Agendado:todo']);
+    expect(t.headline).toEqual({ tone: 'idle', text: 'Ainda não foi pedido ao Instagram Magnet.' });
+  });
+
+  it('pedido: esperando o bot, depois recebido, montando ou travado', () => {
+    const events = [ask('2026-12-09T14:00:00Z')];
+    const t = materialTrack({ status: 'Aprovado', material: null, events, progress: [] });
+    expect(states(t)).toEqual(['Pedido:done', 'Preparando:now', 'Entregue:todo', 'Agendado:todo']);
+    expect(t.steps[0]).toMatchObject({ at: '2026-12-09T14:00:00Z', by: 'Victor' });
+    expect(t.headline.text).toBe('Esperando o Instagram Magnet pegar o pedido.');
+    const old = { status: 'em_producao', message: null, created_at: '2026-12-08T10:00:00Z' };
+    expect(materialTrack({ status: 'Aprovado', material: null, events, progress: [old] }).headline.text).toBe('Esperando o Instagram Magnet pegar o pedido.');
+    expect(materialTrack({ status: 'Aprovado', material: null, events, progress: [{ status: 'em_producao', message: null, created_at: '2026-12-09T14:02:00Z' }] }).headline)
+      .toEqual({ tone: 'busy', text: 'O Instagram Magnet está montando o material.' });
+    const travado = materialTrack({ status: 'Aprovado', material: null, events, progress: [{ status: 'bloqueado', message: 'Sem acesso ao Notion', created_at: '2026-12-09T14:03:00Z' }] });
+    expect(travado.steps[1].state).toBe('blocked');
+    expect(travado.headline).toEqual({ tone: 'blocked', text: 'Travado: Sem acesso ao Notion' });
+    expect(materialTrack({ status: 'Aprovado', material: null, events: [ask('2026-12-09T14:00:00Z', { notified: false })], progress: [] }).headline)
+      .toEqual({ tone: 'warn', text: 'O Instagram Magnet não respondeu ao pedido. Mande de novo.' });
+  });
+
+  it('entregue, ajuste pedido depois da entrega e agendado', () => {
+    const entregue = materialTrack({ status: 'Aprovado', material: mat('2026-12-09T14:30:00Z'), events: [ask('2026-12-09T14:00:00Z')], progress: [] });
+    expect(states(entregue)).toEqual(['Pedido:done', 'Preparando:done', 'Entregue:done', 'Agendado:now']);
+    expect(entregue.headline).toEqual({ tone: 'done', text: 'Material entregue. Falta o Social Media agendar.' });
+    const ajuste = materialTrack({ status: 'Aprovado', material: mat('2026-12-09T14:30:00Z'), events: [ask('2026-12-09T14:00:00Z'), ask('2026-12-09T15:00:00Z', { kind: 'ajuste', comment: 'troca' })], progress: [] });
+    expect(states(ajuste)).toEqual(['Ajuste pedido:done', 'Preparando:now', 'Entregue:todo', 'Agendado:todo']);
+    const agendado = materialTrack({ status: 'Agendado', scheduled_at: '2026-12-12T12:00:00Z', material: mat('2026-12-09T14:30:00Z'), events: [], progress: [] });
+    expect(states(agendado)).toEqual(['Pedido:done', 'Preparando:done', 'Entregue:done', 'Agendado:done']);
+    expect(agendado.steps[3].at).toBe('2026-12-12T12:00:00Z');
+    expect(agendado.headline.tone).toBe('done');
   });
 });

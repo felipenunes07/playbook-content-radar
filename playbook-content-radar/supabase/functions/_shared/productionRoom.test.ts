@@ -443,6 +443,73 @@ describe('handleRoom', () => {
     });
   });
 
+  describe('acompanhar o material', () => {
+    const URL_MAG = 'https://bots.example/rotinas/instagram-magnet';
+    const URL_SOC = 'https://hooks.test/social';
+    const hooks = {
+      'Instagram Magnet': { url: URL_MAG, secret: 'segredo-do-instagram-magnet-01' },
+      'Social Media': { url: URL_SOC, secret: 'whsec_' + btoa('segredo-do-social-media-123') },
+    };
+    const MAT = { notion_url: 'https://notion.so/r03', keyword: 'CURSOR', version: 1, delivered_at: '2026-12-09T15:00:00Z', delivered_by: 'Instagram Magnet' };
+    const sent = (deps: any, url: string) => (deps.postWebhook as any).mock.calls.filter((c: any) => c[0] === url).map((c: any) => JSON.parse(c[1].body));
+
+    it('get: traz o histórico do material e o andamento só do Instagram Magnet', async () => {
+      const events = [{ kind: 'pedido', actor: 'Victor', comment: null, notion_url: null, keyword: null, notified: true, created_at: '2026-12-09T14:00:00Z' }];
+      const deps = fakeDeps({
+        getItem: vi.fn(async () => row({ status: 'Aprovado' })),
+        getMaterial: vi.fn(async () => null),
+        getMaterialEvents: vi.fn(async () => events),
+        getProgress: vi.fn(async () => [
+          { item_id: ID, version: 1, bot: 'Instagram Magnet', status: 'em_producao', message: null, created_at: '2026-12-09T14:01:00Z' },
+          { item_id: ID, version: 1, bot: 'Reels Editor', status: 'recebido', message: null, created_at: '2026-12-08T10:00:00Z' },
+        ]),
+      });
+      const item = (await call({ action: 'get', id: ID }, deps)).body.item as any;
+      expect(item.material_events).toEqual(events);
+      expect(item.material_progress).toEqual([{ status: 'em_producao', message: null, created_at: '2026-12-09T14:01:00Z' }]);
+    });
+
+    it('pedir o material (no botão ou na aprovação) vai para o histórico, com se o bot respondeu', async () => {
+      const add = vi.fn(async () => undefined);
+      const deps = fakeDeps({ webhooks: hooks, addMaterialEvent: add, getItem: vi.fn(async () => row({ status: 'Aprovado' })) });
+      await call({ action: 'request_material', id: ID, reviewer: 'Felipe' }, deps);
+      expect(add).toHaveBeenCalledWith({ item_id: ID, kind: 'pedido', actor: 'Felipe', comment: null, notified: true });
+      const add2 = vi.fn(async () => undefined);
+      const aprovou = fakeDeps({ webhooks: {}, addMaterialEvent: add2, reviewItem: vi.fn(async () => row({ status: 'Aprovado' })) });
+      await call({ action: 'review', id: ID, version: 1, decision: 'approve', comment: null, reviewer: 'Victor' }, aprovou);
+      expect(add2).toHaveBeenCalledWith({ item_id: ID, kind: 'pedido', actor: 'Victor', comment: null, notified: false });
+    });
+
+    it('adjust_material: manda o ajuste ao Instagram Magnet com o link atual e grava no histórico', async () => {
+      const add = vi.fn(async () => undefined);
+      const deps = fakeDeps({ webhooks: hooks, addMaterialEvent: add, getItem: vi.fn(async () => row({ status: 'Aprovado' })), getMaterial: vi.fn(async () => MAT) });
+      const res = await call({ action: 'adjust_material', id: ID, reviewer: 'Victor', comment: '  Troca o prompt por um mais curto ' }, deps);
+      expect(res).toMatchObject({ status: 200, body: { ok: true, notified: true } });
+      expect(sent(deps, URL_MAG)[0]).toMatchObject({
+        type: 'material_para_ajustar', event: 'material_para_ajustar', code: 'R03', reviewer: 'Victor',
+        comment: 'Troca o prompt por um mais curto', notion_url: 'https://notion.so/r03', keyword: 'CURSOR',
+      });
+      expect(add).toHaveBeenCalledWith({ item_id: ID, kind: 'ajuste', actor: 'Victor', comment: 'Troca o prompt por um mais curto', notified: true });
+      expect((await call({ action: 'adjust_material', id: ID, reviewer: 'Victor', comment: '  ' }, deps)).status).toBe(400);
+      const emRevisao = fakeDeps({ webhooks: hooks, getItem: vi.fn(async () => row()) });
+      expect((await call({ action: 'adjust_material', id: ID, reviewer: 'Victor', comment: 'x' }, emRevisao)).status).toBe(409);
+    });
+
+    it('edit_material: grava o link e a palavra-chave e avisa o Social Media com o material novo', async () => {
+      const edit = vi.fn(async () => ({ ...MAT, notion_url: 'https://notion.so/manual', keyword: 'RETRO', delivered_by: 'Victor' }));
+      const deps = fakeDeps({ webhooks: hooks, editMaterial: edit, getItem: vi.fn(async () => row({ status: 'Aprovado' })) });
+      const res = await call({ action: 'edit_material', id: ID, reviewer: 'Victor', notion_url: 'https://notion.so/manual', keyword: 'retro' }, deps);
+      expect(edit).toHaveBeenCalledWith({ id: ID, reviewer: 'Victor', notion_url: 'https://notion.so/manual', keyword: 'retro' });
+      expect(res).toMatchObject({ status: 200, body: { ok: true, notified: true, material: { notion_url: 'https://notion.so/manual', keyword: 'RETRO' } } });
+      expect(sent(deps, URL_SOC)[0]).toMatchObject({ event: 'aprovado_para_agendar', item_id: ID, code: 'R03', notion_url: 'https://notion.so/manual', keyword: 'RETRO' });
+      const recusa = fakeDeps({ webhooks: hooks, editMaterial: vi.fn(async () => { throw { code: '22023', message: 'o link do Notion deve começar com https://' }; }) });
+      const r = await call({ action: 'edit_material', id: ID, reviewer: 'Victor', notion_url: 'https://x.so', keyword: null }, recusa);
+      expect(r.status).toBe(400);
+      expect(sent(recusa, URL_SOC)).toEqual([]);
+      expect((await call({ action: 'edit_material', id: ID, reviewer: 'Victor', notion_url: 'http://x.so' }, deps)).status).toBe(400);
+    });
+  });
+
   describe('voltar para Edição', () => {
     const social = { 'Social Media': { url: 'https://hooks.test/social', secret: 'whsec_' + btoa('segredo-do-social-media-123') } };
 
