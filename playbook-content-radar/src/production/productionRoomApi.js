@@ -87,6 +87,8 @@ export function createProductionRoomApi(client) {
     resetRecording: (payload) => call({ action: 'reset_recording', ...payload }),
     reopenEdit: (payload) => call({ action: 'reopen_edit', ...payload }),
     requestMaterial: (payload) => call({ action: 'request_material', ...payload }),
+    adjustMaterial: (payload) => call({ action: 'adjust_material', ...payload }),
+    editMaterial: (payload) => call({ action: 'edit_material', ...payload }),
     addEditNote: (payload) => call({ action: 'add_edit_note', ...payload }),
     editNoteUpload: (payload) => call({ action: 'edit_note_upload', ...payload }),
     deleteEditNote: (payload) => call({ action: 'delete_edit_note', ...payload }),

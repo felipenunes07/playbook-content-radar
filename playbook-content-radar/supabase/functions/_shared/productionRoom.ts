@@ -128,6 +128,20 @@ const EDIT_STATUSES = ['Aguardando Victor', 'Ajustar'];
 export const MATERIAL_QUEUE = 'material';
 export const MATERIAL_BOT = 'Instagram Magnet';
 export const MATERIAL_EVENT = 'material_para_criar';
+/** Pedido de ajuste no material já entregue (vai com o comentário e o link atual). */
+export const MATERIAL_ADJUST_EVENT = 'material_para_ajustar';
+const MAX_KEYWORD = 60;
+/** Uma linha de content_material_events: o histórico do material. */
+export type MaterialEventRow = {
+  kind: 'pedido' | 'ajuste' | 'entregue' | 'editado';
+  actor: string;
+  comment: string | null;
+  notion_url: string | null;
+  keyword: string | null;
+  notified: boolean | null;
+  created_at: string;
+};
+export type NewMaterialEvent = { item_id: string; kind: 'pedido' | 'ajuste'; actor: string; comment: string | null; notified: boolean };
 export type MaterialRow = { notion_url: string; keyword: string | null; version: number; delivered_at: string; delivered_by: string };
 export type MaterialPayload = {
   type: typeof MATERIAL_EVENT;
@@ -270,6 +284,8 @@ export type RoomRequest =
   | ({ action: 'reset_recording' } & ResetInput)
   | { action: 'reopen_edit'; id: string; reviewer: string }
   | { action: 'request_material'; id: string; reviewer: string }
+  | { action: 'adjust_material'; id: string; reviewer: string; comment: string }
+  | { action: 'edit_material'; id: string; reviewer: string; notion_url: string; keyword: string | null }
   | { action: 'add_edit_note'; item_id: string; version: number; at_seconds: number | null; comment: string; image_path: string | null; reviewer: string }
   | { action: 'edit_note_upload'; item_id: string; mime: string; size: number; reviewer: string }
   | { action: 'delete_edit_note'; note_id: string; reviewer: string }
@@ -277,7 +293,7 @@ export type RoomRequest =
   | { action: 'news'; since: string }
   | ({ action: 'edit' } & EditInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue'],
   get: ['id'],
@@ -290,6 +306,8 @@ const FIELDS: Record<string, string[]> = {
   reset_recording: ['item_id', 'reviewer'],
   reopen_edit: ['id', 'reviewer'],
   request_material: ['id', 'reviewer'],
+  adjust_material: ['id', 'reviewer', 'comment'],
+  edit_material: ['id', 'reviewer', 'notion_url', 'keyword'],
   add_edit_note: ['item_id', 'version', 'at_seconds', 'comment', 'image_path', 'reviewer'],
   edit_note_upload: ['item_id', 'mime', 'size', 'reviewer'],
   delete_edit_note: ['note_id', 'reviewer'],
@@ -460,6 +478,23 @@ export function parseRoomRequest(body: unknown): RoomRequest {
 
   if (action === 'reopen_edit' || action === 'request_material') {
     return { action, id: uuid(body.id), reviewer: reviewerOf(body) };
+  }
+
+  if (action === 'adjust_material') {
+    const comment = typeof body.comment === 'string' ? body.comment.trim() : '';
+    if (!comment) throw new RoomError('Escreva o que mudar no material');
+    if (comment.length > MAX_NOTE) throw new RoomError(`O ajuste passa de ${MAX_NOTE} caracteres`);
+    return { action, id: uuid(body.id), reviewer: reviewerOf(body), comment };
+  }
+
+  if (action === 'edit_material') {
+    const url = typeof body.notion_url === 'string' ? body.notion_url.trim() : '';
+    if (!/^https:\/\/\S+$/.test(url)) throw new RoomError('O link do Notion deve começar com https://');
+    const kw = body.keyword;
+    if (kw !== undefined && kw !== null && typeof kw !== 'string') throw new RoomError('keyword deve ser texto ou null');
+    const keyword = typeof kw === 'string' ? kw.trim() || null : null;
+    if (keyword && keyword.length > MAX_KEYWORD) throw new RoomError(`A palavra-chave passa de ${MAX_KEYWORD} caracteres`);
+    return { action, id: uuid(body.id), reviewer: reviewerOf(body), notion_url: url, keyword };
   }
 
   if (action === 'reset_recording') {
@@ -1035,6 +1070,12 @@ export type RoomDeps = {
   /** Vídeos que já têm material (content_materials). */
   materialItemIds?(): Promise<string[]>;
   getMaterial?(itemId: string): Promise<MaterialRow | null>;
+  /** Histórico do material (content_material_events), do mais antigo ao mais novo. */
+  getMaterialEvents?(itemId: string): Promise<MaterialEventRow[]>;
+  /** Grava um pedido ou ajuste no histórico do material. */
+  addMaterialEvent?(event: NewMaterialEvent): Promise<void>;
+  /** edit_material: o Victor troca o link e a palavra-chave (RPC edit_material). */
+  editMaterial?(input: { id: string; reviewer: string; notion_url: string; keyword: string | null }): Promise<MaterialRow>;
   /** reopen_edit: vídeo editado Aprovado volta para Aguardando Victor. */
   reopenEdit?(input: { id: string; reviewer: string }): Promise<ItemRow>;
   /** Ajustes de edição ainda não mandados da versão. */
@@ -1206,7 +1247,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
   const item = await deps.getItem(id);
   if (!item || !item.origin_bot) return fail(404, 'Conteúdo não encontrado', 'not_found');
 
-  const [versions, reviews, progress, children, parent, requests, resets, notes, material] = await Promise.all([
+  const [versions, reviews, progress, children, parent, requests, resets, notes, material, materialEvents] = await Promise.all([
     deps.getVersions(id),
     deps.getReviews(id),
     deps.getProgress([id]),
@@ -1218,6 +1259,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
       : Promise.resolve([] as ResetRow[]),
     item.content_kind === RECORDING_KIND && deps.getEditNotes ? deps.getEditNotes(id, item.version) : Promise.resolve([] as EditNoteRow[]),
     item.content_kind === RECORDING_KIND && deps.getMaterial ? deps.getMaterial(id) : Promise.resolve(null),
+    item.content_kind === RECORDING_KIND && deps.getMaterialEvents ? deps.getMaterialEvents(id) : Promise.resolve([] as MaterialEventRow[]),
   ]);
 
   const paths = new Set<string>();
@@ -1244,7 +1286,14 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
         published_url: item.published_url ?? null,
         attachments: withSignedUrls(item.attachments, signed),
         progress: currentProgress(item, progress, reviews),
-        ...(item.content_kind === RECORDING_KIND ? { material } : {}),
+        ...(item.content_kind === RECORDING_KIND ? {
+          material,
+          material_events: materialEvents,
+          material_progress: progress
+            .filter((p) => p.bot === MATERIAL_BOT)
+            .sort((a, b) => later(a.created_at, b.created_at))
+            .map((p) => ({ status: p.status, message: p.message, created_at: p.created_at })),
+        } : {}),
         journey: journeyOf(item, recordingView(
           [item, ...children],
           requests.some((r) => r.target_kind === RECORDING_KIND) ? [item.id] : [],
@@ -1336,6 +1385,25 @@ function decisionPayload(item: ItemRow, input: ReviewInput): DecisionPayload {
   };
 }
 
+/** O histórico do material nunca derruba a ação: falhou, só avisa no log. */
+async function logMaterial(deps: RoomDeps, event: NewMaterialEvent) {
+  if (!deps.addMaterialEvent) return;
+  try {
+    await deps.addMaterialEvent(event);
+  } catch (error) {
+    deps.warn(`production-room: não consegui gravar o ${event.kind} do material (${(error as Error)?.name || 'erro'})`);
+  }
+}
+
+/** Vídeo do Reels que pode receber material: vídeo editado Aprovado ou Agendado. */
+function materialItemError(item: ItemRow | null, allowScheduled: boolean): RoomResponse | null {
+  if (!item || !item.origin_bot) return fail(404, 'Vídeo não encontrado', 'not_found');
+  if (item.content_kind !== RECORDING_KIND) return fail(400, 'Material é do vídeo editado', 'invalid');
+  const ok = allowScheduled ? ['Aprovado', 'Agendado'] : ['Aprovado'];
+  if (!ok.includes(item.status)) return fail(409, `O vídeo está ${item.status}: o material vem depois da aprovação`, 'status_locked');
+  return null;
+}
+
 async function materialPayload(deps: RoomDeps, item: ItemRow, reviewer: string): Promise<MaterialPayload> {
   // A lista não traz links: relê o vídeo e o roteiro de onde ele veio.
   const [full, parent] = await Promise.all([
@@ -1399,6 +1467,9 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
   }
   const results = await Promise.all(events.map(([bot, payload]) => notifyBot(deps, bot, payload)));
   const notified = Object.fromEntries(events.map(([bot], i) => [bot, results[i]]));
+  if (MATERIAL_BOT in notified) {
+    await logMaterial(deps, { item_id: saved.id, kind: 'pedido', actor: input.reviewer, comment: null, notified: notified[MATERIAL_BOT] });
+  }
   return { status: 200, body: { ok: true, item: toCard(saved, null, 0), notified } };
 }
 
@@ -1578,11 +1649,44 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
     }
     case 'request_material': {
       const item = await deps.getItem(req.id);
-      if (!item || !item.origin_bot) return fail(404, 'Vídeo não encontrado', 'not_found');
-      if (item.content_kind !== RECORDING_KIND) return fail(400, 'Material é do vídeo editado', 'invalid');
-      if (item.status !== 'Aprovado') return fail(409, `O vídeo está ${item.status}: o material vem depois da aprovação`, 'status_locked');
-      const notified = await notifyBot(deps, MATERIAL_BOT, await materialPayload(deps, item, req.reviewer));
+      const bad = materialItemError(item, false);
+      if (bad) return bad;
+      const notified = await notifyBot(deps, MATERIAL_BOT, await materialPayload(deps, item!, req.reviewer));
+      await logMaterial(deps, { item_id: item!.id, kind: 'pedido', actor: req.reviewer, comment: null, notified });
       return { status: 200, body: { ok: true, notified } };
+    }
+    case 'adjust_material': {
+      const item = await deps.getItem(req.id);
+      const bad = materialItemError(item, true);
+      if (bad) return bad;
+      const current = deps.getMaterial ? await deps.getMaterial(item!.id) : null;
+      const payload = {
+        ...(await materialPayload(deps, item!, req.reviewer)),
+        type: MATERIAL_ADJUST_EVENT, event: MATERIAL_ADJUST_EVENT,
+        comment: req.comment, notion_url: current?.notion_url ?? null, keyword: current?.keyword ?? null,
+      };
+      const notified = await notifyBot(deps, MATERIAL_BOT, payload as unknown as MaterialPayload);
+      await logMaterial(deps, { item_id: item!.id, kind: 'ajuste', actor: req.reviewer, comment: req.comment, notified });
+      return { status: 200, body: { ok: true, notified } };
+    }
+    case 'edit_material': {
+      if (!deps.editMaterial) return fail(501, 'Editar o material ainda não está ligado');
+      let material: MaterialRow;
+      try {
+        material = await deps.editMaterial({ id: req.id, reviewer: req.reviewer, notion_url: req.notion_url, keyword: req.keyword });
+      } catch (error) {
+        return reviewErrorToResponse(error, 'Não consegui salvar o material');
+      }
+      // Material novo: o Social Media agenda com ele (mesmo aviso da entrega do bot).
+      const item = await deps.getItem(req.id).catch(() => null);
+      const notified = item
+        ? await notifyBot(deps, SCHEDULING_BOT, {
+          type: APPROVED_EVENT, event: APPROVED_EVENT, timestamp: new Date().toISOString(), item_id: item.id, code: item.code,
+          content_kind: item.content_kind, title: item.title, version: item.version, publish_date: item.publish_date,
+          cover_path: item.cover_path ?? null, notion_url: material.notion_url, keyword: material.keyword,
+        } as unknown as ApprovedPayload)
+        : false;
+      return { status: 200, body: { ok: true, notified, material } };
     }
     case 'reopen_edit': {
       if (!deps.reopenEdit) return fail(501, 'Voltar para Edição ainda não está ligado');

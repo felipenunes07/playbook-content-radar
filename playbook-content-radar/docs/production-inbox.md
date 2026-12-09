@@ -416,6 +416,13 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
 - Na entrega, a inbox acorda o **Social Media** com `aprovado_para_agendar`, já com `notion_url` e `keyword`.
 - Chave no segredo `BOT_INBOX_KEYS_INSTAGRAM_MAGNET` (arquivo `instagram-magnet.key` na pasta de chaves) e rotina no `BOT_WEBHOOKS_INSTAGRAM_MAGNET` (gravados em 09/12).
 
+#### Andamento e ajustes do material
+
+- **Andamento:** ao pegar o pedido, o Instagram Magnet marca `set_progress` no vídeo (`code`, `content_kind: "reels_editado"`) com `recebido` e depois `em_producao`. Se travar, marca `bloqueado` com o motivo em `message`. A tela mostra as etapas Pedido, Preparando, Entregue e Agendado e se atualiza sozinha a cada 15 s enquanto o bot prepara.
+- **Ajuste:** o Victor pode pedir ajuste no material entregue. O bot recebe o evento `material_para_ajustar` com os campos do `material_para_criar` mais `comment` (o que mudar), `notion_url` e `keyword` atuais. Ele ajusta **a mesma página** e entrega de novo com `deliver_material`, que troca o link e acorda o Social Media outra vez.
+- **Edição pelo hub:** o Victor pode trocar o link do Notion e a palavra-chave direto na tela (`edit_material` da production-room). O texto do material ele edita no Notion. Salvar acorda o Social Media com `aprovado_para_agendar` e o material novo.
+- Todo pedido, ajuste, entrega e edição fica em `content_material_events`, o histórico que a tela mostra.
+
 ### Ação `list_approved`: o que está pronto para agendar
 
 Vídeo editado (`reels_editado`) só aparece aqui com o material pronto, e cada item traz `material: { notion_url, keyword }` (null nos outros tipos).

@@ -1,7 +1,7 @@
 /* @vitest-environment jsdom */
 import '@testing-library/jest-dom/vitest';
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import BotReviewQueue from './BotReviewQueue.jsx';
 import IdeaProductionWorkspace from './IdeaProductionWorkspace.jsx';
@@ -1364,11 +1364,14 @@ describe('Edição: vídeo gravado no topo e Voltar para Edição', () => {
 });
 
 describe('Fase Material (Instagram Magnet)', () => {
-  const aprovado = (material) => fakeApi({
+  const aprovado = (material, extra = {}) => fakeApi({
     list: vi.fn(async () => ({ ...LIST, items: [card({ id: REELS, status: 'Aprovado', journey: 'video', material_ready: Boolean(material) })], facets: { ...LIST.facets, in_material: 3 } })),
-    get: vi.fn(async () => ({ ...DETAILS[REELS], item: { ...DETAILS[REELS].item, status: 'Aprovado', journey: 'video', material } })),
+    get: vi.fn(async () => ({ ...DETAILS[REELS], item: { ...DETAILS[REELS].item, status: 'Aprovado', journey: 'video', material, material_events: [], material_progress: [], ...extra } })),
     requestMaterial: vi.fn(async () => ({ ok: true, notified: true })),
+    adjustMaterial: vi.fn(async () => ({ ok: true, notified: true })),
+    editMaterial: vi.fn(async () => ({ ok: true, notified: true })),
   });
+  const MAT = { notion_url: 'https://playbook.notion.site/r03', keyword: 'CURSOR', version: 2, delivered_at: '2026-12-09T15:00:00Z', delivered_by: 'Instagram Magnet' };
 
   it('a aba Material vem depois de Aprovado, com a contagem, e pede a fila material', async () => {
     const api = aprovado(null);
@@ -1386,7 +1389,7 @@ describe('Fase Material (Instagram Magnet)', () => {
     const det = await openCard('R03 reels');
     const block = within(det).getByRole('region', { name: 'Material do Reels' });
     expect(within(block).getAllByTitle('Instagram Magnet').length).toBeGreaterThan(0);
-    expect(block).toHaveTextContent(/Ainda não entregou/);
+    expect(block).toHaveTextContent(/Ainda não foi pedido ao Instagram Magnet/);
     expect(within(det).getByRole('list', { name: 'Etapas do conteúdo' })).toHaveTextContent(/Material/);
     fireEvent.click(within(block).getByRole('button', { name: 'Mandar o Instagram Magnet fazer o material' }));
     await waitFor(() => expect(api.requestMaterial).toHaveBeenCalledWith({ id: REELS, reviewer: 'Felipe' }));
@@ -1403,13 +1406,86 @@ describe('Fase Material (Instagram Magnet)', () => {
   });
 
   it('com material: link do Notion e palavra-chave, sem botão de pedir', async () => {
-    render(<BotReviewQueue api={aprovado({ notion_url: 'https://playbook.notion.site/r03', keyword: 'CURSOR', version: 2, delivered_at: '2026-12-09T15:00:00Z', delivered_by: 'Instagram Magnet' })} currentUser="Victor" />);
+    render(<BotReviewQueue api={aprovado(MAT)} currentUser="Victor" />);
     const det = await openCard('R03 reels');
     const block = within(det).getByRole('region', { name: 'Material do Reels' });
     expect(within(block).getByRole('link', { name: /Abrir o material no Notion/ })).toHaveAttribute('href', 'https://playbook.notion.site/r03');
     expect(block).toHaveTextContent(/CURSOR/);
-    expect(block).toHaveTextContent(/Entregou/);
+    expect(block).toHaveTextContent(/Material entregue\. Falta o Social Media agendar\./);
     expect(within(block).queryByRole('button', { name: 'Mandar o Instagram Magnet fazer o material' })).not.toBeInTheDocument();
-    expect(within(block).getByRole('button', { name: 'Pedir outro material' })).toBeInTheDocument();
+    const steps = within(block).getByRole('list', { name: 'Andamento do material' });
+    expect(within(steps).getAllByRole('listitem').map((li) => li.dataset.state)).toEqual(['done', 'done', 'done', 'now']);
+    expect(within(steps).getAllByRole('listitem').map((li) => li.querySelector('strong').textContent)).toEqual(['Pedido', 'Preparando', 'Entregue', 'Agendado']);
+  });
+
+  it('montando: as etapas mostram Preparando agora e a frase do bot', async () => {
+    const api = aprovado(null, {
+      material_events: [{ kind: 'pedido', actor: 'Victor', comment: null, notion_url: null, keyword: null, notified: true, created_at: '2026-12-09T14:00:00Z' }],
+      material_progress: [{ status: 'em_producao', message: null, created_at: '2026-12-09T14:01:00Z' }],
+    });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    expect(block).toHaveTextContent(/O Instagram Magnet está montando o material\./);
+    const now = within(block).getByRole('list', { name: 'Andamento do material' }).querySelector('[aria-current="step"]');
+    expect(now).toHaveTextContent('Preparando');
+  });
+
+  it('pedir ajuste: escreve o que mudar, manda ao bot e recarrega', async () => {
+    const api = aprovado(MAT);
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    fireEvent.click(within(block).getByRole('button', { name: 'Pedir ajuste ao bot' }));
+    const box = within(block).getByRole('textbox', { name: 'O que mudar no material?' });
+    expect(within(block).getByRole('button', { name: 'Mandar ajuste' })).toBeDisabled();
+    fireEvent.change(box, { target: { value: 'Troca o prompt por um mais curto' } });
+    const gets = api.get.mock.calls.length;
+    fireEvent.click(within(block).getByRole('button', { name: 'Mandar ajuste' }));
+    await waitFor(() => expect(api.adjustMaterial).toHaveBeenCalledWith({ id: REELS, reviewer: 'Victor', comment: 'Troca o prompt por um mais curto' }));
+    await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(gets));
+  });
+
+  it('editar: troca o link do Notion e a palavra-chave direto no hub', async () => {
+    const api = aprovado(MAT);
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    fireEvent.click(within(block).getByRole('button', { name: 'Editar link ou palavra-chave' }));
+    const link = within(block).getByRole('textbox', { name: 'Link do Notion' });
+    expect(link).toHaveValue('https://playbook.notion.site/r03');
+    fireEvent.change(within(block).getByRole('textbox', { name: 'Palavra-chave' }), { target: { value: 'retro' } });
+    fireEvent.click(within(block).getByRole('button', { name: 'Salvar material' }));
+    await waitFor(() => expect(api.editMaterial).toHaveBeenCalledWith({ id: REELS, reviewer: 'Victor', notion_url: 'https://playbook.notion.site/r03', keyword: 'retro' }));
+  });
+
+  it('histórico: cada passo do material, do mais novo ao mais antigo', async () => {
+    const api = aprovado(MAT, { material_events: [
+      { kind: 'pedido', actor: 'Victor', comment: null, notion_url: null, keyword: null, notified: true, created_at: '2026-12-09T14:00:00Z' },
+      { kind: 'entregue', actor: 'Instagram Magnet', comment: null, notion_url: MAT.notion_url, keyword: 'CURSOR', notified: null, created_at: '2026-12-09T15:00:00Z' },
+      { kind: 'ajuste', actor: 'Felipe', comment: 'Troca o prompt', notion_url: null, keyword: null, notified: true, created_at: '2026-12-09T16:00:00Z' },
+    ] });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    const hist = within(block).getByRole('list', { name: 'Histórico do material' });
+    expect(within(hist).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      expect.stringMatching(/Felipe pediu ajuste.*Troca o prompt/),
+      expect.stringMatching(/Instagram Magnet entregou.*CURSOR/),
+      expect.stringMatching(/Victor pediu o material/),
+    ]);
+  });
+});
+
+describe('Material: enquanto prepara, a tela confere sozinha', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  it('recarrega a cada 15 s só enquanto o bot está preparando', async () => {
+    const api = fakeApi({
+      list: vi.fn(async () => ({ ...LIST, items: [card({ id: REELS, status: 'Aprovado', journey: 'video' })] })),
+      get: vi.fn(async () => ({ ...DETAILS[REELS], item: { ...DETAILS[REELS].item, status: 'Aprovado', journey: 'video', material: null,
+        material_events: [{ kind: 'pedido', actor: 'Victor', comment: null, notion_url: null, keyword: null, notified: true, created_at: new Date().toISOString() }], material_progress: [] } })),
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    await openCard('R03 reels');
+    const before = api.get.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(api.get.mock.calls.length).toBe(before + 1);
   });
 });
