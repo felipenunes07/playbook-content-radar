@@ -153,8 +153,10 @@ describe('BotReviewQueue', () => {
     // O que mudou: versão anterior ao lado da atual, com o comentário que pediu a mudança.
     const diff = within(dialog).getByRole('region', { name: 'O que mudou' });
     expect(within(diff).getByText(/Corta os 3 primeiros segundos/)).toBeInTheDocument();
-    expect(within(diff).getByText('Legenda velha')).toBeInTheDocument();
-    expect(within(diff).getByText('Legenda nova')).toBeInTheDocument();
+    // Texto: um bloco só; o que ficou igual sem marca, o que saiu riscado e o que entrou destacado.
+    expect(within(diff).getByText('velha', { selector: 'del' })).toBeInTheDocument();
+    expect(within(diff).getByText('nova', { selector: 'ins' })).toBeInTheDocument();
+    expect(within(diff).queryByText(/Legenda/, { selector: 'del, ins' })).not.toBeInTheDocument();
     expect(within(diff).getAllByTestId('bot-video').map((v) => v.getAttribute('src'))).toEqual(['https://signed/velho.mp4', 'https://signed/final.mp4']);
   });
 

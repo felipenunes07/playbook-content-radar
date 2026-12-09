@@ -12,7 +12,7 @@ import {
 import './ideaProduction.css';
 import './botReviewQueue.css';
 import {
-  DECIDABLE_STATUSES, DECISION_LABELS, EDIT_QUEUE, MATERIAL_QUEUE, NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MIMES, formatVideoTime, materialTrack, parseVideoTime, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
+  DECIDABLE_STATUSES, DECISION_LABELS, EDIT_QUEUE, MATERIAL_QUEUE, NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MIMES, formatVideoTime, materialTrack, wordDiff, parseVideoTime, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
@@ -384,6 +384,25 @@ function DiffValue({ field, value }) {
   return value ? <p className="brq-pre">{value}</p> : <p className="brq-muted">Vazio</p>;
 }
 
+// Texto da versão atual com as mudanças marcadas no lugar: o que ficou igual
+// sem marca, o que saiu riscado em vermelho e o que entrou em verde.
+const TEXT_FIELDS = ['title', 'script', 'caption'];
+function TextDiff({ before, after }) {
+  const parts = wordDiff(before, after);
+  const changes = parts.filter((p, i) => p.type !== 'same' && !(p.type === 'add' && parts[i - 1]?.type === 'del')).length;
+  return (
+    <div className="brq-textdiff">
+      <div className="brq-textdiff-head">
+        <span>{changes === 1 ? '1 trecho mudou' : `${changes} trechos mudaram`}</span>
+        <span className="brq-textdiff-legend"><del>saiu</del><ins>entrou</ins></span>
+      </div>
+      <p className="brq-pre">
+        {parts.map((p, i) => (p.type === 'same' ? <span key={i}>{p.text}</span> : p.type === 'add' ? <ins key={i}>{p.text}</ins> : <del key={i}>{p.text}</del>))}
+      </p>
+    </div>
+  );
+}
+
 function WhatChanged({ diff, sectionRef }) {
   if (!diff) return null;
   return (
@@ -399,10 +418,12 @@ function WhatChanged({ diff, sectionRef }) {
       {diff.fields.length ? diff.fields.map((f) => (
         <div className="brq-diff-row" key={f.key}>
           <h4>{f.label}</h4>
-          <div className="brq-diff-cols">
-            <div className="is-before"><small>Versão {diff.previousVersion}</small><DiffValue field={f.key} value={f.before} /></div>
-            <div className="is-after"><small>Versão {diff.currentVersion} (atual)</small><DiffValue field={f.key} value={f.after} /></div>
-          </div>
+          {TEXT_FIELDS.includes(f.key) ? <TextDiff before={f.before} after={f.after} /> : (
+            <div className="brq-diff-cols">
+              <div className="is-before"><small>Antes · v{diff.previousVersion}</small><DiffValue field={f.key} value={f.before} /></div>
+              <div className="is-after"><small>Agora · v{diff.currentVersion}</small><DiffValue field={f.key} value={f.after} /></div>
+            </div>
+          )}
         </div>
       )) : <p className="brq-muted">{diff.editedBy ? 'Sem mudança de texto.' : 'O bot reenviou sem mudar texto nem mídia.'}</p>}
     </section>
@@ -913,6 +934,14 @@ export function DerivativeRequests({ derivatives, currentUser, busy, notice, onR
 
 // Linha do tempo: cada entrega, decisão, andamento do bot, agendamento e
 // publicação, da mais antiga para a mais nova, e o próximo passo pendente.
+function timelineIcon(e) {
+  if (e.kind === 'entregue') return Send;
+  if (e.kind === 'decisao') return { approve: Check, adjust: PenLine, reject: X }[e.decision] || Check;
+  if (e.kind === 'andamento') return e.status === 'bloqueado' ? AlertTriangle : Clock3;
+  if (e.kind === 'agendado') return CalendarDays;
+  if (e.kind === 'publicado') return ExternalLink;
+  return Clock3;
+}
 function Timeline({ events, item }) {
   const next = nextStep(item);
   return (
@@ -920,18 +949,27 @@ function Timeline({ events, item }) {
       <ol className="brq-timeline">
         {(events || []).map((e, i) => {
           const label = timelineLabel(e);
+          const Icon = timelineIcon(e);
           return (
             <li key={i} className={`is-${label.tone}`}>
-              <div>
-                <strong>{label.title}</strong>
-                <small>{e.at ? formatDateTime(e.at) : ''}</small>
+              <span className="brq-tl-dot" aria-hidden="true"><Icon size={13} /></span>
+              <div className="brq-tl-body">
+                <div className="brq-tl-line">
+                  <strong>{label.title}</strong>
+                  {e.at && <time>{formatDateTime(e.at)}</time>}
+                </div>
+                {label.detail && <p>{label.detail}</p>}
+                {label.url && <a className="ipw-inline-link" href={label.url} target="_blank" rel="noreferrer noopener">Ver o post <ExternalLink size={12} /></a>}
               </div>
-              {label.detail && <p>{label.detail}</p>}
-              {label.url && <a className="ipw-inline-link" href={label.url} target="_blank" rel="noreferrer noopener">Ver o post <ExternalLink size={12} /></a>}
             </li>
           );
         })}
-        {next && <li className="is-next"><div><strong>{next}</strong></div></li>}
+        {next && (
+          <li className="is-next">
+            <span className="brq-tl-dot" aria-hidden="true"><Hourglass size={12} /></span>
+            <div className="brq-tl-body"><div className="brq-tl-line"><strong>{next}</strong></div></div>
+          </li>
+        )}
       </ol>
     </Block>
   );

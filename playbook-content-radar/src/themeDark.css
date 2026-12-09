@@ -222,9 +222,15 @@
 .app-shell.theme-dark .brq .ipw-angle-block>span { color: var(--cl-muted); }
 .app-shell.theme-dark .brq .ipw-angle-block p { color: var(--cl-text-2); }
 .app-shell.theme-dark .brq .ipw-inline-link { color: var(--cl-accent); }
-.app-shell.theme-dark .brq .brq-timeline::before { background: var(--cl-line-strong); }
-.app-shell.theme-dark .brq .brq-timeline li { background: var(--cl-panel-2); }
-.app-shell.theme-dark .brq .brq-timeline li::before { box-shadow: 0 0 0 2px var(--cl-panel); }
+.app-shell.theme-dark .brq .brq-timeline li:not(:last-child)::after { background: var(--cl-line-strong); }
+.app-shell.theme-dark .brq .brq-tl-dot { background: var(--cl-panel-2); color: var(--cl-text-2); box-shadow: 0 0 0 3px var(--cl-panel); }
+.app-shell.theme-dark .brq .brq-timeline li.is-next .brq-tl-dot { background: transparent; border-color: var(--cl-line-strong); }
+.app-shell.theme-dark .brq .brq-timeline p, .app-shell.theme-dark .brq .brq-timeline li.is-next strong { color: var(--cl-text-2); }
+.app-shell.theme-dark .brq .brq-textdiff { background: var(--cl-panel); border-color: var(--cl-line); }
+.app-shell.theme-dark .brq .brq-textdiff-head { background: var(--cl-panel-2); border-color: var(--cl-line); color: var(--cl-text-2); }
+.app-shell.theme-dark .brq .brq-textdiff > p { color: var(--cl-text); }
+.app-shell.theme-dark .brq .brq-textdiff del { background: rgba(248,113,113,.16); color: #fca5a5; }
+.app-shell.theme-dark .brq .brq-textdiff ins { background: rgba(52,211,153,.16); color: #86efac; box-shadow: inset 0 -1.5px 0 #34d399; }
 .app-shell.theme-dark .brq .brq-timeline li.is-next { background: transparent; border-color: var(--cl-line-strong); }
 .app-shell.theme-dark .brq .brq-progress:not(.is-bloqueado) { background: var(--cl-panel-3); color: var(--cl-accent); }
 .app-shell.theme-dark .brq .brq-blocked p { color: var(--cl-text); }

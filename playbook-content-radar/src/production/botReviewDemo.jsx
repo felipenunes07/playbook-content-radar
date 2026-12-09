@@ -151,7 +151,7 @@ function seed() {
     item_id: ids.reels, version: 1, created_by: 'Reels Editor', created_at: ago(20),
     snapshot: {
       title: 'R03 - O que muda no Cursor 3 (Reels)', script: null, publish_date: '2026-12-10',
-      caption: 'O Cursor 3 chegou. Vem ver o que mudou!\n\nLink na bio.',
+      caption: 'O Cursor 3 agora edita o repositório inteiro. Testei por uma semana: o que melhorou e onde ainda erra.\n\nLink na bio.',
       source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }],
       attachments: [stored('items/r03/v1/rascunho.mp4', MP4, { kind: 'video', mime: 'video/mp4', order: 0 })],
     },

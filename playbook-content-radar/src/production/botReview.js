@@ -652,3 +652,93 @@ export function materialTrack({ status, scheduled_at = null, material, events = 
   else headline = { tone: 'idle', who: 'Victor', text: 'Ainda não foi pedido ao Instagram Magnet.' };
   return { steps, headline, delivered, preparing, dmApproved, waitingSocial: headline.who === SOCIAL && headline.tone !== 'blocked' };
 }
+
+// Alinha duas listas (LCS), sem varrer o começo e o fim que já são iguais.
+function alignTokens(a, b) {
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start += 1;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA -= 1; endB -= 1; }
+  const ma = a.slice(start, endA);
+  const mb = b.slice(start, endB);
+  const cols = mb.length + 1;
+  const dp = new Uint32Array((ma.length + 1) * cols);
+  for (let i = ma.length - 1; i >= 0; i -= 1) {
+    for (let j = mb.length - 1; j >= 0; j -= 1) {
+      dp[i * cols + j] = ma[i] === mb[j] ? dp[(i + 1) * cols + j + 1] + 1 : Math.max(dp[(i + 1) * cols + j], dp[i * cols + j + 1]);
+    }
+  }
+  const ops = a.slice(0, start).map((t) => ['same', t]);
+  let i = 0;
+  let j = 0;
+  while (i < ma.length || j < mb.length) {
+    if (i < ma.length && j < mb.length && ma[i] === mb[j]) { ops.push(['same', ma[i]]); i += 1; j += 1; }
+    else if (i < ma.length && (j >= mb.length || dp[(i + 1) * cols + j] >= dp[i * cols + j + 1])) { ops.push(['del', ma[i]]); i += 1; }
+    else { ops.push(['add', mb[j]]); j += 1; }
+  }
+  for (const t of a.slice(endA)) ops.push(['same', t]);
+  return ops;
+}
+
+// Dentro de uma linha que mudou: palavra por palavra. Até 2 palavras iguais
+// soltas entre dois trechos mudados ("a", "e") contam como mudança, para a
+// frase reescrita sair inteira e entrar inteira em vez de picotada.
+function diffWords(before, after, push) {
+  const ops = alignTokens(before.match(/\s+|\S+/g) ?? [], after.match(/\s+|\S+/g) ?? []);
+  const runs = [];
+  for (const [type, text] of ops) {
+    const last = runs.at(-1);
+    if (last && (last.type === 'same') === (type === 'same')) last.ops.push([type, text]);
+    else runs.push({ type: type === 'same' ? 'same' : 'change', ops: [[type, text]] });
+  }
+  runs.forEach((r, k) => {
+    if (r.type === 'same' && k > 0 && k < runs.length - 1 && r.ops.filter(([, t]) => /\S/.test(t)).length <= 2) r.type = 'change';
+  });
+  let del = '';
+  let add = '';
+  const flush = () => { push('del', del); push('add', add); del = ''; add = ''; };
+  for (const r of runs) {
+    if (r.type === 'same') { flush(); push('same', r.ops.map(([, t]) => t).join('')); continue; }
+    for (const [type, text] of r.ops) {
+      if (type !== 'add') del += text;
+      if (type !== 'del') add += text;
+    }
+  }
+  flush();
+}
+
+/**
+ * Diferença entre duas versões de um texto, para mostrar a versão nova com as
+ * mudanças marcadas no lugar: 'same' ficou igual, 'del' saiu, 'add' entrou.
+ * Compara linha a linha; só a linha que mudou é detalhada palavra por palavra,
+ * e uma mudança nunca atravessa uma linha que ficou igual.
+ */
+export function wordDiff(before, after) {
+  const out = [];
+  const push = (type, text) => {
+    if (!text) return;
+    const last = out.at(-1);
+    if (last?.type === type) last.text += text;
+    else out.push({ type, text });
+  };
+  const lines = (t) => String(t ?? '').split(/(?<=\n)/).filter(Boolean);
+  const ops = alignTokens(lines(before), lines(after));
+  let dels = [];
+  let adds = [];
+  const flush = () => {
+    const pairs = Math.min(dels.length, adds.length);
+    for (let k = 0; k < pairs; k += 1) diffWords(dels[k], adds[k], push);
+    push('del', dels.slice(pairs).join(''));
+    push('add', adds.slice(pairs).join(''));
+    dels = [];
+    adds = [];
+  };
+  for (const [type, text] of ops) {
+    if (type === 'del') dels.push(text);
+    else if (type === 'add') adds.push(text);
+    else { flush(); push('same', text); }
+  }
+  flush();
+  return out;
+}

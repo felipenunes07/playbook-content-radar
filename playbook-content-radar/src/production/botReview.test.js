@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
   versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
-  materialTrack, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
+  materialTrack, wordDiff, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
 } from './botReview.js';
 
 describe('links e embeds', () => {
@@ -439,5 +439,38 @@ describe('materialTrack: onde está o material do Reels', () => {
     expect(states(agendado)).toEqual(['Pedido:done', 'Preparando:done', 'Entregue:done', 'DM no Gaio:done', 'Agendado:done']);
     expect(agendado.steps[4].at).toBe('2026-12-12T12:00:00Z');
     expect(agendado.headline.tone).toBe('done');
+  });
+});
+
+describe('wordDiff: só o que mudou fica marcado', () => {
+  const show = (parts) => parts.map((p) => (p.type === 'same' ? p.text : p.type === 'add' ? `[+${p.text}]` : `[-${p.text}]`)).join('');
+
+  it('texto igual vira um trecho só, sem marca', () => {
+    expect(wordDiff('Agora o Claude cuida do Instagram.', 'Agora o Claude cuida do Instagram.')).toEqual([{ type: 'same', text: 'Agora o Claude cuida do Instagram.' }]);
+  });
+
+  it('R17: a frase que mudou sai inteira e entra inteira, sem picotar nas palavras soltas iguais', () => {
+    const v1 = 'É de graça.\nEle ainda escreve a legenda, planeja a semana e dá uma nota de 0 a 100 pro seu perfil.\nFim.';
+    const v2 = 'É de graça.\nEle ainda escreve a legenda, agenda e publica posts com a sua aprovação.\nFim.';
+    expect(show(wordDiff(v1, v2))).toBe(
+      'É de graça.\nEle ainda escreve a legenda, [-planeja a semana e dá uma nota de 0 a 100 pro seu perfil.][+agenda e publica posts com a sua aprovação.]\nFim.',
+    );
+  });
+
+  it('mudança não atravessa a linha em branco que ficou igual (R03)', () => {
+    const v1 = 'Testei: o que melhorou e onde ainda erra.\n\nLink na bio.';
+    const v2 = 'Testei: o que melhorou, onde ainda erra e como usar amanhã.\n\nComente CURSOR.';
+    expect(show(wordDiff(v1, v2))).toBe(
+      'Testei: o que [-melhorou e onde ainda erra.][+melhorou, onde ainda erra e como usar amanhã.]\n\n[-Link na bio.][+Comente CURSOR.]',
+    );
+  });
+
+  it('linha nova no fim aparece só como entrada', () => {
+    expect(show(wordDiff('Um.', 'Um.\nDois.'))).toBe('Um.[+\nDois.]');
+  });
+
+  it('vazio de um lado', () => {
+    expect(wordDiff('', 'Oi')).toEqual([{ type: 'add', text: 'Oi' }]);
+    expect(wordDiff('Oi', '')).toEqual([{ type: 'del', text: 'Oi' }]);
   });
 });
