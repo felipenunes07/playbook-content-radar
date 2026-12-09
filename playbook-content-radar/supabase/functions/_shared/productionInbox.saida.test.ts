@@ -316,6 +316,26 @@ describe('productionInbox: material do Reels (Instagram Magnet)', () => {
     expect((await call(sumido.deps, { action: 'deliver_material', code: 'R99', notion_url: 'https://n.so/x' }, KEY_MAG)).status).toBe(404);
   });
 
+  it('set_automation: o Social Media conta ao hub como montou a regra do Gaio', async () => {
+    const gravados: unknown[] = [];
+    const { deps } = setup({ setAutomation: async (...args: unknown[]) => { gravados.push(args); return { status: 'rascunho' } as never; } });
+    const dm = {
+      action: 'set_automation', code: 'R03', workflow_id: 'wf-1', keyword: 'cursor', dm_text: 'Oi, {{first_name}}! Aqui está.',
+      button_label: 'Abrir material', button_url: 'https://playbook.notion.site/r03', scope: 'qualquer_post', status: 'rascunho',
+    };
+    const res = await call(deps, dm, KEY_SOCIAL);
+    expect(res.status).toBe(200);
+    expect(gravados).toEqual([['Social Media', 'R03', {
+      tool: 'Gaio', workflow_id: 'wf-1', keyword: 'cursor', dm_text: 'Oi, {{first_name}}! Aqui está.', button_label: 'Abrir material',
+      button_url: 'https://playbook.notion.site/r03', comment_reply: null, scope: 'qualquer_post', status: 'rascunho',
+    }]]);
+    expect((await call(deps, dm, KEY_MAG)).status).toBe(403);
+    expect((await call(deps, { ...dm, dm_text: '' }, KEY_SOCIAL)).status).toBe(400);
+    expect((await call(deps, { ...dm, button_url: 'http://x.com' }, KEY_SOCIAL)).status).toBe(400);
+    expect((await call(deps, { ...dm, scope: 'tudo' }, KEY_SOCIAL)).status).toBe(400);
+    expect((await call(deps, { ...dm, status: 'talvez' }, KEY_SOCIAL)).status).toBe(400);
+  });
+
   it('list_approved: vídeo editado só entra com material, e leva o link e a palavra-chave', async () => {
     const { deps } = fakeDeps({ approved: [
       { id: ITEM_ID, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R03', platform: 'Instagram', caption: 'L', publish_date: null, version: 2, attachments: [] },

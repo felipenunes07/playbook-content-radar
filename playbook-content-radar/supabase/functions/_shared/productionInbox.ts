@@ -301,6 +301,7 @@ export type InboxRequest =
   | { action: 'requests'; since: string; limit: number }
   | { action: 'list_approved'; limit: number }
   | { action: 'deliver_material'; code: string; notion_url: string; keyword: string | null }
+  | { action: 'set_automation'; code: string; automation: AutomationReport }
   | (ItemKey & { action: 'mark_scheduled'; scheduled_at: string })
   | (ItemKey & { action: 'mark_published'; published_url: string })
   | (ItemKey & { action: 'set_progress'; status: ProgressStatus; message: string | null })
@@ -310,7 +311,7 @@ export type InboxRequest =
 
 const ACTIONS = [
   'upsert_item', 'request_upload', 'attach_file', 'add_link',
-  'feed', 'list_approved', 'deliver_material', 'mark_scheduled', 'mark_published', 'requests', 'set_progress',
+  'feed', 'list_approved', 'deliver_material', 'set_automation', 'mark_scheduled', 'mark_published', 'requests', 'set_progress',
 ];
 
 /** Andamento que o bot marca no item (content_item_progress). */
@@ -451,6 +452,28 @@ export function parseInboxRequest(body: unknown): InboxRequest {
     };
   }
 
+  if (action === 'set_automation') {
+    const scope = body.scope;
+    if (scope !== 'post' && scope !== 'qualquer_post') throw new InboxError('scope deve ser "post" (regra limitada ao post) ou "qualquer_post"');
+    const status = body.status;
+    if (status !== 'rascunho' && status !== 'ligado' && status !== 'desligado') {
+      throw new InboxError('status deve ser rascunho, ligado ou desligado (como a regra está no Gaio)');
+    }
+    return {
+      action, code: code(body),
+      automation: {
+        tool: text(body, 'tool', 40, false) || 'Gaio',
+        workflow_id: text(body, 'workflow_id', 120, false) || null,
+        keyword: text(body, 'keyword', MAX_KEYWORD, true)!,
+        dm_text: text(body, 'dm_text', 1000, true)!,
+        button_label: text(body, 'button_label', 40, false) || null,
+        button_url: httpsUrl(body.button_url, 'button_url'),
+        comment_reply: text(body, 'comment_reply', 500, false) || null,
+        scope, status,
+      },
+    };
+  }
+
   const key: ItemKey = { code: code(body), content_kind: contentKind(body) };
 
   if (action === 'request_upload') {
@@ -586,6 +609,13 @@ export function notesForBot(n: { at_seconds: number | null; comment: string; aut
 
 /** Material do Reels: o Instagram Magnet entrega, o Social Media agenda com ele. */
 export const MATERIAL_BOT = 'Instagram Magnet';
+/** Quem agenda e monta a resposta automática ("comenta PALAVRA") no Gaio. */
+export const AUTOMATION_BOT = 'Social Media';
+/** Como a regra "comenta PALAVRA" ficou no Gaio, nas palavras do Social Media. */
+export type AutomationReport = {
+  tool: string; workflow_id: string | null; keyword: string; dm_text: string; button_label: string | null;
+  button_url: string; comment_reply: string | null; scope: 'post' | 'qualquer_post'; status: 'rascunho' | 'ligado' | 'desligado';
+};
 const MAX_KEYWORD = 60;
 export type DeliveredMaterial = {
   item_id: string; code: string; title: string; version: number; status: string; publish_date: string | null;
@@ -690,6 +720,8 @@ export type InboxDeps = {
   createSignedUrls(paths: string[], expiresIn: number): Promise<Record<string, string>>;
   /** deliver_material: grava o material do vídeo editado (inbox_deliver_material). */
   deliverMaterial?(bot: string, code: string, notionUrl: string, keyword: string | null): Promise<DeliveredMaterial>;
+  /** set_automation: grava a regra do Gaio relatada (inbox_set_automation). */
+  setAutomation?(bot: string, code: string, report: AutomationReport): Promise<unknown>;
   /** Acorda o Social Media (rotina de webhook dele). false = não avisou. */
   notifyScheduler?(payload: MaterialReadyPayload): Promise<boolean>;
   /** Material dos vídeos aprovados (list_approved). Sem isso, o filtro de material fica desligado. */
@@ -1079,6 +1111,18 @@ export async function handleInbox(
           : false;
         console.log(`production-inbox: ${bot} entregou o material de ${m.code}`);
         return { status: 200, body: { ok: true, notified, material: { code: m.code, notion_url: m.notion_url, keyword: m.keyword, delivered_at: m.delivered_at } } };
+      }
+
+      case 'set_automation': {
+        if (bot !== AUTOMATION_BOT) return fail(403, `Só o ${AUTOMATION_BOT} relata a regra do Gaio`);
+        if (!deps.setAutomation) return fail(501, 'Resposta automática ainda não está ligada');
+        try {
+          await deps.setAutomation(bot, req.code, req.automation);
+        } catch (error) {
+          return dbErrorToResponse(error);
+        }
+        console.log(`production-inbox: ${bot} relatou a regra ${req.automation.keyword} de ${req.code} (${req.automation.status})`);
+        return { status: 200, body: { ok: true, automation: { code: req.code, keyword: req.automation.keyword.toUpperCase(), status: req.automation.status, scope: req.automation.scope } } };
       }
 
       case 'mark_scheduled':

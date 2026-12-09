@@ -572,7 +572,7 @@ export function writeNewsSeen(user, at) {
  * entrega volta para "Preparando" até o Instagram Magnet entregar de novo.
  * Andamento do bot só conta se for depois do último pedido.
  */
-export function materialTrack({ status, scheduled_at = null, material, events = [], progress = [] }) {
+export function materialTrack({ status, scheduled_at = null, material, events = [], progress = [], automation = null, scheduleProgress = [] }) {
   const time = (v) => new Date(v).getTime();
   const asks = events.filter((e) => e.kind === 'pedido' || e.kind === 'ajuste');
   const lastAsk = asks.at(-1) ?? null;
@@ -581,11 +581,22 @@ export function materialTrack({ status, scheduled_at = null, material, events = 
   const scheduled = ['Agendado', 'Published', 'Publicado'].includes(status);
   const preparing = Boolean(lastAsk) && !delivered;
 
+  // A DM no Gaio: o Social Media relata a regra; o Victor aprova; o bot liga.
+  const dmLive = automation?.status === 'ligado';
+  const lastDm = events.filter((e) => e.kind === 'dm_aprovada' || e.kind === 'dm_ajuste' || e.kind === 'automacao').at(-1) ?? null;
+  const dmApproved = Boolean(automation) && !dmLive && lastDm?.kind === 'dm_aprovada';
+  const socialBlocked = delivered && !scheduled ? (scheduleProgress.at(-1)?.status === 'bloqueado' ? scheduleProgress.at(-1) : null) : null;
+
   const steps = [
     { key: 'pedido', label: lastAsk?.kind === 'ajuste' && preparing ? 'Ajuste pedido' : 'Pedido', state: lastAsk || material ? 'done' : 'todo', at: lastAsk?.created_at ?? null, by: lastAsk?.actor ?? null },
     { key: 'preparando', label: 'Preparando', state: delivered ? 'done' : preparing ? (prog?.status === 'bloqueado' ? 'blocked' : 'now') : 'todo', at: prog?.created_at ?? null },
     { key: 'entregue', label: 'Entregue', state: delivered ? 'done' : 'todo', at: delivered ? material.delivered_at : null },
-    { key: 'agendado', label: 'Agendado', state: scheduled && delivered ? 'done' : delivered ? 'now' : 'todo', at: scheduled ? scheduled_at : null },
+    {
+      key: 'dm', label: 'DM no Gaio',
+      state: !delivered ? 'todo' : dmLive || scheduled ? 'done' : socialBlocked ? 'blocked' : 'now',
+      at: dmLive ? automation.updated_at : null,
+    },
+    { key: 'agendado', label: 'Agendado', state: scheduled && delivered ? 'done' : delivered && dmLive ? (socialBlocked ? 'blocked' : 'now') : 'todo', at: scheduled ? scheduled_at : null },
   ];
 
   let headline;
@@ -595,7 +606,11 @@ export function materialTrack({ status, scheduled_at = null, material, events = 
   else if (preparing && lastAsk.notified === false) headline = { tone: 'warn', text: 'O Instagram Magnet não respondeu ao pedido. Mande de novo.' };
   else if (preparing) headline = { tone: 'busy', text: 'Esperando o Instagram Magnet pegar o pedido.' };
   else if (delivered && scheduled) headline = { tone: 'done', text: 'Material entregue e post agendado.' };
-  else if (delivered) headline = { tone: 'done', text: 'Material entregue. Falta o Social Media agendar.' };
+  else if (socialBlocked) headline = { tone: 'blocked', text: `Social Media travou: ${socialBlocked.message || 'o bot não disse o motivo'}` };
+  else if (delivered && dmLive) headline = { tone: 'busy', text: 'DM ligada no Gaio. Falta o Social Media agendar.' };
+  else if (delivered && dmApproved) headline = { tone: 'busy', text: 'DM aprovada. O Social Media liga a regra no Gaio e agenda.' };
+  else if (delivered && automation) headline = { tone: 'action', text: 'A DM está montada no Gaio. Confira a prévia e aprove para ligar.' };
+  else if (delivered) headline = { tone: 'busy', text: 'Material entregue. O Social Media monta a DM no Gaio e agenda.' };
   else headline = { tone: 'idle', text: 'Ainda não foi pedido ao Instagram Magnet.' };
-  return { steps, headline, delivered, preparing };
+  return { steps, headline, delivered, preparing, dmApproved };
 }

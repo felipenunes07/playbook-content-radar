@@ -495,6 +495,61 @@ describe('handleRoom', () => {
       expect((await call({ action: 'adjust_material', id: ID, reviewer: 'Victor', comment: 'x' }, emRevisao)).status).toBe(409);
     });
 
+    it('request_schedule: acorda o Social Media com o material e grava no histórico', async () => {
+      const add = vi.fn(async () => undefined);
+      const deps = fakeDeps({ webhooks: hooks, addMaterialEvent: add, getItem: vi.fn(async () => row({ status: 'Aprovado' })), getMaterial: vi.fn(async () => MAT) });
+      const res = await call({ action: 'request_schedule', id: ID, reviewer: 'Felipe' }, deps);
+      expect(res).toMatchObject({ status: 200, body: { ok: true, notified: true } });
+      expect(sent(deps, URL_SOC)[0]).toMatchObject({ event: 'aprovado_para_agendar', item_id: ID, code: 'R03', content_kind: 'reels_editado', notion_url: 'https://notion.so/r03', keyword: 'CURSOR' });
+      expect(add).toHaveBeenCalledWith({ item_id: ID, kind: 'agendar', actor: 'Felipe', comment: null, notified: true });
+      const semMaterial = fakeDeps({ webhooks: hooks, getItem: vi.fn(async () => row({ status: 'Aprovado' })), getMaterial: vi.fn(async () => null) });
+      expect(await call({ action: 'request_schedule', id: ID, reviewer: 'Felipe' }, semMaterial)).toMatchObject({ status: 409, body: { code: 'no_material' } });
+      const agendado = fakeDeps({ webhooks: hooks, getItem: vi.fn(async () => row({ status: 'Agendado' })), getMaterial: vi.fn(async () => MAT) });
+      expect((await call({ action: 'request_schedule', id: ID, reviewer: 'Felipe' }, agendado)).status).toBe(409);
+      expect(sent(semMaterial, URL_SOC)).toEqual([]);
+    });
+
+    const AUTO = {
+      tool: 'Gaio', workflow_id: 'wf-1', keyword: 'CURSOR', dm_text: 'Oi, {{first_name}}! Aqui está.', button_label: 'Abrir material',
+      button_url: 'https://notion.so/r03', comment_reply: null, scope: 'qualquer_post', status: 'rascunho', reported_by: 'Social Media',
+      updated_at: '2026-12-09T16:00:00Z',
+    };
+
+    it('get: traz a regra do Gaio que o Social Media montou', async () => {
+      const deps = fakeDeps({ getItem: vi.fn(async () => row({ status: 'Aprovado' })), getMaterial: vi.fn(async () => MAT), getAutomation: vi.fn(async () => AUTO) });
+      expect(((await call({ action: 'get', id: ID }, deps)).body.item as any).automation).toEqual(AUTO);
+    });
+
+    it('approve_dm e adjust_dm: acordam o Social Media com a regra e gravam no histórico', async () => {
+      const add = vi.fn(async () => undefined);
+      const deps = fakeDeps({ webhooks: hooks, addMaterialEvent: add, getItem: vi.fn(async () => row({ status: 'Aprovado' })), getAutomation: vi.fn(async () => AUTO) });
+      const ok = await call({ action: 'approve_dm', id: ID, reviewer: 'Victor' }, deps);
+      expect(ok).toMatchObject({ status: 200, body: { ok: true, notified: true } });
+      expect(sent(deps, URL_SOC)[0]).toMatchObject({ event: 'dm_aprovada', code: 'R03', workflow_id: 'wf-1', keyword: 'CURSOR', dm_text: 'Oi, {{first_name}}! Aqui está.', approved_by: 'Victor' });
+      expect(add).toHaveBeenCalledWith({ item_id: ID, kind: 'dm_aprovada', actor: 'Victor', comment: null, notified: true });
+
+      const fix = await call({ action: 'adjust_dm', id: ID, reviewer: 'Victor', comment: 'Chama a pessoa pelo nome' }, deps);
+      expect(fix.status).toBe(200);
+      expect(sent(deps, URL_SOC)[1]).toMatchObject({ event: 'dm_para_ajustar', comment: 'Chama a pessoa pelo nome', workflow_id: 'wf-1' });
+      expect(add).toHaveBeenLastCalledWith({ item_id: ID, kind: 'dm_ajuste', actor: 'Victor', comment: 'Chama a pessoa pelo nome', notified: true });
+
+      expect((await call({ action: 'adjust_dm', id: ID, reviewer: 'Victor', comment: ' ' }, deps)).status).toBe(400);
+      const semRegra = fakeDeps({ webhooks: hooks, getItem: vi.fn(async () => row({ status: 'Aprovado' })), getAutomation: vi.fn(async () => null) });
+      expect(await call({ action: 'approve_dm', id: ID, reviewer: 'Victor' }, semRegra)).toMatchObject({ status: 409, body: { code: 'no_automation' } });
+    });
+
+    it('get: traz o andamento do Social Media separado', async () => {
+      const deps = fakeDeps({
+        getItem: vi.fn(async () => row({ status: 'Aprovado' })),
+        getMaterial: vi.fn(async () => MAT),
+        getMaterialEvents: vi.fn(async () => []),
+        getProgress: vi.fn(async () => [{ item_id: ID, version: 1, bot: 'Social Media', status: 'bloqueado', message: 'Zernio fora', created_at: '2026-12-09T16:00:00Z' }]),
+      });
+      const item = (await call({ action: 'get', id: ID }, deps)).body.item as any;
+      expect(item.schedule_progress).toEqual([{ status: 'bloqueado', message: 'Zernio fora', created_at: '2026-12-09T16:00:00Z' }]);
+      expect(item.material_progress).toEqual([]);
+    });
+
     it('edit_material: grava o link e a palavra-chave e avisa o Social Media com o material novo', async () => {
       const edit = vi.fn(async () => ({ ...MAT, notion_url: 'https://notion.so/manual', keyword: 'RETRO', delivered_by: 'Victor' }));
       const deps = fakeDeps({ webhooks: hooks, editMaterial: edit, getItem: vi.fn(async () => row({ status: 'Aprovado' })) });

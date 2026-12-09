@@ -1151,22 +1151,141 @@ const MATERIAL_POLL_MS = 15_000;
 const clock = (d) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const PROGRESS_TEXT = { recebido: 'recebeu o pedido', em_producao: 'começou a montar', bloqueado: 'travou' };
 
-function materialHistory(events, progress) {
+function materialHistory(events, progress, scheduleProgress = []) {
   const rows = [
     ...events.map((e) => {
       if (e.kind === 'pedido') return { at: e.created_at, who: e.actor, text: 'pediu o material', extra: e.notified === false ? 'o bot não respondeu' : null };
       if (e.kind === 'ajuste') return { at: e.created_at, who: e.actor, text: 'pediu correção', quote: e.comment, extra: e.notified === false ? 'o bot não respondeu' : null };
       if (e.kind === 'entregue') return { at: e.created_at, who: e.actor, text: 'entregou', keyword: e.keyword, url: e.notion_url };
+      if (e.kind === 'agendar') return { at: e.created_at, who: e.actor, text: 'mandou o Social Media agendar', extra: e.notified === false ? 'o bot não respondeu' : null };
+      if (e.kind === 'automacao') return { at: e.created_at, who: e.actor, text: `montou a DM no Gaio (${AUTOMATION_STATUS[e.comment] || e.comment || 'sem status'})`, keyword: e.keyword };
+      if (e.kind === 'dm_aprovada') return { at: e.created_at, who: e.actor, text: 'aprovou a DM', extra: e.notified === false ? 'o bot não respondeu' : null };
+      if (e.kind === 'dm_ajuste') return { at: e.created_at, who: e.actor, text: 'pediu mudança na DM', quote: e.comment, extra: e.notified === false ? 'o bot não respondeu' : null };
       return { at: e.created_at, who: e.actor, text: 'editou o link e a palavra-chave', keyword: e.keyword, url: e.notion_url };
     }),
     ...progress.map((p) => ({ at: p.created_at, who: MATERIAL_BOT, text: PROGRESS_TEXT[p.status] || p.status, quote: p.message })),
+    ...scheduleProgress.map((p) => ({ at: p.created_at, who: SCHEDULING_BOT, text: PROGRESS_TEXT[p.status] || p.status, quote: p.message })),
   ];
   return rows.sort((a, b) => new Date(b.at) - new Date(a.at));
 }
 
 const STATUS_PILL = {
-  idle: 'Não pedido', busy: 'Preparando', warn: 'Sem resposta', blocked: 'Travado', done: 'Entregue',
+  idle: 'Não pedido', busy: 'Andando', warn: 'Sem resposta', blocked: 'Travado', done: 'Entregue', action: 'Sua vez',
 };
+const SCHEDULING_BOT = 'Social Media';
+const AUTOMATION_STATUS = { rascunho: 'rascunho, desligada', ligado: 'ligada', desligado: 'desligada' };
+// Variáveis de nome que o Social Media pode usar na DM; a prévia troca por um nome de exemplo.
+const NAME_VARS = /\{\{\s*(?:first_name|nome|name|primeiro_nome|contact\.first_name)\s*\}\}|\{(?:nome|first_name)\}/gi;
+const withExampleName = (text) => text.split(NAME_VARS).flatMap((part, i) => (i === 0 ? [part] : [<mark key={i} className="brq-dm-var">Maria</mark>, part]));
+
+// Prévia do Instagram: o comentário com a palavra, a resposta pública e a DM com o botão.
+function DmPreview({ rule }) {
+  return (
+    <div className="brq-dm-phone" aria-label="Prévia da DM no Instagram">
+      <div className="brq-dm-comment">
+        <span className="brq-dm-avatar" aria-hidden="true">M</span>
+        <p><strong>maria.silva</strong> {rule.keyword}</p>
+      </div>
+      {rule.comment_reply && (
+        <div className="brq-dm-comment is-reply">
+          <span className="brq-dm-avatar is-victor" aria-hidden="true">V</span>
+          <p><strong>victor.baggio.ai</strong> {withExampleName(rule.comment_reply)}</p>
+        </div>
+      )}
+      <div className="brq-dm-thread">
+        <span className="brq-dm-thread-head">Direct de @victor.baggio.ai para @maria.silva</span>
+        <div className="brq-dm-bubble">
+          <p>{withExampleName(rule.dm_text)}</p>
+          <a href={rule.button_url} target="_blank" rel="noreferrer noopener" className="brq-dm-button">
+            {rule.button_label || 'Abrir material'} <ExternalLink size={12} />
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DmSection({ item, rule, track, scheduled, canAsk, api, run, busy }) {
+  const [fix, setFix] = useState('');
+  const m = item.material;
+  if (!track.delivered || scheduled && !rule) return null;
+  const warnings = [];
+  if (rule) {
+    if (rule.scope === 'qualquer_post') warnings.push('A regra responde a palavra em qualquer post. Depois que o Reels sair, o Social Media precisa limitar a regra a este post.');
+    if (m?.notion_url && rule.button_url !== m.notion_url) warnings.push('O link do botão não é o mesmo link do material deste vídeo.');
+    if (m?.keyword && rule.keyword !== m.keyword) warnings.push(`A palavra da regra (${rule.keyword}) não é a palavra do material (${m.keyword}).`);
+    if (!new RegExp(NAME_VARS.source, 'i').test(rule.dm_text)) warnings.push('A DM não chama a pessoa pelo nome.');
+  }
+  const askSchedule = () => run(() => api.requestSchedule({ id: item.id, reviewer: item.__reviewer }),
+    `Social Media avisado às ${clock(new Date())}. Ele monta a DM no Gaio e a prévia aparece aqui.`,
+    'O Social Media não respondeu agora. Confira a rotina dele no OpenBot e mande de novo.');
+  const approve = () => run(() => api.approveDm({ id: item.id, reviewer: item.__reviewer }),
+    `DM aprovada às ${clock(new Date())}. O Social Media liga a regra no Gaio e agenda.`,
+    'O Social Media não respondeu agora. A aprovação ficou no histórico; mande de novo daqui a pouco.');
+  const askFix = () => run(() => api.adjustDm({ id: item.id, reviewer: item.__reviewer, comment: fix.trim() }),
+    `Pedido mandado às ${clock(new Date())}. Quando o Social Media mudar, a prévia nova aparece aqui.`,
+    'O Social Media não respondeu agora. O pedido ficou no histórico; mande de novo daqui a pouco.',
+    () => setFix(''));
+
+  return (
+    <section className="brq-dm" aria-label="Resposta automática no Gaio">
+      <div className="brq-dm-head">
+        <span className="brq-mat-panel-label">Resposta automática no Gaio</span>
+        {rule && <span className={`brq-mat-pill is-${rule.status === 'ligado' ? 'done' : track.dmApproved ? 'busy' : 'action'}`}>
+          {rule.status === 'ligado' ? 'Ligada' : rule.status === 'desligado' ? 'Desligada' : track.dmApproved ? 'Aprovada, ligando' : 'Rascunho'}
+        </span>}
+      </div>
+      {!rule ? (
+        <div className="brq-dm-empty">
+          <BotAvatar name={SCHEDULING_BOT} size={36} />
+          <p>O Social Media ainda não contou como montou a DM no Gaio. Quando contar, aparece aqui a prévia do que a pessoa recebe ao comentar <strong>{m?.keyword || 'a palavra'}</strong>.</p>
+          {canAsk && api.requestSchedule && (
+            <button type="button" className="ipw-primary-action brq-material-ask" disabled={busy} onClick={askSchedule}
+              aria-label="Mandar o Social Media montar a DM e agendar">
+              {busy ? <Loader2 size={14} className="brq-spin" /> : <BotAvatar name={SCHEDULING_BOT} size={20} />} Mandar o Social Media montar e agendar
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="brq-dm-body">
+          <DmPreview rule={rule} />
+          <div className="brq-dm-side">
+            <dl className="brq-dm-facts">
+              <div><dt>Palavra</dt><dd>{rule.keyword}</dd></div>
+              <div><dt>Responde em</dt><dd>{rule.scope === 'post' ? 'Só neste post' : 'Qualquer post'}</dd></div>
+              <div><dt>Botão leva para</dt><dd><a href={rule.button_url} target="_blank" rel="noreferrer noopener">{hostOf(rule.button_url)}</a></dd></div>
+              <div><dt>Montada por</dt><dd>{rule.reported_by} · {formatDateTime(rule.updated_at)}</dd></div>
+            </dl>
+            {warnings.length > 0 && (
+              <ul className="brq-dm-warnings" aria-label="Pontos de atenção da DM">
+                {warnings.map((w) => <li key={w}><AlertTriangle size={13} /> {w}</li>)}
+              </ul>
+            )}
+            {canAsk && rule.status !== 'ligado' && !track.dmApproved && api.approveDm && (
+              <button type="button" className="ipw-primary-action brq-material-ask" disabled={busy} onClick={approve} aria-label="Aprovar a DM e ligar no Gaio">
+                {busy ? <Loader2 size={14} className="brq-spin" /> : <Check size={14} />} Aprovar e ligar no Gaio
+              </button>
+            )}
+            {canAsk && api.adjustDm && (
+              <label className="brq-mat-fix">
+                <span className="brq-mat-panel-label">Quer mudar a mensagem?</span>
+                <textarea rows={3} maxLength={1000} value={fix} onChange={(e) => setFix(e.target.value)} aria-label="O que mudar na DM?"
+                  placeholder="Ex.: começa chamando pelo nome e diz que o prompt já está pronto pra colar" />
+              </label>
+            )}
+            {canAsk && api.adjustDm && (
+              <div className="brq-mat-actions">
+                <button type="button" className="ipw-secondary-action" disabled={busy || !fix.trim()} onClick={askFix} aria-label="Pedir mudança na DM ao Social Media">
+                  <Send size={14} /> Pedir mudança ao Social Media
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
 const hostOf = (url) => { try { return new URL(url).host.replace(/^www\./, ''); } catch { return url; } };
 
 function MaterialBlock({ item, currentUser, api, onChanged }) {
@@ -1179,10 +1298,13 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
   const m = item.material;
   const events = item.material_events || [];
   const progress = item.material_progress || [];
-  const track = materialTrack({ status: item.status, scheduled_at: item.scheduled_at, material: m, events, progress });
-  const history = materialHistory(events, progress);
+  const scheduleProgress = item.schedule_progress || [];
+  const rule = item.automation || null;
+  const track = materialTrack({ status: item.status, scheduled_at: item.scheduled_at, material: m, events, progress, automation: rule, scheduleProgress });
+  const history = materialHistory(events, progress, scheduleProgress);
   const canAsk = canReview(currentUser);
-  const scheduled = track.steps[3].state === 'done';
+  const scheduled = track.steps.find((st) => st.key === 'agendado').state === 'done';
+  const waitingSocial = track.delivered && !scheduled && (!rule || track.dmApproved);
   const pill = scheduled ? 'Agendado' : STATUS_PILL[track.headline.tone];
 
   // Chegou a entrega: o aviso do pedido já não vale.
@@ -1190,10 +1312,10 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
   useEffect(() => { if (deliveredAt) setNote((n) => (n?.tone === 'error' ? null : n)); }, [deliveredAt]);
   // Enquanto o bot prepara, a tela confere sozinha a cada 15 s se já chegou.
   useEffect(() => {
-    if (!track.preparing || !onChanged) return undefined;
+    if (!(track.preparing || waitingSocial) || !onChanged) return undefined;
     const timer = setInterval(() => { onChanged(); }, MATERIAL_POLL_MS);
     return () => clearInterval(timer);
-  }, [track.preparing, onChanged]);
+  }, [track.preparing, waitingSocial, onChanged]);
 
   const run = async (call, ok, fail, after) => {
     setBusy(true);
@@ -1342,6 +1464,8 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
           {note && <p className={`brq-material-note is-${note.tone}`} role={note.tone === 'ok' ? 'status' : 'alert'}>{note.text}</p>}
         </div>
       </div>
+
+      <DmSection item={{ ...item, __reviewer: currentUser }} rule={rule} track={track} scheduled={scheduled} canAsk={canAsk} api={api} run={run} busy={busy} />
 
       {history.length > 0 && (
         <details className="brq-mat-history" open>

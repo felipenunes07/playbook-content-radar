@@ -1370,6 +1370,9 @@ describe('Fase Material (Instagram Magnet)', () => {
     requestMaterial: vi.fn(async () => ({ ok: true, notified: true })),
     adjustMaterial: vi.fn(async () => ({ ok: true, notified: true })),
     editMaterial: vi.fn(async () => ({ ok: true, notified: true })),
+    requestSchedule: vi.fn(async () => ({ ok: true, notified: true })),
+    approveDm: vi.fn(async () => ({ ok: true, notified: true })),
+    adjustDm: vi.fn(async () => ({ ok: true, notified: true })),
   });
   const MAT = { notion_url: 'https://playbook.notion.site/r03', keyword: 'CURSOR', version: 2, delivered_at: '2026-12-09T15:00:00Z', delivered_by: 'Instagram Magnet' };
 
@@ -1411,11 +1414,58 @@ describe('Fase Material (Instagram Magnet)', () => {
     const block = within(det).getByRole('region', { name: 'Material do Reels' });
     expect(within(block).getByRole('link', { name: /Abrir o material no Notion/ })).toHaveAttribute('href', 'https://playbook.notion.site/r03');
     expect(block).toHaveTextContent(/CURSOR/);
-    expect(block).toHaveTextContent(/Material entregue\. Falta o Social Media agendar\./);
+    expect(block).toHaveTextContent(/Material entregue\. O Social Media monta a DM no Gaio e agenda\./);
     expect(within(block).queryByRole('button', { name: 'Mandar o Instagram Magnet fazer o material' })).not.toBeInTheDocument();
     const steps = within(block).getByRole('list', { name: 'Andamento do material' });
-    expect(within(steps).getAllByRole('listitem').map((li) => li.dataset.state)).toEqual(['done', 'done', 'done', 'now']);
-    expect(within(steps).getAllByRole('listitem').map((li) => li.querySelector('strong').textContent)).toEqual(['Pedido', 'Preparando', 'Entregue', 'Agendado']);
+    expect(within(steps).getAllByRole('listitem').map((li) => li.dataset.state)).toEqual(['done', 'done', 'done', 'now', 'todo']);
+    expect(within(steps).getAllByRole('listitem').map((li) => li.querySelector('strong').textContent)).toEqual(['Pedido', 'Preparando', 'Entregue', 'DM no Gaio', 'Agendado']);
+  });
+
+  const REGRA = {
+    tool: 'Gaio', workflow_id: 'wf-1', keyword: 'CURSOR', dm_text: 'Oi, {{first_name}}! Aqui está o material.', button_label: 'Abrir material',
+    button_url: 'https://playbook.notion.site/r03', comment_reply: 'Te mandei no direct!', scope: 'qualquer_post', status: 'rascunho',
+    reported_by: 'Social Media', updated_at: '2026-12-09T16:00:00Z',
+  };
+
+  it('DM no Gaio: sem regra, manda o Social Media montar e agendar', async () => {
+    const api = aprovado(MAT);
+    render(<BotReviewQueue api={api} currentUser="Felipe" />);
+    const dm = within(await openCard('R03 reels')).getByRole('region', { name: 'Resposta automática no Gaio' });
+    expect(dm).toHaveTextContent(/ainda não contou como montou a DM/);
+    fireEvent.click(within(dm).getByRole('button', { name: 'Mandar o Social Media montar a DM e agendar' }));
+    await waitFor(() => expect(api.requestSchedule).toHaveBeenCalledWith({ id: REELS, reviewer: 'Felipe' }));
+  });
+
+  it('DM no Gaio: prévia com o comentário, a resposta e a DM com o nome; avisos; aprovar e pedir mudança', async () => {
+    const api = aprovado(MAT, { automation: REGRA });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    expect(block).toHaveTextContent(/A DM está montada no Gaio\. Confira a prévia e aprove para ligar\./);
+    const dm = within(block).getByRole('region', { name: 'Resposta automática no Gaio' });
+    const phone = within(dm).getByLabelText('Prévia da DM no Instagram');
+    expect(phone).toHaveTextContent('maria.silva CURSOR');
+    expect(phone).toHaveTextContent('victor.baggio.ai Te mandei no direct!');
+    expect(phone).toHaveTextContent('Oi, Maria! Aqui está o material.');
+    expect(within(phone).getByRole('link', { name: /Abrir material/ })).toHaveAttribute('href', 'https://playbook.notion.site/r03');
+    expect(within(dm).getByRole('list', { name: 'Pontos de atenção da DM' })).toHaveTextContent(/qualquer post/);
+    fireEvent.click(within(dm).getByRole('button', { name: 'Aprovar a DM e ligar no Gaio' }));
+    await waitFor(() => expect(api.approveDm).toHaveBeenCalledWith({ id: REELS, reviewer: 'Victor' }));
+    fireEvent.change(within(dm).getByRole('textbox', { name: 'O que mudar na DM?' }), { target: { value: 'Fala do prompt pronto' } });
+    fireEvent.click(within(dm).getByRole('button', { name: 'Pedir mudança na DM ao Social Media' }));
+    await waitFor(() => expect(api.adjustDm).toHaveBeenCalledWith({ id: REELS, reviewer: 'Victor', comment: 'Fala do prompt pronto' }));
+  });
+
+  it('DM no Gaio: avisa quando o link ou a palavra não batem com o material e quando falta o nome', async () => {
+    const api = aprovado(MAT, { automation: { ...REGRA, scope: 'post', status: 'ligado', keyword: 'OUTRA', button_url: 'https://x.com/y', dm_text: 'Aqui está.' } });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const dm = within(await openCard('R03 reels')).getByRole('region', { name: 'Resposta automática no Gaio' });
+    const avisos = within(dm).getByRole('list', { name: 'Pontos de atenção da DM' });
+    expect(avisos).toHaveTextContent(/link do botão não é o mesmo/);
+    expect(avisos).toHaveTextContent(/OUTRA/);
+    expect(avisos).toHaveTextContent(/não chama a pessoa pelo nome/);
+    expect(avisos).not.toHaveTextContent(/qualquer post/);
+    expect(within(dm).queryByRole('button', { name: 'Aprovar a DM e ligar no Gaio' })).not.toBeInTheDocument();
+    expect(dm).toHaveTextContent('Ligada');
   });
 
   it('montando: as etapas mostram Preparando agora e a frase do bot', async () => {

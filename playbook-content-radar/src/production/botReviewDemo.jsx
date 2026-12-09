@@ -174,7 +174,7 @@ function seed() {
     { item_id: ids.avatar, version: 1, bot: 'Reels Avatar', status: 'recebido', message: null, created_at: ago(17) },
     { item_id: ids.avatar, version: 1, bot: 'Reels Avatar', status: 'bloqueado', message: 'O HeyGen só aceita velocidade 0,9 ou 1,0. Posso usar 0,9?', created_at: ago(3) },
   ];
-  return { items, versions, reviews, requests, progress, resets: [], notes: [], materials: {}, materialEvents: [] };
+  return { items, versions, reviews, requests, progress, resets: [], notes: [], materials: {}, materialEvents: [], automations: {} };
 }
 
 // Mesma regra da view v_content_news (migração 20261205130000).
@@ -244,6 +244,7 @@ export function createDemoRoomApi() {
     async materialItemIds() { return Object.keys(db.materials); },
     async getMaterial(id) { return db.materials[id] ?? null; },
     async getMaterialEvents(id) { return db.materialEvents.filter((e) => e.item_id === id); },
+    async getAutomation(id) { return db.automations[id] ?? null; },
     async addMaterialEvent(e) { db.materialEvents.push({ notion_url: null, keyword: null, ...e, created_at: new Date().toISOString() }); },
     async editMaterial({ id, reviewer, notion_url, keyword }) {
       const kw = keyword ? keyword.trim().toUpperCase() : null;
@@ -367,7 +368,20 @@ export function createDemoRoomApi() {
     const at = new Date().toISOString();
     db.materials[id] = { notion_url: 'https://www.notion.so/exemplo-material', keyword: 'CURSOR', version: 2, delivered_at: at, delivered_by: 'Instagram Magnet' };
     db.materialEvents.push({ item_id: id, kind: 'entregue', actor: 'Instagram Magnet', comment: null, notion_url: db.materials[id].notion_url, keyword: 'CURSOR', notified: null, created_at: at });
+    demoGaio(id, 'rascunho', 'Oi, {{first_name}}! Que bom que você comentou. Aqui está o material do vídeo, com o link e o passo a passo pra testar hoje:');
   }, 4000);
+  // O "Social Media" da demonstração monta a regra no Gaio 3 s depois e a liga quando o Victor aprova.
+  const demoGaio = (id, status, dmText) => setTimeout(() => {
+    const m = db.materials[id];
+    if (!m) return;
+    const prev = db.automations[id];
+    db.automations[id] = {
+      tool: 'Gaio', workflow_id: 'wf-demo', keyword: m.keyword, dm_text: dmText ?? prev?.dm_text, button_label: 'Abrir material',
+      button_url: m.notion_url, comment_reply: 'Te mandei no direct!', scope: status === 'ligado' ? 'post' : 'qualquer_post', status,
+      reported_by: 'Social Media', updated_at: new Date().toISOString(),
+    };
+    db.materialEvents.push({ item_id: id, kind: 'automacao', actor: 'Social Media', comment: status, notion_url: null, keyword: m.keyword, notified: null, created_at: new Date().toISOString() });
+  }, 3000);
   const call = async (body) => {
     await new Promise((r) => setTimeout(r, 250));
     const res = await handleRoom({ method: 'POST', body: JSON.stringify(body) }, deps);
@@ -402,6 +416,21 @@ export function createDemoRoomApi() {
       return res;
     },
     editMaterial: (payload) => call({ action: 'edit_material', ...payload }),
+    requestSchedule: async (payload) => {
+      const res = await call({ action: 'request_schedule', ...payload });
+      demoGaio(payload.id, 'rascunho', 'Oi, {{first_name}}! Aqui está o material do vídeo:');
+      return res;
+    },
+    approveDm: async (payload) => {
+      const res = await call({ action: 'approve_dm', ...payload });
+      demoGaio(payload.id, 'ligado');
+      return res;
+    },
+    adjustDm: async (payload) => {
+      const res = await call({ action: 'adjust_dm', ...payload });
+      demoGaio(payload.id, 'rascunho', `Oi, {{first_name}}! (ajustado: ${payload.comment}) Aqui está o material:`);
+      return res;
+    },
     // Upload falso: ~3 s de progresso, cancelável; o vídeo fica num link local.
     upload: (link, file, onProgress, signal) => new Promise((resolve, reject) => {
       let pct = 0;

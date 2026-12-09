@@ -89,6 +89,11 @@ function deps(keys: Array<[string, string]>): InboxDeps {
       if (error) throw error;
       return data as DeliveredMaterial;
     },
+    async setAutomation(bot, code, report) {
+      const { data, error } = await client.rpc('inbox_set_automation', { p_bot: bot, p_code: code, p_payload: report }).single();
+      if (error) throw error;
+      return data;
+    },
     async materials(itemIds) {
       if (!itemIds.length) return [];
       const { data, error } = await client.from('content_materials').select('item_id, notion_url, keyword').in('item_id', itemIds);
