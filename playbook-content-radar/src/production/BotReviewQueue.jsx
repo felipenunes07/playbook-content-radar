@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, AlignLeft, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  Bell, BellRing, Bot, Lightbulb, Maximize2, RefreshCw, Save, Send, Sparkles, Upload, X, XCircle,
+  Bell, BellRing, Bot, Lightbulb, Maximize2, RefreshCw, RotateCcw, Save, Send, Sparkles, Upload, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
@@ -972,10 +972,37 @@ function Notice({ tone, children, onClose, onRetry, action }) {
   );
 }
 
+// Voltar para Gravação: o roteiro gravado (ou o vídeo editado dele) volta para a
+// fila de Gravação para o Victor gravar de novo. Pede confirmação antes.
+const LOCKED_VIDEO = ['Agendado', 'Published'];
+function resetTarget(item, parent) {
+  if (!item) return null;
+  if (item.content_kind === 'roteiro' && item.journey === 'edicao') return item;
+  if (item.journey === 'video' && parent?.content_kind === 'roteiro' && !LOCKED_VIDEO.includes(item.status)) return parent;
+  return null;
+}
+function ResetRecording({ target, busy, asking, onAsk, onCancel, onConfirm }) {
+  if (!asking) {
+    return (
+      <div className="brq-reset-row">
+        <button type="button" className="ipw-secondary-action brq-reset-btn" onClick={onAsk} disabled={busy}>
+          <RotateCcw size={13} /> Voltar para Gravação
+        </button>
+      </div>
+    );
+  }
+  return (
+    <Notice tone="warn" onClose={onCancel}
+      action={{ label: busy ? 'Voltando…' : 'Sim, voltar para Gravação', disabled: busy, onClick: onConfirm }}>
+      O {target.code} volta para a Gravação para gravar de novo. O vídeo gravado sai do Reels Editor, e o vídeo editado que já chegou fica guardado até o novo chegar.
+    </Notice>
+  );
+}
+
 const CONFLICT_TEXT = (version) =>
   `O bot mandou uma versão nova enquanto você olhava. Recarreguei a versão ${version}: confira antes de decidir. Seu comentário continua aqui.`;
 
-function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenItem }) {
+function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenItem, onToast }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -992,6 +1019,10 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const uploadAbort = useRef(null);
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [resetAsking, setResetAsking] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [resetNotice, setResetNotice] = useState(null);
+  useEffect(() => { setResetAsking(false); setResetNotice(null); }, [id]);
   const latest = useRef(0);
 
   const load = useCallback(async () => {
@@ -1112,6 +1143,28 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     }
   };
 
+  const resetRecording = async () => {
+    const target = resetTarget(data?.item, data?.parent);
+    if (!target || resetting) return;
+    setResetting(true);
+    try {
+      const res = await api.resetRecording({ item_id: target.id, reviewer: currentUser });
+      const editor = res?.notified ? ' O Reels Editor foi avisado para parar a edição.' : '';
+      setResetAsking(false);
+      setResetNotice({ tone: 'ok', text: `${target.code} voltou para a Gravação.${editor}` });
+      onChanged();
+      // Do vídeo, a volta abre o roteiro (outro detalhe): o aviso vai pela tela.
+      if (target.id !== data.item.id) {
+        onToast?.(`${target.code} voltou para a Gravação.${editor}`);
+        onOpenItem(target.id);
+      } else await load();
+    } catch (err) {
+      setResetNotice({ tone: 'error', text: err?.message || 'Não consegui voltar para a Gravação. Tente de novo.' });
+    } finally {
+      setResetting(false);
+    }
+  };
+
   // Vídeo acima do limite do Storage: o link do arquivo no Drive vira o pedido.
   const sendRecordingLink = async (raw, note) => {
     if (!data?.item || requesting) return false;
@@ -1204,6 +1257,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   // prévia ficaria vazia e espremeria o texto: o conteúdo ocupa a largura toda.
   const hasMedia = Boolean(item?.attachments?.length);
   const scriptParent = data?.parent?.content_kind === 'roteiro' && data.parent.script ? data.parent : null;
+  const resetFor = api.resetRecording && canReview(currentUser) ? resetTarget(item, data?.parent) : null;
   const options = item ? coverOptions(item.attachments) : [];
   const media = item ? postMedia(item.attachments, cover, options[0]?.path) : [];
   const waiting = useMemo(() => (data ? waitingNotice(data.item, data.reviews) : null), [data]);
@@ -1231,6 +1285,11 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
 
       {item && <BlockedBanner progress={item.progress} />}
       {item && <WaitingNote notice={waiting} />}
+      {resetFor && (
+        <ResetRecording target={resetFor} busy={resetting} asking={resetAsking}
+          onAsk={() => setResetAsking(true)} onCancel={() => setResetAsking(false)} onConfirm={resetRecording} />
+      )}
+      {resetNotice && <Notice tone={resetNotice.tone} onClose={() => setResetNotice(null)}>{resetNotice.text}</Notice>}
       {item && revision && (
         <div className="brq-revision-note" data-testid="revision-note">
           <GitCompare size={15} aria-hidden="true" />
@@ -1586,7 +1645,7 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
           {modalId && (
             <GridModal title={modalCard?.title || 'Conteúdo'} onClose={closeModal}>
               <BotReviewDetail key={modalId} id={modalId} api={api} currentUser={currentUser}
-                onDecided={onDecided} onChanged={load} onOpenItem={setModalId} />
+                onDecided={onDecided} onChanged={load} onOpenItem={setModalId} onToast={setToast} />
             </GridModal>
           )}
         </div>
@@ -1610,7 +1669,7 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
           <main className="ipw-focus-area" ref={focusRef}>
             {selectedId ? (
               <BotReviewDetail key={selectedId} id={selectedId} api={api} currentUser={currentUser}
-                onDecided={onDecided} onChanged={load} onOpenItem={open} />
+                onDecided={onDecided} onChanged={load} onOpenItem={open} onToast={setToast} />
             ) : (
               <div className="ipw-focus-empty"><CheckCircle2 size={24} /><strong>Fila vazia</strong><span>Escolha outro status ou espere o próximo envio dos bots.</span></div>
             )}

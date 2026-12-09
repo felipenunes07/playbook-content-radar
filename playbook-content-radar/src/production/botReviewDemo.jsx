@@ -174,7 +174,7 @@ function seed() {
     { item_id: ids.avatar, version: 1, bot: 'Reels Avatar', status: 'recebido', message: null, created_at: ago(17) },
     { item_id: ids.avatar, version: 1, bot: 'Reels Avatar', status: 'bloqueado', message: 'O HeyGen só aceita velocidade 0,9 ou 1,0. Posso usar 0,9?', created_at: ago(3) },
   ];
-  return { items, versions, reviews, requests, progress };
+  return { items, versions, reviews, requests, progress, resets: [] };
 }
 
 // Mesma regra da view v_content_news (migração 20261205130000).
@@ -212,10 +212,21 @@ export function createDemoRoomApi() {
     },
     async facetRows() { return db.items.filter((i) => i.origin_bot); },
     async recordedItemIds() {
-      return [
-        ...db.requests.filter((r) => r.target_kind === RECORDING_KIND).map((r) => r.source_item_id),
-        ...db.items.filter((i) => i.content_kind === RECORDING_KIND && i.parent_id).map((i) => i.parent_id),
-      ];
+      return db.requests.filter((r) => r.target_kind === RECORDING_KIND).map((r) => r.source_item_id);
+    },
+    async recordingResets() { return db.resets; },
+    async resetRecording({ item_id: itemId, reviewer }) {
+      const src = db.items.find((i) => i.id === itemId);
+      if (!src) throw dbError('P0002', 'item não existe');
+      if (src.status !== 'Aprovado') throw dbError('55000', 'só roteiro aprovado volta para a Gravação');
+      const video = db.items.find((i) => i.parent_id === itemId && i.content_kind === RECORDING_KIND);
+      const req = db.requests.find((r) => r.source_item_id === itemId && r.target_kind === RECORDING_KIND);
+      if (!req && !video) throw dbError('22023', 'este roteiro ainda não foi gravado');
+      const reset = { source_item_id: itemId, code: src.code, title: src.title, request_id: req?.id ?? null,
+        video_item_id: video?.id ?? null, video_version: video?.version ?? null, reset_by: reviewer, reset_at: new Date().toISOString() };
+      db.resets.push(reset);
+      if (req) db.requests.splice(db.requests.indexOf(req), 1);
+      return reset;
     },
     async reviewItemIds(itemIds) { return db.reviews.filter((r) => itemIds.includes(r.item_id)); },
     async getItem(id) { return db.items.find((i) => i.id === id) ?? null; },
@@ -322,6 +333,7 @@ export function createDemoRoomApi() {
     recordingUpload: (payload) => call({ action: 'recording_upload', ...payload }),
     requestRecording: (payload) => call({ action: 'request_recording', ...payload }),
     requestRecordingLink: (payload) => call({ action: 'request_recording_link', ...payload }),
+    resetRecording: (payload) => call({ action: 'reset_recording', ...payload }),
     // Upload falso: ~3 s de progresso, cancelável; o vídeo fica num link local.
     upload: (link, file, onProgress, signal) => new Promise((resolve, reject) => {
       let pct = 0;
