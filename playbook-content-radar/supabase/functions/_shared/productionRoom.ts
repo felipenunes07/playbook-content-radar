@@ -63,6 +63,28 @@ const NOT_RECORDED_BOTS = ['Lead Magnet'];
 export function needsRecording(row: { id: string; status: string; content_kind: string | null; origin_bot: string | null }, recorded: Set<string>) {
   return row.content_kind === 'roteiro' && row.status === 'Aprovado' && !NOT_RECORDED_BOTS.includes(row.origin_bot ?? '') && !recorded.has(row.id);
 }
+
+/**
+ * Etapa do conteúdo gravado, para o card mostrar a continuação:
+ * roteiro (Victor ainda revisa) -> gravacao (aprovado, falta gravar) ->
+ * edicao (gravado, com o Reels Editor) -> video (o vídeo editado chegou).
+ * No banco são dois itens (roteiro e reels_editado ligados por parent_id);
+ * na Revisão é um conteúdo só: o roteiro que já virou vídeo sai das listas.
+ */
+export type Journey = 'roteiro' | 'gravacao' | 'edicao' | 'video';
+const JOURNEY_ROTEIRO_STATUSES = ['Aguardando Victor', 'Ajustar', 'Aprovado'];
+export function journeyOf(row: { id: string; status: string; content_kind: string | null; origin_bot: string | null; parent_id?: string | null }, recorded: Set<string>): Journey | null {
+  if (row.content_kind === RECORDING_KIND) return row.parent_id ? 'video' : null;
+  if (row.content_kind !== 'roteiro' || NOT_RECORDED_BOTS.includes(row.origin_bot ?? '')) return null;
+  if (!JOURNEY_ROTEIRO_STATUSES.includes(row.status)) return null;
+  if (row.status !== 'Aprovado') return 'roteiro';
+  return recorded.has(row.id) ? 'edicao' : 'gravacao';
+}
+/** Roteiros cujo vídeo editado já chegou: o card deles passa a ser o do vídeo. */
+export function continuedIds(rows: FacetRow[]): Set<string> {
+  return new Set(rows.flatMap((r) => (r.content_kind === RECORDING_KIND && r.parent_id ? [r.parent_id] : [])));
+}
+
 const RECORDING_MIMES: Record<string, string> = { 'video/mp4': 'mp4', 'video/quicktime': 'mov' };
 const MB = 1024 * 1024;
 
@@ -419,7 +441,7 @@ export type RequestRow = {
   recording_url?: string | null;
   created?: boolean;
 };
-export type FacetRow = { id?: string; status: string; content_kind: string | null; origin_bot: string | null; platform: string | null };
+export type FacetRow = { id?: string; status: string; content_kind: string | null; origin_bot: string | null; platform: string | null; parent_id?: string | null };
 
 /** Colunas da lista: sem links; script e caption só viram o trecho do cartão. */
 export const LIST_COLUMNS =
@@ -587,7 +609,9 @@ export function withSignedUrls(list: unknown, signed: Record<string, string>) {
   return sortedAttachments(list).map((a) => (isStored(a) ? { ...a, signed_url: signed[a.path as string] ?? null } : a));
 }
 
-export function summarizeFacets(rows: FacetRow[], recorded: Set<string> = new Set()) {
+export function summarizeFacets(allRows: FacetRow[], recorded: Set<string> = new Set()) {
+  const continued = continuedIds(allRows);
+  const rows = allRows.filter((r) => !(r.id && continued.has(r.id)));
   const counts: Record<string, number> = {};
   const bots = new Set<string>();
   const platforms = new Set<string>();
@@ -896,7 +920,9 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
   const query = queue === RECORDING_QUEUE ? { ...plain, status: 'Aprovado', content_kind: 'roteiro' } : plain;
   const [listed, facets, recordedIds] = await Promise.all([deps.listItems(query, LIST_LIMIT), deps.facetRows(), deps.recordedItemIds()]);
   const recorded = new Set(recordedIds);
-  const items = queue === RECORDING_QUEUE ? listed.filter((item) => needsRecording(item, recorded)) : listed;
+  const continued = continuedIds(facets);
+  const items = (queue === RECORDING_QUEUE ? listed.filter((item) => needsRecording(item, recorded)) : listed)
+    .filter((item) => !continued.has(item.id));
   const ids = items.map((i) => i.id);
   const [reviews, progress] = ids.length
     ? await Promise.all([deps.reviewItemIds(ids), deps.getProgress(ids)])
@@ -918,6 +944,7 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
         const cover = !c ? null : 'path' in c ? signed[c.path] ?? null : c.url;
         return {
           ...toCard(item, cover, reviewCount[item.id] ?? 0),
+          journey: journeyOf(item, recorded),
           progress: currentProgress(item, of(progress, item.id), of(reviews, item.id)),
           returned: returnedFrom(item, of(reviews, item.id)),
         };
@@ -1005,6 +1032,9 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
         published_url: item.published_url ?? null,
         attachments: withSignedUrls(item.attachments, signed),
         progress: currentProgress(item, progress, reviews),
+        journey: journeyOf(item, new Set(
+          requests.some((r) => r.target_kind === RECORDING_KIND) || children.some((c) => c.content_kind === RECORDING_KIND) ? [item.id] : [],
+        )),
       },
       timeline: timelineOf(item, versions, reviews, progress),
       versions: [...versions]
@@ -1016,7 +1046,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
           snapshot: { ...v.snapshot, attachments: withSignedUrls(v.snapshot?.attachments, signed) },
         })),
       reviews: [...reviews].sort((a, b) => b.created_at.localeCompare(a.created_at)),
-      parent: parent ? toCard(parent, null, 0) : null,
+      parent: parent ? { ...toCard(parent, null, 0), script: parent.script ?? null } : null,
       children: children.map((c) => toCard(c, null, 0)),
       derivatives: derivativesOf(item, children, requests, signed),
       signed_url_ttl: SIGNED_URL_TTL_SECONDS,

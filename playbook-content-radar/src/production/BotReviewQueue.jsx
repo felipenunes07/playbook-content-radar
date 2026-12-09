@@ -64,6 +64,34 @@ function ProgressBadge({ progress }) {
   );
 }
 
+// Roteiro e vídeo editado são um conteúdo só: a faixa mostra a etapa
+// (journey vem do servidor; o roteiro que já virou vídeo nem aparece na lista).
+// Spans com role, não <ol>: a faixa fica dentro do botão do card.
+const FINISHED_STATUSES = ['Aprovado', 'Agendado', 'Published'];
+function journeySteps(journey, status) {
+  const done = (label) => ({ label, state: 'done' });
+  const now = (label) => ({ label, state: 'now' });
+  const todo = (label) => ({ label, state: 'todo' });
+  switch (journey) {
+    case 'roteiro': return [now('Roteiro'), todo('Gravação'), todo('Edição')];
+    case 'gravacao': return [done('Roteiro'), now('Gravação'), todo('Edição')];
+    case 'edicao': return [done('Roteiro'), done('Gravado'), now('Edição')];
+    case 'video': return [done('Roteiro'), done('Gravado'), FINISHED_STATUSES.includes(status) ? done('Vídeo editado') : now('Vídeo editado')];
+    default: return null;
+  }
+}
+function Journey({ journey, status }) {
+  const steps = journeySteps(journey, status);
+  if (!steps) return null;
+  return (
+    <span className="brq-journey" role="list" aria-label="Etapas do conteúdo">
+      {steps.map((st) => (
+        <span key={st.label} role="listitem" className={`is-${st.state}`} aria-current={st.state === 'now' ? 'step' : undefined}>{st.label}</span>
+      ))}
+    </span>
+  );
+}
+
 // O bot refez depois de um ajuste ou reprovação e a versão espera o Victor.
 function ReturnedBadge({ card }) {
   const label = returnedLabel(card);
@@ -113,6 +141,7 @@ function BotCard({ card, selected, onOpen, showStatus }) {
       <span className="ipw-work-copy">
         <span className="ipw-work-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)}</span>{showStatus && <StatusText status={card.status} />}</span>
         <strong>{card.title}</strong>
+        <Journey journey={card.journey} status={card.status} />
         <small>
           {card.origin_bot} · {card.publish_date ? `para ${formatDay(card.publish_date)}` : 'sem data'} · v{card.version} · {mediaHint(card)}
           {card.review_count > 0 && ` · ${card.review_count} ${card.review_count === 1 ? 'revisão' : 'revisões'}`}
@@ -142,6 +171,7 @@ function GridCard({ card, onOpen }) {
         <span className="brq-grid-body">
           <span className="brq-grid-meta">{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)} · v{card.version}</span>
           <strong>{card.title}</strong>
+          <Journey journey={card.journey} status={card.status} />
           <span className="brq-grid-foot"><span className="brq-grid-bot"><BotAvatar name={card.origin_bot} size={18} /><span>{card.origin_bot}</span></span><StatusText status={card.status} /></span>
           <ReturnedBadge card={card} />
           <ProgressBadge progress={card.progress} />
@@ -566,12 +596,27 @@ export function ReferenceVideos({ items }) {
 
 // ─── detalhe ────────────────────────────────────────────────────────────────
 
-function Block({ title, icon: Icon, children }) {
+function Block({ title, icon: Icon, children, label }) {
   return (
-    <section className="ipw-angle-block">
+    <section className="ipw-angle-block" aria-label={label}>
       <span>{Icon && <Icon size={12} />} {title}</span>
       {children}
     </section>
+  );
+}
+
+// O vídeo editado é a continuação do roteiro: o texto aprovado fica junto,
+// para o Victor conferir o vídeo contra o que ele gravou.
+function ApprovedScript({ parent, onOpenItem }) {
+  return (
+    <Block title="Roteiro aprovado" icon={FileText} label="Roteiro aprovado">
+      <div className="brq-approved-script">
+        <p>{parent.script}</p>
+        <button type="button" className="ipw-secondary-action" onClick={() => onOpenItem(parent.id)}>
+          <FileText size={13} /> Abrir o roteiro (v{parent.version})
+        </button>
+      </div>
+    </Block>
   );
 }
 
@@ -1158,6 +1203,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   // Sem mídia (roteiro, ou entrega que ainda não subiu o arquivo), a coluna de
   // prévia ficaria vazia e espremeria o texto: o conteúdo ocupa a largura toda.
   const hasMedia = Boolean(item?.attachments?.length);
+  const scriptParent = data?.parent?.content_kind === 'roteiro' && data.parent.script ? data.parent : null;
   const options = item ? coverOptions(item.attachments) : [];
   const media = item ? postMedia(item.attachments, cover, options[0]?.path) : [];
   const waiting = useMemo(() => (data ? waitingNotice(data.item, data.reviews) : null), [data]);
@@ -1172,6 +1218,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             <>
               <StatusText status={item.status} />
               <h2>{item.title}</h2>
+              <Journey journey={item.journey} status={item.status} />
               <div className="ipw-source-line">
                 <span>{item.code && <strong>{item.code}</strong>} {kindLabel(item.content_kind)} · <strong>{item.origin_bot}</strong> · versão {item.version}</span>
                 <span><CalendarDays size={12} /> {item.publish_date ? `para ${formatDay(item.publish_date)}` : 'sem data sugerida'}</span>
@@ -1238,6 +1285,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             {hasMedia && <div className="ipw-pane-label"><span>02</span><div><strong>Conteúdo</strong><small>Texto, fontes e histórico</small></div></div>}
             {!hasMedia && item.content_kind !== 'roteiro' && <Notice tone="warn">O bot ainda não enviou a mídia.</Notice>}
             <WhatChanged diff={diff} sectionRef={diffRef} />
+            {scriptParent && <ApprovedScript parent={scriptParent} onOpenItem={onOpenItem} />}
             <ReferenceVideos items={item.inspiration} />
             <TextBlocks item={item} currentUser={currentUser} draft={draft} setDraft={setDraft} saving={saving}
               notice={draft ? notice : null} onStart={startEdit} onCancel={cancelEdit} onSave={saveText} />
@@ -1252,7 +1300,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
               const href = safeHref(l?.url);
               return <li key={i}>{href ? <a className="ipw-inline-link" href={href} target="_blank" rel="noreferrer noopener">{l.label || hostLabel(href)} <ExternalLink size={12} /></a> : <span>{l?.label || 'link inválido'}</span>}<small>{href && hostLabel(href)}</small></li>;
             }} />
-            <Related parent={data.parent} childItems={data.children} onOpenItem={onOpenItem} />
+            <Related parent={scriptParent ? null : data.parent} childItems={data.children} onOpenItem={onOpenItem} />
             <Timeline events={data.timeline} item={item} />
           </section>
         </div>
