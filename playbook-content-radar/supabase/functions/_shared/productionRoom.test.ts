@@ -315,6 +315,43 @@ describe('handleRoom', () => {
     expect(res.body.facets).toMatchObject({ counts: { Aprovado: 4, 'Aguardando Victor': 1 }, total: 5, to_record: 1 });
   });
 
+  it('list: roteiro que já virou vídeo editado sai da lista e das contagens; o vídeo é a continuação', async () => {
+    const VIDEO = '77777777-7777-4777-8777-777777777777';
+    const ESPERA = '88888888-8888-4888-8888-888888888888';
+    const GRAVADO = '99999999-9999-4999-8999-999999999999';
+    const roteiro = (id: string, over: Partial<ItemRow> = {}) => row({ id, content_kind: 'roteiro', origin_bot: 'Showrunner', status: 'Aprovado', parent_id: null, ...over });
+    const deps = fakeDeps({
+      listItems: vi.fn(async () => [
+        roteiro(PARENT), row({ id: VIDEO, parent_id: PARENT }), roteiro(ESPERA, { status: 'Aguardando Victor' }), roteiro(GRAVADO), roteiro(ID),
+      ]),
+      facetRows: vi.fn(async () => [
+        { id: PARENT, status: 'Aprovado', content_kind: 'roteiro', origin_bot: 'Showrunner', platform: 'Instagram', parent_id: null },
+        { id: VIDEO, status: 'Aguardando Victor', content_kind: 'reels_editado', origin_bot: 'Reels Editor', platform: 'Instagram', parent_id: PARENT },
+        { id: ESPERA, status: 'Aguardando Victor', content_kind: 'roteiro', origin_bot: 'Showrunner', platform: 'Instagram', parent_id: null },
+        { id: GRAVADO, status: 'Aprovado', content_kind: 'roteiro', origin_bot: 'Showrunner', platform: 'Instagram', parent_id: null },
+        { id: ID, status: 'Aprovado', content_kind: 'roteiro', origin_bot: 'Showrunner', platform: 'Instagram', parent_id: null },
+      ]),
+      recordedItemIds: vi.fn(async () => [PARENT, GRAVADO]),
+    });
+    const res = await call({ action: 'list' }, deps);
+    const items = res.body.items as Array<{ id: string; journey: string | null }>;
+    expect(items.map((i) => [i.id, i.journey])).toEqual([
+      [VIDEO, 'video'], [ESPERA, 'roteiro'], [GRAVADO, 'edicao'], [ID, 'gravacao'],
+    ]);
+    expect(res.body.facets).toMatchObject({ counts: { Aprovado: 2, 'Aguardando Victor': 2 }, total: 4, to_record: 1 });
+  });
+
+  it('get: vídeo editado traz o texto do roteiro de onde veio e a etapa', async () => {
+    const deps = fakeDeps({
+      getItem: vi.fn(async (id: string) => (id === PARENT
+        ? row({ id: PARENT, content_kind: 'roteiro', origin_bot: 'Showrunner', status: 'Aprovado', parent_id: null, script: 'Gancho: hackers de IA' })
+        : row())),
+    });
+    const res = await call({ action: 'get', id: ID }, deps);
+    expect(res.body.item).toMatchObject({ journey: 'video' });
+    expect(res.body.parent).toMatchObject({ id: PARENT, script: 'Gancho: hackers de IA' });
+  });
+
   it('list vazia não consulta revisões nem assina nada', async () => {
     const deps = fakeDeps();
     const res = await call({ action: 'list' }, deps);

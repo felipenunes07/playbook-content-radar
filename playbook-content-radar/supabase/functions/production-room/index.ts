@@ -55,7 +55,7 @@ function deps(): RoomDeps {
       return (data ?? []) as ItemRow[];
     },
     async facetRows() {
-      const { data, error } = await items().select('id, status, content_kind, origin_bot, platform').not('origin_bot', 'is', null);
+      const { data, error } = await items().select('id, status, content_kind, origin_bot, platform, parent_id').not('origin_bot', 'is', null);
       if (error) throw error;
       return data ?? [];
     },

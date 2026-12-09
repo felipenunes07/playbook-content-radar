@@ -560,3 +560,14 @@
 .idea-production-workspace.brq .brq-document-bar span{display:inline-flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap}
 .idea-production-workspace.brq .brq-document-bar small{font-weight:400;opacity:.65}
 .idea-production-workspace.brq .brq-document-bar a{display:inline-flex;align-items:center;gap:5px;text-decoration:none;color:var(--ipw-blue);white-space:nowrap}
+
+/* Etapas do conteúdo gravado: Roteiro -> Gravação -> Edição/Vídeo editado. */
+.idea-production-workspace.brq .brq-journey{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:6px 0 2px;font-size:11px;font-weight:700;line-height:1}
+.idea-production-workspace.brq .brq-journey>span{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;background:#f1f4f8;color:#8a97a8;white-space:nowrap}
+.idea-production-workspace.brq .brq-journey>span.is-done{background:#e6f6ee;color:#0f8a55}
+.idea-production-workspace.brq .brq-journey>span.is-done::before{content:"✓"}
+.idea-production-workspace.brq .brq-journey>span.is-now{background:var(--linkedin-blue);color:#fff}
+.idea-production-workspace.brq .brq-journey>span.is-now::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.idea-production-workspace.brq .ipw-inspector-title .brq-journey{margin:6px 0 8px}
+.idea-production-workspace.brq .brq-approved-script{display:grid;gap:10px;justify-items:start}
+.idea-production-workspace.brq .brq-approved-script p{margin:0;max-height:220px;overflow:auto;white-space:pre-wrap;font-size:13px;line-height:1.55;color:var(--linkedin-dark-gray)}

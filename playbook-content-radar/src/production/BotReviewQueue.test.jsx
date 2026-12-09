@@ -1146,3 +1146,34 @@ describe('Mandar referência pela Revisão dos bots', () => {
     expect(statusTab(/Todos/)).toHaveAttribute('aria-pressed', 'true');
   });
 });
+
+describe('Roteiro e vídeo editado como um conteúdo só', () => {
+  const ROT = '11111111-1111-4111-8111-111111111111';
+  const steps = (el) => within(within(el).getByRole('list', { name: 'Etapas do conteúdo' })).getAllByRole('listitem');
+
+  it('o card mostra em que etapa o conteúdo está', async () => {
+    const list = { ...LIST, items: [card({ id: REELS, journey: 'video' }), card({ id: VIDEO, code: 'R20', content_kind: 'roteiro', title: 'R20 roteiro', status: 'Aprovado', journey: 'gravacao' })] };
+    render(<BotReviewQueue api={fakeApi({ list: vi.fn(async () => list) })} currentUser="Victor" />);
+    const video = steps(await screen.findByRole('button', { name: /R03 reels/ }, { timeout: 3000 }));
+    expect(video.map((s) => s.textContent)).toEqual(['Roteiro', 'Gravado', 'Vídeo editado']);
+    expect(video[2]).toHaveAttribute('aria-current', 'step');
+    const roteiro = steps(screen.getByRole('button', { name: /R20 roteiro/ }));
+    expect(roteiro.map((s) => s.textContent)).toEqual(['Roteiro', 'Gravação', 'Edição']);
+    expect(roteiro[1]).toHaveAttribute('aria-current', 'step');
+  });
+
+  it('o detalhe do vídeo traz o roteiro aprovado de onde ele veio', async () => {
+    const parent = card({ id: ROT, content_kind: 'roteiro', origin_bot: 'Showrunner', title: 'R03 roteiro', status: 'Aprovado', version: 2, script: 'Gancho: o Cursor 3 parou de ler um arquivo por vez.' });
+    const api = fakeApi({
+      get: vi.fn(async (id) => (id === ROT
+        ? detail(parent)
+        : { ...DETAILS[REELS], item: { ...DETAILS[REELS].item, journey: 'video' }, parent })),
+    });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const det = await openCard('R03 reels');
+    const block = within(det).getByRole('region', { name: 'Roteiro aprovado' });
+    expect(block).toHaveTextContent('Gancho: o Cursor 3 parou de ler um arquivo por vez.');
+    fireEvent.click(within(block).getByRole('button', { name: /Abrir o roteiro/ }));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith(ROT));
+  });
+});
