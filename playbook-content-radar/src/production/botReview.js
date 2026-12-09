@@ -589,7 +589,11 @@ export function writeNewsSeen(user, at) {
  * entrega volta para "Preparando" até o Instagram Magnet entregar de novo.
  * Andamento do bot só conta se for depois do último pedido.
  */
-export function materialTrack({ status, scheduled_at = null, material, events = [], progress = [], automation = null, scheduleProgress = [] }) {
+export const SOCIAL_NUDGE_MS = 10 * 60_000;
+// Eventos que acordam o Social Media: depois de cada um ele tem que responder.
+const SOCIAL_WAKERS = ['agendar', 'dm_aprovada', 'dm_ajuste', 'editado'];
+
+export function materialTrack({ status, scheduled_at = null, material, events = [], progress = [], automation = null, scheduleProgress = [], now = Date.now() }) {
   const time = (v) => new Date(v).getTime();
   const asks = events.filter((e) => e.kind === 'pedido' || e.kind === 'ajuste');
   const lastAsk = asks.at(-1) ?? null;
@@ -616,18 +620,35 @@ export function materialTrack({ status, scheduled_at = null, material, events = 
     { key: 'agendado', label: 'Agendado', state: scheduled && delivered ? 'done' : delivered && dmLive ? (socialBlocked ? 'blocked' : 'now') : 'todo', at: scheduled ? scheduled_at : null },
   ];
 
+  // A vez do Social Media começa na entrega ou no último aviso a ele. Se ele não
+  // disser nada (andamento ou DM relatada) em 10 min, o hub pede para cobrar.
+  const MAGNET = 'Instagram Magnet';
+  const SOCIAL = 'Social Media';
+  const lastWake = delivered ? events.filter((e) => SOCIAL_WAKERS.includes(e.kind) && time(e.created_at) >= time(material.delivered_at)).at(-1) ?? null : null;
+  const socialSince = delivered ? Math.max(time(material.delivered_at), lastWake ? time(lastWake.created_at) : 0) : 0;
+  const socialSaid = scheduleProgress.filter((p) => time(p.created_at) >= socialSince).at(-1) ?? null;
+  const socialHeard = Boolean(socialSaid) || (automation && time(automation.updated_at) >= socialSince);
+  const wakeFailed = lastWake?.notified === false;
+  const socialStale = !socialHeard && now - socialSince >= SOCIAL_NUDGE_MS;
+  const social = (text) => {
+    if (wakeFailed) return { tone: 'warn', who: SOCIAL, text: 'O aviso não chegou ao Social Media. Cobre de novo.', nudge: true };
+    if (socialStale) return { tone: 'warn', who: SOCIAL, text: 'O Social Media ainda não respondeu. Cobre de novo.', nudge: true };
+    return { tone: 'busy', who: SOCIAL, text, detail: socialSaid?.message || null, nudge: false };
+  };
+
   let headline;
-  if (preparing && prog?.status === 'bloqueado') headline = { tone: 'blocked', text: `Travado: ${prog.message || 'o bot não disse o motivo'}` };
-  else if (preparing && prog?.status === 'em_producao') headline = { tone: 'busy', text: 'O Instagram Magnet está montando o material.' };
-  else if (preparing && prog?.status === 'recebido') headline = { tone: 'busy', text: 'O Instagram Magnet recebeu o pedido.' };
-  else if (preparing && lastAsk.notified === false) headline = { tone: 'warn', text: 'O Instagram Magnet não respondeu ao pedido. Mande de novo.' };
-  else if (preparing) headline = { tone: 'busy', text: 'Esperando o Instagram Magnet pegar o pedido.' };
-  else if (delivered && scheduled) headline = { tone: 'done', text: 'Material entregue e post agendado.' };
-  else if (socialBlocked) headline = { tone: 'blocked', text: `Social Media travou: ${socialBlocked.message || 'o bot não disse o motivo'}` };
-  else if (delivered && dmLive) headline = { tone: 'busy', text: 'DM ligada no Gaio. Falta o Social Media agendar.' };
-  else if (delivered && dmApproved) headline = { tone: 'busy', text: 'DM aprovada. O Social Media liga a regra no Gaio e agenda.' };
-  else if (delivered && automation) headline = { tone: 'action', text: 'A DM está montada no Gaio. Confira a prévia e aprove para ligar.' };
-  else if (delivered) headline = { tone: 'busy', text: 'Material entregue. O Social Media monta a DM no Gaio e agenda.' };
-  else headline = { tone: 'idle', text: 'Ainda não foi pedido ao Instagram Magnet.' };
-  return { steps, headline, delivered, preparing, dmApproved };
+  if (preparing && prog?.status === 'bloqueado') headline = { tone: 'blocked', who: MAGNET, text: `Travado: ${prog.message || 'o bot não disse o motivo'}` };
+  else if (preparing && prog?.status === 'em_producao') headline = { tone: 'busy', who: MAGNET, text: 'O Instagram Magnet está montando o material.' };
+  else if (preparing && prog?.status === 'recebido') headline = { tone: 'busy', who: MAGNET, text: 'O Instagram Magnet recebeu o pedido.' };
+  else if (preparing && lastAsk.notified === false) headline = { tone: 'warn', who: MAGNET, text: 'O Instagram Magnet não respondeu ao pedido. Mande de novo.' };
+  else if (preparing) headline = { tone: 'busy', who: MAGNET, text: 'Esperando o Instagram Magnet pegar o pedido.' };
+  else if (delivered && scheduled) headline = { tone: 'done', who: null, text: 'Material entregue e post agendado.' };
+  else if (socialBlocked) headline = { tone: 'blocked', who: SOCIAL, text: `Social Media travou: ${socialBlocked.message || 'o bot não disse o motivo'}`, nudge: true };
+  else if (delivered && dmLive) headline = social('DM ligada no Gaio. Falta o Social Media agendar.');
+  else if (delivered && dmApproved) headline = social('DM aprovada. O Social Media liga a regra no Gaio e agenda.');
+  else if (delivered && automation && lastDm?.kind === 'dm_ajuste') headline = social('O Social Media está mudando a DM.');
+  else if (delivered && automation) headline = { tone: 'action', who: 'Victor', text: 'Sua vez: confira a DM do Gaio e aprove.' };
+  else if (delivered) headline = social('O Social Media está montando a DM no Gaio.');
+  else headline = { tone: 'idle', who: 'Victor', text: 'Ainda não foi pedido ao Instagram Magnet.' };
+  return { steps, headline, delivered, preparing, dmApproved, waitingSocial: headline.who === SOCIAL && headline.tone !== 'blocked' };
 }

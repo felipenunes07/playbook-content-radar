@@ -40,6 +40,7 @@ O mesmo `code` liga o roteiro ao reels: um `reels_editado` R03 aponta para o `ro
 - Reenvio com mudança, e o Victor **já revisou** a versão atual (aprovou, pediu ajuste ou reprovou): a versão atual é guardada no histórico, o item vai para **versão + 1** e volta para **Aguardando Victor** (`result: "new_version"`).
 - O item de um bot só pode ser mudado por esse bot. Item de outro bot, ou feito à mão, responde `403`.
 - Item já **Agendado** ou **Published** não aceita nova versão e responde `409`.
+- Vídeo editado **Aprovado** que já tem material também não aceita versão nova de bot (`409`). A sugestão vai por `set_progress` e o Victor decide: edita o texto no hub ou usa "Voltar para Edição".
 - Campo ausente no envio não muda nada no item. Campo enviado como `null` apaga o valor (exceto `title`).
 
 ## Respostas
@@ -834,7 +835,9 @@ Antes de tudo, leia aprendizados-victor.md e gaio-regras-comente.md (pasta Insta
 
 Se event for "aprovado_para_agendar":
 1. Chame a production-inbox com a sua x-bot-key: {"action":"list_approved"}. Trate todos os itens.
-2. Confira a legenda contra os aprendizados. Se quebrar regra, set_progress bloqueado e pare nesse item.
+2. A legenda que o Victor aprovou é final. Não trave e não peça versão nova a outro bot por causa dela:
+   o hub recusa versão nova de vídeo aprovado com material. Se ela quebrar um aprendizado, siga e
+   avise uma vez com set_progress em_producao, message "Sugestão de legenda: <o que mudar>". O Victor decide.
 3. Item sem material (carrossel, post): agende no Zernio SOMENTE na @victor.baggio.ai, com o account_id
    da sua descrição e a legenda de caption. Depois chame mark_scheduled com data e hora com fuso.
 4. Reels com material ("comenta PALAVRA"): NÃO agende ainda. Monte a regra no Gaio:
@@ -852,6 +855,9 @@ Se event for "dm_para_ajustar": mude a DM no Gaio seguindo o comment do Victor, 
 e chame set_automation de novo com o texto novo e status "rascunho".
 
 Se event for "dm_aprovada": a DM foi aprovada pelo Victor no hub.
+0. Se vier edited_by_victor: true, o Victor editou o texto no hub. Troque no Gaio a DM por dm_text e a
+   resposta ao comentário por comment_reply (null = sem resposta), exatamente como vieram, sem reescrever.
+   Só troque {{first_name}} pela variável do Gaio, {contact.first_name}.
 1. Publique o workflow no Gaio (gaio_publish_workflow, prévia + confirmação).
 2. Chame set_automation com status "ligado".
 3. Agende o Reels no Zernio como no passo 3 e chame mark_scheduled.
@@ -868,6 +874,7 @@ Regras da DM (o Victor quer que ela soe pessoal):
 - Diga o que a pessoa vai achar na página, ligado ao vídeo (o que é a ferramenta e o que tem lá:
   link oficial, passo a passo, prompt pronto pra colar).
 - Feche com um convite curto ("Me conta se rodou aí!").
+- Nada de abertura de robô: sem "Que bom que você comentou" nem "Obrigado por comentar". Vá direto ao que tem na página.
 - Use o texto do Instagram Magnet em materiais-comente.md como base, sem copiar o "Aqui está o X".
 
 Se algo travar (Gaio, Zernio, mídia, link que não abre fora da conta), chame set_progress com
