@@ -604,6 +604,23 @@
 .idea-production-workspace.brq .brq-note-preview{position:relative;justify-self:start}
 .idea-production-workspace.brq .brq-note-preview img{display:block;max-width:220px;max-height:124px;border-radius:6px;border:1px solid var(--ipw-line)}
 .idea-production-workspace.brq .brq-note-preview .brq-note-remove{position:absolute;top:4px;right:4px;background:rgba(0,0,0,.55);color:#fff}
+.idea-production-workspace.brq .brq-composer{margin-top:12px;border:1px solid #dbe2ea;border-radius:12px;background:#fff;transition:border-color .15s,box-shadow .15s}
+.idea-production-workspace.brq .brq-composer:focus-within{border-color:var(--linkedin-blue);box-shadow:0 0 0 3px rgba(10,102,194,.12)}
+.idea-production-workspace.brq .brq-composer.is-dragging{border-style:dashed;border-color:var(--linkedin-blue);background:#f5f9ff}
+.idea-production-workspace.brq .brq-composer textarea{display:block;width:100%;box-sizing:border-box;min-height:64px;resize:vertical;padding:12px 14px 6px;border:0;border-radius:12px 12px 0 0;outline:0;background:transparent;font:inherit;font-size:13.5px;line-height:1.5;color:var(--linkedin-dark-gray)}
+.idea-production-workspace.brq .brq-composer-print{position:relative;display:inline-block;margin:0 14px 8px}
+.idea-production-workspace.brq .brq-composer-print img{display:block;max-width:200px;max-height:112px;border-radius:8px;border:1px solid #e2e8f0}
+.idea-production-workspace.brq .brq-composer-print button{position:absolute;top:-7px;right:-7px;width:22px;height:22px;display:grid;place-items:center;border:2px solid #fff;border-radius:50%;background:#334155;color:#fff;cursor:pointer}
+.idea-production-workspace.brq .brq-composer-bar{display:flex;align-items:center;gap:8px;padding:8px 10px;border-top:1px solid #eef2f7}
+.idea-production-workspace.brq .brq-composer-minute{display:inline-flex;align-items:center;gap:4px;padding:0 4px 0 9px;height:32px;border:1px solid #e2e8f0;border-radius:8px;color:#64748b}
+.idea-production-workspace.brq .brq-composer-minute input{width:44px;border:0;outline:0;background:transparent;font:inherit;font-size:13px;font-variant-numeric:tabular-nums;color:var(--linkedin-dark-gray)}
+.idea-production-workspace.brq .brq-composer-minute button{height:24px;padding:0 8px;border:0;border-radius:6px;background:#f1f5f9;color:#475569;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.idea-production-workspace.brq .brq-composer-minute button:hover{background:#e2e8f0}
+.idea-production-workspace.brq .brq-composer-tool{position:relative;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:1px solid #e2e8f0;border-radius:8px;color:#475569;font-size:12.5px;font-weight:600;cursor:pointer}
+.idea-production-workspace.brq .brq-composer-tool:hover{background:#f8fafc}
+.idea-production-workspace.brq .brq-composer-tool input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.idea-production-workspace.brq .brq-composer-hint{font-size:12px;color:#94a3b8}
+.idea-production-workspace.brq .brq-composer-bar .ipw-primary-action{margin-left:auto}
 .idea-production-workspace.brq .brq-note-error{margin:8px 0 0;font-size:12px;color:var(--vote-red)}
 /* Vídeo gravado pelo Victor, no topo do roteiro em Edição. */
 .idea-production-workspace.brq .brq-recorded{padding:8px 20px 0}
@@ -730,3 +747,17 @@
 .idea-production-workspace.brq .brq-edit-fold[open] summary{border-bottom:1px solid #e2e8f0}
 .idea-production-workspace.brq .brq-edit-fold-body{padding:12px 16px 16px;display:grid;gap:16px}
 .idea-production-workspace.brq .brq-edit-fold-body .brq-reset-row{padding:0;justify-content:flex-start}
+/* Criador de referência: foto pequena e nome, no cartão e na referência. */
+.idea-production-workspace.brq .brq-grid-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.idea-production-workspace.brq .brq-grid-meta>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.idea-production-workspace.brq .brq-creator{display:inline-flex;align-items:center;gap:5px;flex:none;max-width:52%;padding:2px 8px 2px 2px;border-radius:999px;background:#f1f5f9;color:#334155;font-size:11px;font-weight:600;letter-spacing:0;text-transform:none;line-height:1}
+.idea-production-workspace.brq .brq-creator>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.idea-production-workspace.brq .brq-creator-face{flex:none;display:inline-grid;place-items:center;border-radius:50%;object-fit:cover;background:#cbd5e1;color:#fff;font-weight:700;box-shadow:0 0 0 1.5px #fff}
+.idea-production-workspace.brq .ipw-work-meta .brq-creator{margin-left:auto}
+.idea-production-workspace.brq .brq-reference-thumb{position:relative}
+.idea-production-workspace.brq .brq-reference-thumb.is-instagram{background:linear-gradient(135deg,#feda75 0%,#fa7e1e 25%,#d62976 55%,#962fbf 80%,#4f5bd5 100%);color:#fff}
+.idea-production-workspace.brq .brq-reference-thumb.is-plain{background:linear-gradient(135deg,#334155,#0f172a);color:#fff}
+.idea-production-workspace.brq .brq-reference-thumb .brq-creator-face{box-shadow:0 0 0 2px rgba(255,255,255,.9),0 2px 6px rgba(0,0,0,.25)}
+.idea-production-workspace.brq .brq-reference-play{position:absolute;right:4px;bottom:4px;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:rgba(0,0,0,.45);color:#fff}
+.idea-production-workspace.brq .brq-phase-hint{display:flex;align-items:flex-start;gap:6px;max-width:760px;margin:8px 0 4px;color:#475569;font-size:12.5px;line-height:1.45}
+.idea-production-workspace.brq .brq-phase-hint svg{flex:none;margin-top:2px;color:var(--linkedin-blue)}

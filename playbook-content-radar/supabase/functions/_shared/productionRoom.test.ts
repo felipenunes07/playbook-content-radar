@@ -1725,3 +1725,37 @@ describe('botWebhooksFromEnv: uma rotina por segredo (BOT_WEBHOOKS e BOT_WEBHOOK
     expect(String(warn.mock.calls[0][0])).not.toContain(B.secret);
   });
 });
+
+describe('criador de referência no cartão e no detalhe', () => {
+  const NICK = { handle: 'nick_saraev', nome: 'Nick Saraev', foto_url: 'https://cdn/nick.jpg' };
+  const insp = (creator?: string) => [{ url: 'https://www.instagram.com/reel/Dgnj4B8SVER/', platform: 'Instagram', posted_at: '2026-11-30', views: 663000, ...(creator ? { creator } : {}) }];
+  const roteiro = row({ id: PARENT, content_kind: 'roteiro', origin_bot: 'Showrunner', parent_id: null, inspiration: insp('@Nick_Saraev') });
+  const semCriador = row({ id: CHILD, code: 'R05', content_kind: 'roteiro', origin_bot: 'Showrunner', parent_id: null, inspiration: insp() });
+  const reels = row({ inspiration: [] });
+  const creators = vi.fn(async (handles: string[]) => [NICK].filter((c) => handles.includes(c.handle)));
+  const deps = () => fakeDeps({
+    listItems: vi.fn(async () => [roteiro, semCriador]),
+    getItem: vi.fn(async (id: string) => [roteiro, semCriador, reels].find((r) => r.id === id) ?? null),
+    creatorsByHandle: creators,
+  });
+
+  it('list: o roteiro leva nome e foto do criador; sem @ na inspiração, criador null', async () => {
+    const res = await call({ action: 'list' }, deps());
+    const items = res.body.items as any[];
+    expect(items.find((i) => i.id === PARENT).creator).toEqual(NICK);
+    expect(items.find((i) => i.id === CHILD).creator).toBeNull();
+    expect(creators).toHaveBeenLastCalledWith(['nick_saraev']);
+  });
+
+  it('get: cada inspiração traz o criador, e o Reels herda o criador do roteiro', async () => {
+    const r = (await call({ action: 'get', id: PARENT }, deps())).body.item as any;
+    expect(r.creator).toEqual(NICK);
+    expect(r.inspiration[0]).toMatchObject({ creator: 'nick_saraev', creator_nome: 'Nick Saraev', creator_foto: 'https://cdn/nick.jpg' });
+    expect(((await call({ action: 'get', id: ID }, deps())).body.item as any).creator).toEqual(NICK);
+  });
+
+  it('criador que não está na lista de referências aparece só pelo @', async () => {
+    const d = fakeDeps({ listItems: vi.fn(async () => [row({ id: PARENT, content_kind: 'roteiro', parent_id: null, inspiration: insp('outro.perfil') })]), creatorsByHandle: creators });
+    expect(((await call({ action: 'list' }, d)).body.items as any[])[0].creator).toEqual({ handle: 'outro.perfil', nome: null, foto_url: null });
+  });
+});

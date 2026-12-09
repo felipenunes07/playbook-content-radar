@@ -742,3 +742,25 @@ export function wordDiff(before, after) {
   flush();
   return out;
 }
+
+/**
+ * Uma frase dizendo o que tira o item da fase atual e quem faz, conforme as
+ * regras do servidor (queueOf e journeyOf em productionRoom.ts).
+ */
+export function phaseHint(item) {
+  if (!item?.journey) return null;
+  const { journey, status } = item;
+  if (journey === 'roteiro') {
+    if (status === 'Ajustar') return `O ${item.origin_bot || 'bot'} está refazendo o roteiro com o seu ajuste. Volta para você quando ele mandar a versão nova.`;
+    return 'Aprovar leva para a Gravação. Pedir ajuste manda para a aba Ajustar até o bot refazer.';
+  }
+  if (journey === 'gravacao') return 'Vai para a Edição quando você subir o vídeo gravado (ou o link do Drive). O Reels Editor é avisado na hora.';
+  if (journey === 'edicao') return 'O Reels Editor está editando o vídeo gravado. Quando ele entregar, o vídeo aparece aqui para você aprovar.';
+  if (journey === 'video') {
+    if (status === 'Ajustar') return 'O Reels Editor está refazendo com os seus ajustes. Volta para você quando ele mandar a versão nova.';
+    if (status === 'Aprovado') return 'No Material: o Instagram Magnet monta a página do Notion e o Social Media monta a DM no Gaio e agenda. Sai daqui quando for para Agendado.';
+    if (status === 'Agendado') return 'Agendado. Sai daqui quando for publicado.';
+    if (status === 'Aguardando Victor') return 'Aprovar leva para o Material. Pedir ajuste manda de volta ao Reels Editor. Voltar para Gravação descarta este vídeo e pede uma gravação nova.';
+  }
+  return null;
+}

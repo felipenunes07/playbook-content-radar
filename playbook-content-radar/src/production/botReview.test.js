@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
   versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
-  materialTrack, wordDiff, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
+  materialTrack, phaseHint, wordDiff, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
 } from './botReview.js';
 
 describe('links e embeds', () => {
@@ -472,5 +472,23 @@ describe('wordDiff: só o que mudou fica marcado', () => {
   it('vazio de um lado', () => {
     expect(wordDiff('', 'Oi')).toEqual([{ type: 'add', text: 'Oi' }]);
     expect(wordDiff('Oi', '')).toEqual([{ type: 'del', text: 'Oi' }]);
+  });
+});
+
+describe('phaseHint: o que tira o item da fase em que ele está', () => {
+  const at = (journey, status, extra = {}) => phaseHint({ journey, status, content_kind: journey === 'video' ? 'reels_editado' : 'roteiro', origin_bot: 'Showrunner', ...extra });
+  it('cada fase diz o próximo passo e quem faz', () => {
+    expect(at('roteiro', 'Aguardando Victor')).toMatch(/Aprovar leva para a Gravação/);
+    expect(at('roteiro', 'Ajustar')).toMatch(/Showrunner.*versão nova/);
+    expect(at('gravacao', 'Aprovado')).toMatch(/Vai para a Edição quando você subir o vídeo gravado/);
+    expect(at('edicao', 'Aprovado')).toMatch(/Reels Editor está editando/);
+    expect(at('video', 'Aguardando Victor')).toMatch(/Aprovar leva para o Material.*ajuste.*Reels Editor.*Voltar para Gravação/);
+    expect(at('video', 'Ajustar')).toMatch(/Reels Editor está refazendo/);
+    expect(at('video', 'Aprovado')).toMatch(/Material.*Instagram Magnet.*Social Media.*Agendado/);
+    expect(at('video', 'Agendado')).toMatch(/publicado/);
+  });
+  it('fora da esteira de vídeo, nada', () => {
+    expect(phaseHint({ journey: null, status: 'Aguardando Victor', content_kind: 'carrossel' })).toBeNull();
+    expect(phaseHint(null)).toBeNull();
   });
 });

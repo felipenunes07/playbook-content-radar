@@ -5,14 +5,14 @@
 // precisa estar em BOT_REVIEWERS (src/teamConfig.js).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, AlignLeft, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
+  AlertTriangle, AlignLeft, ArrowRightCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
   Bell, BellRing, Bot, Gift, Hand, Lightbulb, Maximize2, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
 import {
-  DECIDABLE_STATUSES, DECISION_LABELS, EDIT_QUEUE, MATERIAL_QUEUE, NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MIMES, formatVideoTime, materialTrack, wordDiff, parseVideoTime, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
+  DECIDABLE_STATUSES, DECISION_LABELS, EDIT_QUEUE, MATERIAL_QUEUE, NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MIMES, formatVideoTime, materialTrack, phaseHint, wordDiff, parseVideoTime, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
@@ -111,6 +111,27 @@ export function BotAvatar({ name, size = 28 }) {
   );
 }
 
+// Criador do post de referência de onde a ideia saiu (reference_creators).
+// Sem foto cadastrada, a inicial no lugar.
+function CreatorFace({ creator, size = 18, alt }) {
+  const label = creator.nome || `@${creator.handle}`;
+  const style = { width: size, height: size };
+  return creator.foto_url
+    ? <img className="brq-creator-face" src={creator.foto_url} alt={alt ?? `Referência: ${label}`} style={style} loading="lazy" />
+    : <span className="brq-creator-face is-empty" style={{ ...style, fontSize: Math.round(size * 0.5) }} aria-hidden="true">{(creator.nome || creator.handle).charAt(0).toUpperCase()}</span>;
+}
+
+function CreatorChip({ creator }) {
+  if (!creator?.handle) return null;
+  const label = creator.nome || `@${creator.handle}`;
+  return (
+    <span className="brq-creator" title={`Ideia tirada de um post de ${label}`}>
+      <CreatorFace creator={creator} />
+      <span>{label}</span>
+    </span>
+  );
+}
+
 // Gancho = primeira frase, sem o rótulo "GANCHO (0-3s):" nem as aspas; o resto vira o "continua" mais apagado.
 function splitHook(text) {
   const t = String(text || '').trim().replace(/^(gancho|hook)\s*(\([^)]*\))?\s*:\s*/i, '');
@@ -142,7 +163,7 @@ function BotCard({ card, selected, onOpen, showStatus }) {
           : botAvatar(card.origin_bot) ? <img className="is-bot" src={botAvatar(card.origin_bot)} alt="" /> : <Icon size={18} />}
       </span>
       <span className="ipw-work-copy">
-        <span className="ipw-work-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)}</span>{showStatus && <StatusText status={card.status} />}</span>
+        <span className="ipw-work-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)}</span><CreatorChip creator={card.creator} />{showStatus && <StatusText status={card.status} />}</span>
         <strong>{card.title}</strong>
         <Journey journey={card.journey} status={card.status} materialReady={card.material_ready} />
         <small>
@@ -172,7 +193,7 @@ function GridCard({ card, onOpen }) {
           {hasMedia && <span className="brq-grid-badge">{mediaHint(card)}</span>}
         </span>
         <span className="brq-grid-body">
-          <span className="brq-grid-meta">{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)} · v{card.version}</span>
+          <span className="brq-grid-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)} · v{card.version}</span><CreatorChip creator={card.creator} /></span>
           <strong>{card.title}</strong>
           <Journey journey={card.journey} status={card.status} materialReady={card.material_ready} />
           <span className="brq-grid-foot"><span className="brq-grid-bot"><BotAvatar name={card.origin_bot} size={18} /><span>{card.origin_bot}</span></span><StatusText status={card.status} /></span>
@@ -570,14 +591,20 @@ function ReferenceItem({ link, index }) {
   const embed = referenceEmbed(href);
   const thumb = referenceThumb(href);
   const provider = link.platform || embed?.provider || hostLabel(href);
-  const meta = [link.posted_at && `postado em ${formatDay(link.posted_at)}`, formatViews(link.views)].filter(Boolean).join(' · ');
+  const creator = link.creator ? { handle: link.creator, nome: link.creator_nome ?? null, foto_url: link.creator_foto ?? null } : null;
+  const who = creator ? creator.nome || `@${creator.handle}` : null;
+  const meta = [who && provider, link.posted_at && `postado em ${formatDay(link.posted_at)}`, formatViews(link.views)].filter(Boolean).join(' · ');
+  const isInstagram = /instagram/i.test(provider);
   return (
     <div className={`brq-reference-item ${open ? 'is-open' : ''}`}>
       <div className="brq-reference-card">
-        <span className="brq-reference-thumb">
-          {thumb ? <img src={thumb} alt={`Miniatura do vídeo de referência ${index + 1}`} loading="lazy" /> : <PlayCircle size={20} />}
+        <span className={`brq-reference-thumb ${thumb ? '' : isInstagram ? 'is-instagram' : 'is-plain'}`}>
+          {thumb ? <img src={thumb} alt={`Miniatura do vídeo de referência ${index + 1}`} loading="lazy" />
+            : creator ? <CreatorFace creator={creator} size={40} alt={who} />
+              : <PlayCircle size={20} />}
+          {!thumb && <span className="brq-reference-play" aria-hidden="true"><PlayCircle size={12} /></span>}
         </span>
-        <span className="brq-reference-info"><strong>{provider}</strong>{meta && <small>{meta}</small>}</span>
+        <span className="brq-reference-info"><strong>{who || provider}</strong>{meta && <small>{meta}</small>}</span>
         <span className="brq-reference-actions">
           {embed && (
             <button type="button" className="brq-ref-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
@@ -648,9 +675,30 @@ function EditNotes({ item, notes, currentUser, api, onChanged }) {
     setError('');
     setFile(f);
   };
+  const imageIn = (list) => [...(list || [])].find((x) => x.type?.startsWith('image/'));
   const onPaste = (e) => {
-    const f = [...(e.clipboardData?.files || [])].find((x) => x.type?.startsWith('image/'));
+    const f = imageIn(e.clipboardData?.files);
     if (f) { e.preventDefault(); takeFile(f); }
+  };
+  // Ctrl+V com um print em qualquer ponto da tela vai para o ajuste, sem
+  // precisar clicar na caixa nem em anexar. Texto colado segue normal.
+  const takeRef = useRef(takeFile);
+  takeRef.current = takeFile;
+  useEffect(() => {
+    if (!canEdit) return undefined;
+    const onDocPaste = (e) => {
+      if (e.defaultPrevented) return;
+      const f = imageIn(e.clipboardData?.files);
+      if (f) { e.preventDefault(); takeRef.current(f); }
+    };
+    document.addEventListener('paste', onDocPaste);
+    return () => document.removeEventListener('paste', onDocPaste);
+  }, [canEdit]);
+  const [dragging, setDragging] = useState(false);
+  const onDrop = (e) => {
+    e.preventDefault();
+    setDragging(false);
+    takeFile(imageIn(e.dataTransfer?.files));
   };
   const useVideoTime = (e) => {
     const video = e.currentTarget.closest('article')?.querySelector('video');
@@ -717,32 +765,31 @@ function EditNotes({ item, notes, currentUser, api, onChanged }) {
         <p className="brq-notes-empty">Nenhum ajuste ainda. Assista ao vídeo e anote cada ponto; no fim, mande todos juntos.</p>
       )}
       {canEdit && (
-        <div className="brq-note-form">
-          <label className="brq-note-field">
-            <span>Ajuste</span>
-            <textarea rows={2} value={text} maxLength={1000} onChange={(e) => setText(e.target.value)} onPaste={onPaste}
-              placeholder="O que mudar neste ponto do vídeo? Cole um print com Ctrl+V." />
-          </label>
-          <div className="brq-note-row">
-            <label className="brq-note-minute">
-              <span>Minuto</span>
-              <input value={minute} onChange={(e) => setMinute(e.target.value)} placeholder="0:04" inputMode="numeric" />
-            </label>
-            <button type="button" className="ipw-secondary-action" onClick={useVideoTime}><Clock3 size={13} /> Usar o tempo do vídeo</button>
-            <label className="ipw-secondary-action brq-note-attach">
-              <Paperclip size={13} /> Anexar print
+        <div className={`brq-composer ${dragging ? 'is-dragging' : ''}`} onPaste={onPaste}
+          onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
+          <textarea aria-label="Ajuste" rows={2} value={text} maxLength={1000} onChange={(e) => setText(e.target.value)}
+            placeholder="O que mudar neste ponto do vídeo?" />
+          {file && (
+            <div className="brq-composer-print">
+              <img src={preview} alt="Print colado" />
+              <button type="button" aria-label="Tirar o print" onClick={() => setFile(null)}><X size={12} /></button>
+            </div>
+          )}
+          <div className="brq-composer-bar">
+            <span className="brq-composer-minute">
+              <Clock3 size={13} aria-hidden="true" />
+              <input aria-label="Minuto" value={minute} onChange={(e) => setMinute(e.target.value)} placeholder="0:00" inputMode="numeric" />
+              <button type="button" onClick={useVideoTime} title="Usar o tempo em que o vídeo está parado">do vídeo</button>
+            </span>
+            <label className="brq-composer-tool" title="Escolher um print do computador">
+              <ImageIcon size={13} aria-hidden="true" /> Print
               <input type="file" accept={NOTE_IMAGE_MIMES.join(',')} onChange={(e) => { takeFile(e.target.files?.[0]); e.target.value = ''; }} />
             </label>
+            <span className="brq-composer-hint">{file ? 'Print anexado' : 'ou cole com Ctrl+V'}</span>
             <button type="button" className="ipw-primary-action" disabled={busy || !text.trim()} onClick={add}>
               {busy ? <Loader2 size={13} className="brq-spin" /> : null} Adicionar ajuste
             </button>
           </div>
-          {file && (
-            <div className="brq-note-preview">
-              <img src={preview} alt="Print colado" />
-              <button type="button" className="brq-note-remove" aria-label="Tirar o print" onClick={() => setFile(null)}><X size={14} /></button>
-            </div>
-          )}
         </div>
       )}
       {error && <p className="brq-note-error" role="alert">{error}</p>}
@@ -1951,6 +1998,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
               <StatusText status={item.status} />
               <h2>{item.title}</h2>
               <Journey journey={item.journey} status={item.status} materialReady={Boolean(item.material)} />
+              {phaseHint(item) && <p className="brq-phase-hint"><ArrowRightCircle size={13} aria-hidden="true" /> {phaseHint(item)}</p>}
               <div className="ipw-source-line">
                 <span>{item.code && <strong>{item.code}</strong>} {kindLabel(item.content_kind)} · <strong>{item.origin_bot}</strong> · versão {item.version}</span>
                 <span><CalendarDays size={12} /> {item.publish_date ? `para ${formatDay(item.publish_date)}` : 'sem data sugerida'}</span>

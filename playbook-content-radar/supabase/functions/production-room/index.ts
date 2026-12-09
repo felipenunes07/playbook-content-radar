@@ -28,6 +28,7 @@ import {
   type RequestRow,
   type EditNoteRow,
   type MaterialRow,
+  type CreatorRow,
   type MaterialEventRow,
   type AutomationRow,
   type ResetResult,
@@ -174,6 +175,11 @@ function deps(): RoomDeps {
         .order('at_seconds', { ascending: true, nullsFirst: false }).order('created_at', { ascending: true });
       if (error) throw error;
       return (data ?? []) as SentNoteRow[];
+    },
+    async creatorsByHandle(handles) {
+      const { data, error } = await client.from('reference_creators').select('handle, nome, foto_url').in('handle', handles);
+      if (error) throw error;
+      return (data ?? []) as CreatorRow[];
     },
     async materialItemIds() {
       const { data, error } = await client.from('content_materials').select('item_id');

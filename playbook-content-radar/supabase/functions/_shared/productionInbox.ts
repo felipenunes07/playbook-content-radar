@@ -219,13 +219,24 @@ function list(obj: Obj, field: string): unknown[] | undefined {
 }
 
 export type SourceLink = { url: string; label: string | null };
-export type Inspiration = { url: string; platform: string | null; posted_at: string | null; views: number | null };
+export type Inspiration = { url: string; platform: string | null; posted_at: string | null; views: number | null; creator?: string };
+
+// @ do Instagram de quem postou a referência (ex.: nick_saraev), sem o @ e em minúsculas.
+const HANDLE = /^@?[A-Za-z0-9._]{1,40}$/;
 
 function sourceLinks(obj: Obj): SourceLink[] | undefined {
   return list(obj, 'source_links')?.map((entry, i) => {
     if (!isObj(entry)) throw new InboxError(`source_links[${i}] deve ser {url, label}`);
     return { url: httpUrl(entry.url, `source_links[${i}].url`), label: text(entry, 'label', LIMITS.label, false) ?? null };
   });
+}
+
+function creatorOf(value: unknown, i: number): { creator?: string } {
+  if (value === undefined || value === null || value === '') return {};
+  if (typeof value !== 'string' || !HANDLE.test(value.trim())) {
+    throw new InboxError(`inspiration[${i}].creator deve ser o @ do perfil (ex.: nick_saraev)`);
+  }
+  return { creator: value.trim().replace(/^@/, '').toLowerCase() };
 }
 
 function inspiration(obj: Obj): Inspiration[] | undefined {
@@ -243,6 +254,7 @@ function inspiration(obj: Obj): Inspiration[] | undefined {
       platform: text(entry, 'platform', LIMITS.platform, false) ?? null,
       posted_at: postedAt,
       views: int(entry, 'views', 0, Number.MAX_SAFE_INTEGER, false) ?? null,
+      ...creatorOf(entry.creator, i),
     };
   });
 }
