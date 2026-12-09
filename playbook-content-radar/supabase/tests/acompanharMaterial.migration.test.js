@@ -83,3 +83,69 @@ describe('migração — acompanhar o material', { timeout: 30_000 }, () => {
     expect((await erro(db.query(`select * from public.edit_material(gen_random_uuid(), 'Victor', 'https://n.so/x', null)`))).code).toBe('P0002');
   });
 });
+
+describe('migração — pedido de agendar no histórico', { timeout: 30_000 }, () => {
+  it('o histórico aceita "agendar" (alguém mandou o Social Media agendar)', async () => {
+    const db = new PGlite();
+    try {
+      await db.exec(PAPEIS);
+      for (const sql of BASE) await db.exec(sql);
+      await db.exec(MIGRACAO);
+      await db.exec(read('../migrations/20261209230000_material_agendar.sql'));
+      await db.query(`select public.inbox_upsert_item('Reels Editor', '{"code":"R8","content_kind":"reels_editado","title":"R8"}'::jsonb)`);
+      const { rows: [v] } = await db.query(`select id from public.content_production_items where code = 'R8'`);
+      await db.query(`insert into public.content_material_events (item_id, kind, actor, notified) values ($1, 'agendar', 'Felipe', false)`, [v.id]);
+      const { rows } = await db.query('select kind, notified from public.content_material_events');
+      expect(rows).toEqual([{ kind: 'agendar', notified: false }]);
+    } finally {
+      await db.close();
+    }
+  });
+});
+
+describe('migração — resposta automática (Gaio) no hub', { timeout: 30_000 }, () => {
+  const montar = async () => {
+    const db = new PGlite();
+    await db.exec(PAPEIS);
+    for (const sql of BASE) await db.exec(sql);
+    await db.exec(MIGRACAO);
+    await db.exec(read('../migrations/20261209230000_material_agendar.sql'));
+    await db.query(`select public.inbox_upsert_item('Reels Editor', '{"code":"R8","content_kind":"reels_editado","title":"R8"}'::jsonb)`);
+    return db;
+  };
+  const DM = {
+    workflow_id: 'wf-1', keyword: 'retrospectiva', dm_text: 'Oi, {{first_name}}! Aqui está o Claude Wrapped.',
+    button_label: 'Abrir material', button_url: 'https://playbooklab.notion.site/x', comment_reply: null, scope: 'qualquer_post', status: 'rascunho',
+  };
+
+  it('o Social Media relata a regra; o hub guarda uma por vídeo e a palavra vai em maiúsculas', async () => {
+    const db = await montar();
+    try {
+      await db.query(`update public.content_production_items set status = 'Aprovado' where code = 'R8'`);
+      await db.query(`select public.inbox_set_automation('Social Media', 'R8', $1::jsonb)`, [JSON.stringify(DM)]);
+      await db.query(`select public.inbox_set_automation('Social Media', 'R8', $1::jsonb)`, [JSON.stringify({ ...DM, status: 'ligado', scope: 'post' })]);
+      const { rows } = await db.query('select tool, workflow_id, keyword, status, scope, reported_by from public.content_dm_automations');
+      expect(rows).toEqual([{ tool: 'Gaio', workflow_id: 'wf-1', keyword: 'RETROSPECTIVA', status: 'ligado', scope: 'post', reported_by: 'Social Media' }]);
+      const { rows: ev } = await db.query(`select kind, actor from public.content_material_events order by created_at`);
+      expect(ev).toEqual([{ kind: 'automacao', actor: 'Social Media' }, { kind: 'automacao', actor: 'Social Media' }]);
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('recusa texto vazio, link sem https e vídeo que não existe', async () => {
+    const db = await montar();
+    try {
+      await db.query(`update public.content_production_items set status = 'Aprovado' where code = 'R8'`);
+      const erro = async (code, dm) => {
+        try { await db.query(`select public.inbox_set_automation('Social Media', $1, $2::jsonb)`, [code, JSON.stringify(dm)]); return null; } catch (e) { return e.code; }
+      };
+      expect(await erro('R8', { ...DM, dm_text: '  ' })).toBe('22023');
+      expect(await erro('R8', { ...DM, button_url: 'http://x' })).toBe('22023');
+      expect(await erro('R8', { ...DM, status: 'talvez' })).toBe('22023');
+      expect(await erro('R99', DM)).toBe('P0002');
+    } finally {
+      await db.close();
+    }
+  });
+});

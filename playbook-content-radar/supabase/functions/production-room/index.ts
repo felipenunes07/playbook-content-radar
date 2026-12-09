@@ -29,6 +29,7 @@ import {
   type EditNoteRow,
   type MaterialRow,
   type MaterialEventRow,
+  type AutomationRow,
   type ResetResult,
   type SentNoteRow,
   type RoomDeps,
@@ -190,6 +191,13 @@ function deps(): RoomDeps {
         .select('kind, actor, comment, notion_url, keyword, notified, created_at').eq('item_id', itemId).order('created_at', { ascending: true });
       if (error) throw error;
       return (data ?? []) as MaterialEventRow[];
+    },
+    async getAutomation(itemId) {
+      const { data, error } = await client.from('content_dm_automations')
+        .select('tool, workflow_id, keyword, dm_text, button_label, button_url, comment_reply, scope, status, reported_by, updated_at')
+        .eq('item_id', itemId).maybeSingle();
+      if (error) throw error;
+      return (data ?? null) as AutomationRow | null;
     },
     async addMaterialEvent(event) {
       const { error } = await client.from('content_material_events').insert(event);

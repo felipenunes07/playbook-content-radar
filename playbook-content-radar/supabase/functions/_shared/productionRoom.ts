@@ -133,7 +133,7 @@ export const MATERIAL_ADJUST_EVENT = 'material_para_ajustar';
 const MAX_KEYWORD = 60;
 /** Uma linha de content_material_events: o histórico do material. */
 export type MaterialEventRow = {
-  kind: 'pedido' | 'ajuste' | 'entregue' | 'editado';
+  kind: 'pedido' | 'ajuste' | 'entregue' | 'editado' | 'agendar';
   actor: string;
   comment: string | null;
   notion_url: string | null;
@@ -141,7 +141,18 @@ export type MaterialEventRow = {
   notified: boolean | null;
   created_at: string;
 };
-export type NewMaterialEvent = { item_id: string; kind: 'pedido' | 'ajuste'; actor: string; comment: string | null; notified: boolean };
+export type NewMaterialEvent = {
+  item_id: string; kind: 'pedido' | 'ajuste' | 'agendar' | 'dm_aprovada' | 'dm_ajuste'; actor: string; comment: string | null; notified: boolean;
+};
+
+/** A regra "comenta PALAVRA" do vídeo como o Social Media montou no Gaio (content_dm_automations). */
+export type AutomationRow = {
+  tool: string; workflow_id: string | null; keyword: string; dm_text: string; button_label: string | null; button_url: string;
+  comment_reply: string | null; scope: 'post' | 'qualquer_post'; status: 'rascunho' | 'ligado' | 'desligado';
+  reported_by: string; updated_at: string;
+};
+export const DM_APPROVED_EVENT = 'dm_aprovada';
+export const DM_ADJUST_EVENT = 'dm_para_ajustar';
 export type MaterialRow = { notion_url: string; keyword: string | null; version: number; delivered_at: string; delivered_by: string };
 export type MaterialPayload = {
   type: typeof MATERIAL_EVENT;
@@ -285,6 +296,9 @@ export type RoomRequest =
   | { action: 'reopen_edit'; id: string; reviewer: string }
   | { action: 'request_material'; id: string; reviewer: string }
   | { action: 'adjust_material'; id: string; reviewer: string; comment: string }
+  | { action: 'approve_dm'; id: string; reviewer: string }
+  | { action: 'adjust_dm'; id: string; reviewer: string; comment: string }
+  | { action: 'request_schedule'; id: string; reviewer: string }
   | { action: 'edit_material'; id: string; reviewer: string; notion_url: string; keyword: string | null }
   | { action: 'add_edit_note'; item_id: string; version: number; at_seconds: number | null; comment: string; image_path: string | null; reviewer: string }
   | { action: 'edit_note_upload'; item_id: string; mime: string; size: number; reviewer: string }
@@ -293,7 +307,7 @@ export type RoomRequest =
   | { action: 'news'; since: string }
   | ({ action: 'edit' } & EditInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'approve_dm', 'adjust_dm', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue'],
   get: ['id'],
@@ -307,6 +321,9 @@ const FIELDS: Record<string, string[]> = {
   reopen_edit: ['id', 'reviewer'],
   request_material: ['id', 'reviewer'],
   adjust_material: ['id', 'reviewer', 'comment'],
+  approve_dm: ['id', 'reviewer'],
+  adjust_dm: ['id', 'reviewer', 'comment'],
+  request_schedule: ['id', 'reviewer'],
   edit_material: ['id', 'reviewer', 'notion_url', 'keyword'],
   add_edit_note: ['item_id', 'version', 'at_seconds', 'comment', 'image_path', 'reviewer'],
   edit_note_upload: ['item_id', 'mime', 'size', 'reviewer'],
@@ -476,8 +493,15 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     return { action, id: uuid(body.id), version: currentVersion(body.version), reviewer: reviewerOf(body) };
   }
 
-  if (action === 'reopen_edit' || action === 'request_material') {
+  if (action === 'reopen_edit' || action === 'request_material' || action === 'request_schedule' || action === 'approve_dm') {
     return { action, id: uuid(body.id), reviewer: reviewerOf(body) };
+  }
+
+  if (action === 'adjust_dm') {
+    const comment = typeof body.comment === 'string' ? body.comment.trim() : '';
+    if (!comment) throw new RoomError('Escreva o que mudar na mensagem');
+    if (comment.length > MAX_NOTE) throw new RoomError(`O pedido passa de ${MAX_NOTE} caracteres`);
+    return { action, id: uuid(body.id), reviewer: reviewerOf(body), comment };
   }
 
   if (action === 'adjust_material') {
@@ -1072,6 +1096,8 @@ export type RoomDeps = {
   getMaterial?(itemId: string): Promise<MaterialRow | null>;
   /** Histórico do material (content_material_events), do mais antigo ao mais novo. */
   getMaterialEvents?(itemId: string): Promise<MaterialEventRow[]>;
+  /** A regra do Gaio relatada pelo Social Media (null = ainda não relatou). */
+  getAutomation?(itemId: string): Promise<AutomationRow | null>;
   /** Grava um pedido ou ajuste no histórico do material. */
   addMaterialEvent?(event: NewMaterialEvent): Promise<void>;
   /** edit_material: o Victor troca o link e a palavra-chave (RPC edit_material). */
@@ -1247,7 +1273,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
   const item = await deps.getItem(id);
   if (!item || !item.origin_bot) return fail(404, 'Conteúdo não encontrado', 'not_found');
 
-  const [versions, reviews, progress, children, parent, requests, resets, notes, material, materialEvents] = await Promise.all([
+  const [versions, reviews, progress, children, parent, requests, resets, notes, material, materialEvents, automation] = await Promise.all([
     deps.getVersions(id),
     deps.getReviews(id),
     deps.getProgress([id]),
@@ -1260,6 +1286,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
     item.content_kind === RECORDING_KIND && deps.getEditNotes ? deps.getEditNotes(id, item.version) : Promise.resolve([] as EditNoteRow[]),
     item.content_kind === RECORDING_KIND && deps.getMaterial ? deps.getMaterial(id) : Promise.resolve(null),
     item.content_kind === RECORDING_KIND && deps.getMaterialEvents ? deps.getMaterialEvents(id) : Promise.resolve([] as MaterialEventRow[]),
+    item.content_kind === RECORDING_KIND && deps.getAutomation ? deps.getAutomation(id) : Promise.resolve(null),
   ]);
 
   const paths = new Set<string>();
@@ -1288,9 +1315,14 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
         progress: currentProgress(item, progress, reviews),
         ...(item.content_kind === RECORDING_KIND ? {
           material,
+          automation,
           material_events: materialEvents,
           material_progress: progress
             .filter((p) => p.bot === MATERIAL_BOT)
+            .sort((a, b) => later(a.created_at, b.created_at))
+            .map((p) => ({ status: p.status, message: p.message, created_at: p.created_at })),
+          schedule_progress: progress
+            .filter((p) => p.bot === SCHEDULING_BOT)
             .sort((a, b) => later(a.created_at, b.created_at))
             .map((p) => ({ status: p.status, message: p.message, created_at: p.created_at })),
         } : {}),
@@ -1383,6 +1415,15 @@ function decisionPayload(item: ItemRow, input: ReviewInput): DecisionPayload {
     comment: input.comment,
     reviewer: input.reviewer,
   };
+}
+
+/** Aviso ao Social Media: Reels aprovado com o material pronto para agendar. */
+function materialReadyPayload(item: ItemRow, material: MaterialRow): ApprovedPayload {
+  return {
+    type: APPROVED_EVENT, event: APPROVED_EVENT, timestamp: new Date().toISOString(), item_id: item.id, code: item.code,
+    content_kind: item.content_kind, title: item.title, version: item.version, publish_date: item.publish_date,
+    cover_path: item.cover_path ?? null, notion_url: material.notion_url, keyword: material.keyword,
+  } as unknown as ApprovedPayload;
 }
 
 /** O histórico do material nunca derruba a ação: falhou, só avisa no log. */
@@ -1655,6 +1696,26 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       await logMaterial(deps, { item_id: item!.id, kind: 'pedido', actor: req.reviewer, comment: null, notified });
       return { status: 200, body: { ok: true, notified } };
     }
+    case 'approve_dm':
+    case 'adjust_dm': {
+      const item = await deps.getItem(req.id);
+      const bad = materialItemError(item, true);
+      if (bad) return bad;
+      const rule = deps.getAutomation ? await deps.getAutomation(item!.id) : null;
+      if (!rule) return fail(409, 'O Social Media ainda não montou a regra do Gaio deste vídeo', 'no_automation');
+      const approve = req.action === 'approve_dm';
+      const comment = req.action === 'adjust_dm' ? req.comment : null;
+      const event = approve ? DM_APPROVED_EVENT : DM_ADJUST_EVENT;
+      const notified = await notifyBot(deps, SCHEDULING_BOT, {
+        type: event, event, timestamp: new Date().toISOString(), item_id: item!.id, code: item!.code,
+        content_kind: item!.content_kind, title: item!.title, version: item!.version,
+        tool: rule.tool, workflow_id: rule.workflow_id, keyword: rule.keyword, dm_text: rule.dm_text,
+        button_label: rule.button_label, button_url: rule.button_url, comment_reply: rule.comment_reply, scope: rule.scope,
+        ...(approve ? { approved_by: req.reviewer } : { comment, asked_by: req.reviewer }),
+      } as unknown as ApprovedPayload);
+      await logMaterial(deps, { item_id: item!.id, kind: approve ? 'dm_aprovada' : 'dm_ajuste', actor: req.reviewer, comment, notified });
+      return { status: 200, body: { ok: true, notified } };
+    }
     case 'adjust_material': {
       const item = await deps.getItem(req.id);
       const bad = materialItemError(item, true);
@@ -1679,14 +1740,18 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       }
       // Material novo: o Social Media agenda com ele (mesmo aviso da entrega do bot).
       const item = await deps.getItem(req.id).catch(() => null);
-      const notified = item
-        ? await notifyBot(deps, SCHEDULING_BOT, {
-          type: APPROVED_EVENT, event: APPROVED_EVENT, timestamp: new Date().toISOString(), item_id: item.id, code: item.code,
-          content_kind: item.content_kind, title: item.title, version: item.version, publish_date: item.publish_date,
-          cover_path: item.cover_path ?? null, notion_url: material.notion_url, keyword: material.keyword,
-        } as unknown as ApprovedPayload)
-        : false;
+      const notified = item ? await notifyBot(deps, SCHEDULING_BOT, materialReadyPayload(item, material)) : false;
       return { status: 200, body: { ok: true, notified, material } };
+    }
+    case 'request_schedule': {
+      const item = await deps.getItem(req.id);
+      const bad = materialItemError(item, false);
+      if (bad) return bad;
+      const material = deps.getMaterial ? await deps.getMaterial(item!.id) : null;
+      if (!material) return fail(409, 'Este vídeo ainda não tem material: o Social Media agenda depois da entrega', 'no_material');
+      const notified = await notifyBot(deps, SCHEDULING_BOT, materialReadyPayload(item!, material));
+      await logMaterial(deps, { item_id: item!.id, kind: 'agendar', actor: req.reviewer, comment: null, notified });
+      return { status: 200, body: { ok: true, notified } };
     }
     case 'reopen_edit': {
       if (!deps.reopenEdit) return fail(501, 'Voltar para Edição ainda não está ligado');
