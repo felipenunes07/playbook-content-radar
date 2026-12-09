@@ -222,9 +222,15 @@
 .app-shell.theme-dark .brq .ipw-angle-block>span { color: var(--cl-muted); }
 .app-shell.theme-dark .brq .ipw-angle-block p { color: var(--cl-text-2); }
 .app-shell.theme-dark .brq .ipw-inline-link { color: var(--cl-accent); }
-.app-shell.theme-dark .brq .brq-timeline::before { background: var(--cl-line-strong); }
-.app-shell.theme-dark .brq .brq-timeline li { background: var(--cl-panel-2); }
-.app-shell.theme-dark .brq .brq-timeline li::before { box-shadow: 0 0 0 2px var(--cl-panel); }
+.app-shell.theme-dark .brq .brq-timeline li:not(:last-child)::after { background: var(--cl-line-strong); }
+.app-shell.theme-dark .brq .brq-tl-dot { background: var(--cl-panel-2); color: var(--cl-text-2); box-shadow: 0 0 0 3px var(--cl-panel); }
+.app-shell.theme-dark .brq .brq-timeline li.is-next .brq-tl-dot { background: transparent; border-color: var(--cl-line-strong); }
+.app-shell.theme-dark .brq .brq-timeline p, .app-shell.theme-dark .brq .brq-timeline li.is-next strong { color: var(--cl-text-2); }
+.app-shell.theme-dark .brq .brq-textdiff { background: var(--cl-panel); border-color: var(--cl-line); }
+.app-shell.theme-dark .brq .brq-textdiff-head { background: var(--cl-panel-2); border-color: var(--cl-line); color: var(--cl-text-2); }
+.app-shell.theme-dark .brq .brq-textdiff > p { color: var(--cl-text); }
+.app-shell.theme-dark .brq .brq-textdiff del { background: rgba(248,113,113,.16); color: #fca5a5; }
+.app-shell.theme-dark .brq .brq-textdiff ins { background: rgba(52,211,153,.16); color: #86efac; box-shadow: inset 0 -1.5px 0 #34d399; }
 .app-shell.theme-dark .brq .brq-timeline li.is-next { background: transparent; border-color: var(--cl-line-strong); }
 .app-shell.theme-dark .brq .brq-progress:not(.is-bloqueado) { background: var(--cl-panel-3); color: var(--cl-accent); }
 .app-shell.theme-dark .brq .brq-blocked p { color: var(--cl-text); }
@@ -395,7 +401,11 @@
 .app-shell.theme-dark .idea-production-workspace.brq .brq-mat-panel, .app-shell.theme-dark .idea-production-workspace.brq .brq-mat-notion, .app-shell.theme-dark .idea-production-workspace.brq .brq-mat-history { border-color: var(--cl-line); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-mat-panel-label, .app-shell.theme-dark .idea-production-workspace.brq .brq-mat-empty { color: var(--cl-text); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-mat-notion:hover { background: var(--cl-panel-2); border-color: var(--cl-line-strong); }
-.app-shell.theme-dark .idea-production-workspace.brq .brq-mat-notion-icon { background: var(--cl-panel-2); color: var(--cl-text); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-mat-notion-icon { background: #fff; border-color: var(--cl-line); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-mat-notion { background: var(--cl-panel); box-shadow: none; }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-mat-notion-eyebrow { color: var(--cl-text-2); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-mat-notion-open { background: var(--cl-panel-2); border-color: var(--cl-line-strong); color: var(--cl-text); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-mat-notion:hover .brq-mat-notion-open { background: var(--cl-text); color: var(--cl-panel); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-mat-keyword strong { background: rgba(99,102,241,.18); color: #c7d2fe; }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-mat-link-btn { color: #93c5fd; }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-mat-fix textarea, .app-shell.theme-dark .idea-production-workspace.brq .brq-mat-form input { background: var(--cl-panel-2); border-color: var(--cl-line-strong); color: var(--cl-text); }
@@ -404,8 +414,17 @@
 .app-shell.theme-dark .idea-production-workspace.brq .brq-mat-pill.is-busy { background: rgba(59,130,246,.18); color: #93c5fd; }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-mat-pill.is-warn, .app-shell.theme-dark .idea-production-workspace.brq .brq-mat-pill.is-blocked { background: rgba(245,158,11,.16); color: #fcd34d; }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-mat-pill.is-action { background: rgba(139,92,246,.2); color: #c4b5fd; }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-mat-next { background: rgba(59,130,246,.1); border-color: rgba(59,130,246,.35); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-mat-next.is-action { background: rgba(139,92,246,.12); border-color: rgba(139,92,246,.4); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-mat-next.is-warn, .app-shell.theme-dark .idea-production-workspace.brq .brq-mat-next.is-blocked { background: rgba(245,158,11,.1); border-color: rgba(245,158,11,.35); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-mat-next.is-done { background: rgba(34,197,94,.1); border-color: rgba(34,197,94,.35); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-mat-next.is-idle { background: var(--cl-panel-2); border-color: var(--cl-line); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-mat-next-text strong { color: var(--cl-text); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-mat-next-text small, .app-shell.theme-dark .idea-production-workspace.brq .brq-mat-next-who, .app-shell.theme-dark .idea-production-workspace.brq .brq-mat-fold summary { color: var(--cl-text-2); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-mat-next.is-action .brq-mat-next-who { color: #c4b5fd; }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-mat-fold { border-color: var(--cl-line); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-dm { border-color: var(--cl-line); }
-.app-shell.theme-dark .idea-production-workspace.brq .brq-dm-empty p, .app-shell.theme-dark .idea-production-workspace.brq .brq-dm-thread-head, .app-shell.theme-dark .idea-production-workspace.brq .brq-dm-facts dt { color: var(--cl-text-2); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-dm-thread-head, .app-shell.theme-dark .idea-production-workspace.brq .brq-dm-facts dt { color: var(--cl-text-2); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-dm-phone { background: var(--cl-panel-2); border-color: var(--cl-line); color: var(--cl-text); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-dm-thread { border-color: var(--cl-line); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-dm-bubble { background: var(--cl-line-strong); }

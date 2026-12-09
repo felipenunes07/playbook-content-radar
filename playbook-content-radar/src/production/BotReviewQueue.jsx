@@ -7,12 +7,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, AlignLeft, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  Bell, BellRing, Bot, Gift, Lightbulb, Maximize2, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, X, XCircle,
+  Bell, BellRing, Bot, Gift, Hand, Lightbulb, Maximize2, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
 import {
-  DECIDABLE_STATUSES, DECISION_LABELS, EDIT_QUEUE, MATERIAL_QUEUE, NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MIMES, formatVideoTime, materialTrack, parseVideoTime, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
+  DECIDABLE_STATUSES, DECISION_LABELS, EDIT_QUEUE, MATERIAL_QUEUE, NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MIMES, formatVideoTime, materialTrack, wordDiff, parseVideoTime, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
@@ -384,6 +384,25 @@ function DiffValue({ field, value }) {
   return value ? <p className="brq-pre">{value}</p> : <p className="brq-muted">Vazio</p>;
 }
 
+// Texto da versão atual com as mudanças marcadas no lugar: o que ficou igual
+// sem marca, o que saiu riscado em vermelho e o que entrou em verde.
+const TEXT_FIELDS = ['title', 'script', 'caption'];
+function TextDiff({ before, after }) {
+  const parts = wordDiff(before, after);
+  const changes = parts.filter((p, i) => p.type !== 'same' && !(p.type === 'add' && parts[i - 1]?.type === 'del')).length;
+  return (
+    <div className="brq-textdiff">
+      <div className="brq-textdiff-head">
+        <span>{changes === 1 ? '1 trecho mudou' : `${changes} trechos mudaram`}</span>
+        <span className="brq-textdiff-legend"><del>saiu</del><ins>entrou</ins></span>
+      </div>
+      <p className="brq-pre">
+        {parts.map((p, i) => (p.type === 'same' ? <span key={i}>{p.text}</span> : p.type === 'add' ? <ins key={i}>{p.text}</ins> : <del key={i}>{p.text}</del>))}
+      </p>
+    </div>
+  );
+}
+
 function WhatChanged({ diff, sectionRef }) {
   if (!diff) return null;
   return (
@@ -399,10 +418,12 @@ function WhatChanged({ diff, sectionRef }) {
       {diff.fields.length ? diff.fields.map((f) => (
         <div className="brq-diff-row" key={f.key}>
           <h4>{f.label}</h4>
-          <div className="brq-diff-cols">
-            <div className="is-before"><small>Versão {diff.previousVersion}</small><DiffValue field={f.key} value={f.before} /></div>
-            <div className="is-after"><small>Versão {diff.currentVersion} (atual)</small><DiffValue field={f.key} value={f.after} /></div>
-          </div>
+          {TEXT_FIELDS.includes(f.key) ? <TextDiff before={f.before} after={f.after} /> : (
+            <div className="brq-diff-cols">
+              <div className="is-before"><small>Antes · v{diff.previousVersion}</small><DiffValue field={f.key} value={f.before} /></div>
+              <div className="is-after"><small>Agora · v{diff.currentVersion}</small><DiffValue field={f.key} value={f.after} /></div>
+            </div>
+          )}
         </div>
       )) : <p className="brq-muted">{diff.editedBy ? 'Sem mudança de texto.' : 'O bot reenviou sem mudar texto nem mídia.'}</p>}
     </section>
@@ -913,6 +934,14 @@ export function DerivativeRequests({ derivatives, currentUser, busy, notice, onR
 
 // Linha do tempo: cada entrega, decisão, andamento do bot, agendamento e
 // publicação, da mais antiga para a mais nova, e o próximo passo pendente.
+function timelineIcon(e) {
+  if (e.kind === 'entregue') return Send;
+  if (e.kind === 'decisao') return { approve: Check, adjust: PenLine, reject: X }[e.decision] || Check;
+  if (e.kind === 'andamento') return e.status === 'bloqueado' ? AlertTriangle : Clock3;
+  if (e.kind === 'agendado') return CalendarDays;
+  if (e.kind === 'publicado') return ExternalLink;
+  return Clock3;
+}
 function Timeline({ events, item }) {
   const next = nextStep(item);
   return (
@@ -920,18 +949,27 @@ function Timeline({ events, item }) {
       <ol className="brq-timeline">
         {(events || []).map((e, i) => {
           const label = timelineLabel(e);
+          const Icon = timelineIcon(e);
           return (
             <li key={i} className={`is-${label.tone}`}>
-              <div>
-                <strong>{label.title}</strong>
-                <small>{e.at ? formatDateTime(e.at) : ''}</small>
+              <span className="brq-tl-dot" aria-hidden="true"><Icon size={13} /></span>
+              <div className="brq-tl-body">
+                <div className="brq-tl-line">
+                  <strong>{label.title}</strong>
+                  {e.at && <time>{formatDateTime(e.at)}</time>}
+                </div>
+                {label.detail && <p>{label.detail}</p>}
+                {label.url && <a className="ipw-inline-link" href={label.url} target="_blank" rel="noreferrer noopener">Ver o post <ExternalLink size={12} /></a>}
               </div>
-              {label.detail && <p>{label.detail}</p>}
-              {label.url && <a className="ipw-inline-link" href={label.url} target="_blank" rel="noreferrer noopener">Ver o post <ExternalLink size={12} /></a>}
             </li>
           );
         })}
-        {next && <li className="is-next"><div><strong>{next}</strong></div></li>}
+        {next && (
+          <li className="is-next">
+            <span className="brq-tl-dot" aria-hidden="true"><Hourglass size={12} /></span>
+            <div className="brq-tl-body"><div className="brq-tl-line"><strong>{next}</strong></div></div>
+          </li>
+        )}
       </ol>
     </Block>
   );
@@ -1161,15 +1199,30 @@ function materialHistory(events, progress, scheduleProgress = []) {
       if (e.kind === 'entregue') return { at: e.created_at, who: e.actor, text: 'entregou', keyword: e.keyword, url: e.notion_url };
       if (e.kind === 'agendar') return { at: e.created_at, who: e.actor, text: 'mandou o Social Media agendar', extra: e.notified === false ? notReached(e) : null };
       if (e.kind === 'automacao') return { at: e.created_at, who: e.actor, text: `montou a DM no Gaio (${AUTOMATION_STATUS[e.comment] || e.comment || 'sem status'})`, keyword: e.keyword };
-      if (e.kind === 'dm_aprovada') return { at: e.created_at, who: e.actor, text: 'aprovou a DM', extra: e.notified === false ? notReached(e) : null };
+      if (e.kind === 'dm_aprovada') return { at: e.created_at, who: e.actor, text: e.comment ? 'aprovou a DM com o texto editado' : 'aprovou a DM', quote: e.comment, extra: e.notified === false ? notReached(e) : null };
       if (e.kind === 'dm_ajuste') return { at: e.created_at, who: e.actor, text: 'pediu mudança na DM', quote: e.comment, extra: e.notified === false ? notReached(e) : null };
       return { at: e.created_at, who: e.actor, text: 'editou o link e a palavra-chave', keyword: e.keyword, url: e.notion_url };
     }),
     ...progress.map((p) => ({ at: p.created_at, who: MATERIAL_BOT, text: PROGRESS_TEXT[p.status] || p.status, quote: p.message })),
     ...scheduleProgress.map((p) => ({ at: p.created_at, who: SCHEDULING_BOT, text: PROGRESS_TEXT[p.status] || p.status, quote: p.message })),
   ];
-  return rows.sort((a, b) => new Date(b.at) - new Date(a.at));
+  rows.sort((a, b) => new Date(b.at) - new Date(a.at));
+  // Cliques repetidos da mesma pessoa no mesmo botão (até 10 min) viram uma linha só.
+  const out = [];
+  for (const r of rows) {
+    const prev = out.at(-1);
+    if (prev && prev.who === r.who && prev.text === r.text && !prev.quote && !r.quote && !prev.keyword && !r.keyword
+      && new Date(prev.firstAt) - new Date(r.at) <= REPEAT_MS) {
+      prev.times += 1;
+      prev.firstAt = r.at;
+      prev.extra = prev.extra || r.extra;
+      continue;
+    }
+    out.push({ ...r, times: 1, firstAt: r.at });
+  }
+  return out;
 }
+const REPEAT_MS = 10 * 60_000;
 
 const STATUS_PILL = {
   idle: 'Não pedido', busy: 'Andando', warn: 'Sem resposta', blocked: 'Travado', done: 'Entregue', action: 'Sua vez',
@@ -1177,7 +1230,7 @@ const STATUS_PILL = {
 const SCHEDULING_BOT = 'Social Media';
 const AUTOMATION_STATUS = { rascunho: 'rascunho, desligada', ligado: 'ligada', desligado: 'desligada' };
 // Variáveis de nome que o Social Media pode usar na DM; a prévia troca por um nome de exemplo.
-const NAME_VARS = /\{\{\s*(?:first_name|nome|name|primeiro_nome|contact\.first_name)\s*\}\}|\{(?:nome|first_name)\}/gi;
+const NAME_VARS = /\{\{\s*(?:first_name|nome|name|primeiro_nome|contact\.first_name)\s*\}\}|\{(?:nome|first_name|contact\.first_name)\}/gi;
 const withExampleName = (text) => text.split(NAME_VARS).flatMap((part, i) => (i === 0 ? [part] : [<mark key={i} className="brq-dm-var">Maria</mark>, part]));
 
 // Prévia do Instagram: o comentário com a palavra, a resposta pública e a DM com o botão.
@@ -1207,85 +1260,129 @@ function DmPreview({ rule }) {
   );
 }
 
-function DmSection({ item, rule, track, scheduled, canAsk, api, run, busy }) {
+function DmSection({ item, rule, track, canAsk, api, run, busy }) {
   const [fix, setFix] = useState('');
+  const [asking, setAsking] = useState(false);
+  const [draft, setDraft] = useState(null);
   const m = item.material;
-  if (!track.delivered || scheduled && !rule) return null;
+  if (!track.delivered || !rule) return null;
+  // Editando: a prévia e os avisos seguem o texto que está sendo escrito.
+  const shown = draft ? { ...rule, dm_text: draft.dm_text, comment_reply: draft.comment_reply.trim() || null } : rule;
   const warnings = [];
-  if (rule) {
-    if (rule.scope === 'qualquer_post') warnings.push('A regra responde a palavra em qualquer post. Depois que o Reels sair, o Social Media precisa limitar a regra a este post.');
-    if (m?.notion_url && rule.button_url !== m.notion_url) warnings.push('O link do botão não é o mesmo link do material deste vídeo.');
-    if (m?.keyword && rule.keyword !== m.keyword) warnings.push(`A palavra da regra (${rule.keyword}) não é a palavra do material (${m.keyword}).`);
-    if (!new RegExp(NAME_VARS.source, 'i').test(rule.dm_text)) warnings.push('A DM não chama a pessoa pelo nome.');
-  }
-  const askSchedule = () => run(() => api.requestSchedule({ id: item.id, reviewer: item.__reviewer }),
-    `Social Media avisado às ${clock(new Date())}. Ele monta a DM no Gaio e a prévia aparece aqui.`,
-    'O Social Media não respondeu agora. Confira a rotina dele no OpenBot e mande de novo.');
+  if (shown.scope === 'qualquer_post') warnings.push('A regra responde a palavra em qualquer post. Depois que o Reels sair, o Social Media precisa limitar a regra a este post.');
+  if (m?.notion_url && shown.button_url !== m.notion_url) warnings.push('O link do botão não é o mesmo link do material deste vídeo.');
+  if (m?.keyword && shown.keyword !== m.keyword) warnings.push(`A palavra da regra (${shown.keyword}) não é a palavra do material (${m.keyword}).`);
+  if (!new RegExp(NAME_VARS.source, 'i').test(shown.dm_text)) warnings.push('A DM não chama a pessoa pelo nome. Use {{first_name}} onde vai o nome.');
+  const live = rule.status === 'ligado';
+  const canApprove = canAsk && api.approveDm && !track.dmApproved;
   const approve = () => run(() => api.approveDm({ id: item.id, reviewer: item.__reviewer }),
-    `DM aprovada às ${clock(new Date())}. O Social Media liga a regra no Gaio e agenda.`,
+    `DM aprovada às ${clock(new Date())}.`,
     'O Social Media não respondeu agora. A aprovação ficou no histórico; mande de novo daqui a pouco.');
+  const saveDraft = () => run(() => api.approveDm({ id: item.id, reviewer: item.__reviewer, dm_text: draft.dm_text.trim(), comment_reply: draft.comment_reply.trim() || null }),
+    `Texto salvo às ${clock(new Date())}. O Social Media troca no Gaio e ${live ? 'mantém ligada' : 'liga'}.`,
+    'O Social Media não respondeu agora. O texto ficou no histórico; mande de novo daqui a pouco.',
+    () => setDraft(null));
   const askFix = () => run(() => api.adjustDm({ id: item.id, reviewer: item.__reviewer, comment: fix.trim() }),
     `Pedido mandado às ${clock(new Date())}. Quando o Social Media mudar, a prévia nova aparece aqui.`,
     'O Social Media não respondeu agora. O pedido ficou no histórico; mande de novo daqui a pouco.',
-    () => setFix(''));
+    () => { setFix(''); setAsking(false); });
 
   return (
     <section className="brq-dm" aria-label="Resposta automática no Gaio">
       <div className="brq-dm-head">
         <span className="brq-mat-panel-label">Resposta automática no Gaio</span>
-        {rule && <span className={`brq-mat-pill is-${rule.status === 'ligado' ? 'done' : track.dmApproved ? 'busy' : 'action'}`}>
-          {rule.status === 'ligado' ? 'Ligada' : rule.status === 'desligado' ? 'Desligada' : track.dmApproved ? 'Aprovada, ligando' : 'Rascunho'}
-        </span>}
+        <span className={`brq-mat-pill is-${live ? 'done' : track.dmApproved ? 'busy' : 'action'}`}>
+          {live ? 'Ligada' : rule.status === 'desligado' ? 'Desligada' : track.dmApproved ? 'Aprovada, ligando' : 'Rascunho'}
+        </span>
       </div>
-      {!rule ? (
-        <div className="brq-dm-empty">
-          <BotAvatar name={SCHEDULING_BOT} size={36} />
-          <p>O Social Media ainda não contou como montou a DM no Gaio. Quando contar, aparece aqui a prévia do que a pessoa recebe ao comentar <strong>{m?.keyword || 'a palavra'}</strong>.</p>
-          {canAsk && api.requestSchedule && (
-            <button type="button" className="ipw-primary-action brq-material-ask" disabled={busy} onClick={askSchedule}
-              aria-label="Mandar o Social Media montar a DM e agendar">
-              {busy ? <Loader2 size={14} className="brq-spin" /> : <BotAvatar name={SCHEDULING_BOT} size={20} />} Mandar o Social Media montar e agendar
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="brq-dm-body">
-          <DmPreview rule={rule} />
-          <div className="brq-dm-side">
+      <div className="brq-dm-body">
+        <DmPreview rule={shown} />
+        <div className="brq-dm-side">
+          {draft ? (
+            <div className="brq-mat-form">
+              <label>
+                <span>Texto da DM</span>
+                <textarea rows={6} maxLength={1000} value={draft.dm_text} aria-label="Texto da DM"
+                  onChange={(e) => setDraft({ ...draft, dm_text: e.target.value })} />
+              </label>
+              <small className="brq-mat-hint">Escreva {'{{first_name}}'} onde vai o nome da pessoa.</small>
+              <label>
+                <span>Resposta no comentário</span>
+                <input type="text" maxLength={500} value={draft.comment_reply} aria-label="Resposta no comentário"
+                  onChange={(e) => setDraft({ ...draft, comment_reply: e.target.value })} placeholder="Ex.: Te mandei no Direct!" />
+              </label>
+            </div>
+          ) : (
             <dl className="brq-dm-facts">
               <div><dt>Palavra</dt><dd>{rule.keyword}</dd></div>
               <div><dt>Responde em</dt><dd>{rule.scope === 'post' ? 'Só neste post' : 'Qualquer post'}</dd></div>
               <div><dt>Botão leva para</dt><dd><a href={rule.button_url} target="_blank" rel="noreferrer noopener">{hostOf(rule.button_url)}</a></dd></div>
               <div><dt>Montada por</dt><dd>{rule.reported_by} · {formatDateTime(rule.updated_at)}</dd></div>
             </dl>
-            {warnings.length > 0 && (
-              <ul className="brq-dm-warnings" aria-label="Pontos de atenção da DM">
-                {warnings.map((w) => <li key={w}><AlertTriangle size={13} /> {w}</li>)}
-              </ul>
-            )}
-            {canAsk && rule.status !== 'ligado' && !track.dmApproved && api.approveDm && (
-              <button type="button" className="ipw-primary-action brq-material-ask" disabled={busy} onClick={approve} aria-label="Aprovar a DM e ligar no Gaio">
-                {busy ? <Loader2 size={14} className="brq-spin" /> : <Check size={14} />} Aprovar e ligar no Gaio
+          )}
+          {warnings.length > 0 && (
+            <ul className="brq-dm-warnings" aria-label="Pontos de atenção da DM">
+              {warnings.map((w) => <li key={w}><AlertTriangle size={13} /> {w}</li>)}
+            </ul>
+          )}
+          {draft ? (
+            <div className="brq-mat-actions">
+              <button type="button" className="ipw-primary-action brq-material-ask" disabled={busy || !draft.dm_text.trim()} onClick={saveDraft}>
+                {busy ? <Loader2 size={14} className="brq-spin" /> : <Check size={14} />} {live ? 'Salvar no Gaio' : 'Salvar e ligar no Gaio'}
               </button>
-            )}
-            {canAsk && api.adjustDm && (
-              <label className="brq-mat-fix">
-                <span className="brq-mat-panel-label">Quer mudar a mensagem?</span>
-                <textarea rows={3} maxLength={1000} value={fix} onChange={(e) => setFix(e.target.value)} aria-label="O que mudar na DM?"
-                  placeholder="Ex.: começa chamando pelo nome e diz que o prompt já está pronto pra colar" />
-              </label>
-            )}
-            {canAsk && api.adjustDm && (
-              <div className="brq-mat-actions">
-                <button type="button" className="ipw-secondary-action" disabled={busy || !fix.trim()} onClick={askFix} aria-label="Pedir mudança na DM ao Social Media">
-                  <Send size={14} /> Pedir mudança ao Social Media
+              <button type="button" className="ipw-secondary-action" disabled={busy} onClick={() => setDraft(null)}>Cancelar</button>
+            </div>
+          ) : canApprove && (
+            <div className="brq-mat-actions">
+              {!live && (
+                <button type="button" className="ipw-primary-action brq-material-ask" disabled={busy} onClick={approve} aria-label="Aprovar a DM e ligar no Gaio">
+                  {busy ? <Loader2 size={14} className="brq-spin" /> : <Check size={14} />} Aprovar e ligar no Gaio
                 </button>
+              )}
+              <button type="button" className="ipw-secondary-action" disabled={busy}
+                onClick={() => setDraft({ dm_text: rule.dm_text || '', comment_reply: rule.comment_reply || '' })}>
+                <PenLine size={14} /> Editar o texto
+              </button>
+            </div>
+          )}
+          {!draft && canAsk && api.adjustDm && (asking ? (
+            <>
+              <label className="brq-mat-fix">
+                <span className="brq-mat-panel-label">O que o Social Media deve mudar?</span>
+                <textarea rows={3} maxLength={1000} value={fix} onChange={(e) => setFix(e.target.value)} aria-label="O que mudar na DM?"
+                  placeholder="Ex.: fala que o prompt já está pronto pra colar" />
+              </label>
+              <div className="brq-mat-actions">
+                <button type="button" className="ipw-secondary-action" disabled={busy || !fix.trim()} onClick={askFix}>
+                  <Send size={14} /> Mandar o pedido ao Social Media
+                </button>
+                <button type="button" className="ipw-secondary-action" disabled={busy} onClick={() => setAsking(false)}>Cancelar</button>
               </div>
-            )}
-          </div>
+            </>
+          ) : (
+            <button type="button" className="brq-mat-link-btn" onClick={() => setAsking(true)}>
+              <Send size={13} /> Pedir mudança ao Social Media
+            </button>
+          ))}
         </div>
-      )}
+      </div>
     </section>
+  );
+}
+// Nome da página a partir do link público (…/Claude-Wrapped-a-sua-retrospectiva-431f…).
+export const notionTitle = (url) => {
+  try {
+    const slug = decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).at(-1) || '');
+    const name = slug.replace(/-?[0-9a-f]{32}$/i, '').replace(/-/g, ' ').trim();
+    return name || null;
+  } catch { return null; }
+};
+function NotionLogo() {
+  return (
+    <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+      <rect x="3" y="2.5" width="25" height="27" rx="4.5" fill="#fff" stroke="#111" strokeWidth="2.2" />
+      <path d="M10.5 9.5h2.6l6.6 9.6V9.5h2.3v13h-2.5l-6.7-9.7v9.7h-2.3z" fill="#111" />
+    </svg>
   );
 }
 const hostOf = (url) => { try { return new URL(url).host.replace(/^www\./, ''); } catch { return url; } };
@@ -1306,8 +1403,9 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
   const history = materialHistory(events, progress, scheduleProgress);
   const canAsk = canReview(currentUser);
   const scheduled = track.steps.find((st) => st.key === 'agendado').state === 'done';
-  const waitingSocial = track.delivered && !scheduled && (!rule || track.dmApproved);
-  const pill = scheduled ? 'Agendado' : STATUS_PILL[track.headline.tone];
+  const { waitingSocial } = track;
+  const next = track.headline;
+  const pill = scheduled ? 'Agendado' : STATUS_PILL[next.tone];
 
   // Chegou a entrega: o aviso do pedido já não vale.
   const deliveredAt = track.delivered ? m.delivered_at : null;
@@ -1337,6 +1435,9 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
   const ask = () => run(() => api.requestMaterial({ id: item.id, reviewer: currentUser }),
     `Mandado às ${clock(new Date())}. Ele monta no Notion e devolve o link para cá; aí o Social Media é avisado para agendar.`,
     `O ${MATERIAL_BOT} não respondeu agora. Confira a rotina dele no OpenBot e mande de novo.`);
+  const nudgeSocial = () => run(() => api.requestSchedule({ id: item.id, reviewer: currentUser }),
+    `Social Media avisado às ${clock(new Date())}. Quando ele responder, aparece aqui.`,
+    'O Social Media não respondeu agora. Confira a rotina dele no OpenBot e cobre de novo.');
   const sendFix = () => run(() => api.adjustMaterial({ id: item.id, reviewer: currentUser, comment: comment.trim() }),
     `Correção mandada às ${clock(new Date())}. Quando ele entregar de novo, o link novo aparece aqui.`,
     `O ${MATERIAL_BOT} não respondeu agora. A correção ficou no histórico; mande de novo daqui a pouco.`,
@@ -1347,37 +1448,55 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
     () => setEditing(false));
   const openEdit = () => { setUrl(m?.notion_url || ''); setKeyword(m?.keyword || ''); setEditing(true); setNote(null); };
 
-  const editForm = (
-    <div className="brq-mat-form">
-      <label>
-        <span>Link do Notion</span>
-        <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.notion.so/…" />
-      </label>
-      <label>
-        <span>Palavra-chave</span>
-        <input type="text" maxLength={60} value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="Ex.: RETROSPECTIVA" />
-      </label>
-      <div className="brq-mat-actions">
-        <button type="button" className="ipw-primary-action" disabled={busy || !/^https:\/\/\S+$/.test(url.trim())} onClick={saveEdit}
-          aria-label="Salvar material">
-          {busy ? <Loader2 size={14} className="brq-spin" /> : <Save size={14} />} Salvar
-        </button>
-        <button type="button" className="ipw-secondary-action" disabled={busy} onClick={() => setEditing(false)}>Cancelar</button>
-      </div>
-    </div>
-  );
+  // O único botão do topo é o que destrava o passo de agora.
+  const spin = (avatar) => (busy ? <Loader2 size={14} className="brq-spin" /> : avatar);
+  let action = null;
+  if (canAsk && !track.delivered && !track.preparing && api.requestMaterial) {
+    action = (
+      <button type="button" className="ipw-primary-action brq-material-ask" disabled={busy} onClick={ask} aria-label={`Mandar o ${MATERIAL_BOT} fazer o material`}>
+        {spin(<BotAvatar name={MATERIAL_BOT} size={20} />)} {busy ? 'Mandando…' : `Mandar o ${MATERIAL_BOT} fazer o material`}
+      </button>
+    );
+  } else if (canAsk && track.preparing && api.requestMaterial) {
+    action = (
+      <button type="button" className="ipw-secondary-action" disabled={busy} onClick={ask}>
+        {spin(<RefreshCw size={14} />)} Mandar de novo
+      </button>
+    );
+  } else if (canAsk && next.nudge && api.requestSchedule) {
+    action = (
+      <button type="button" className="ipw-primary-action brq-material-ask" disabled={busy} onClick={nudgeSocial} aria-label="Cobrar o Social Media">
+        {spin(<BotAvatar name={SCHEDULING_BOT} size={20} />)} {next.tone === 'blocked' ? 'Resolvido, mandar de novo' : 'Cobrar o Social Media'}
+      </button>
+    );
+  }
+  const whoLabel = next.who === 'Victor' ? 'Sua vez' : next.who ? `Com o ${next.who}` : 'Pronto';
 
   return (
     <section className="brq-mat-card" aria-label="Material do Reels">
       <header className="brq-mat-header">
-        <BotAvatar name={MATERIAL_BOT} size={44} />
         <div className="brq-mat-title">
           <span className="brq-mat-eyebrow">Material do Reels</span>
-          <h3>{track.headline.text}</h3>
-          <small>Feito pelo {MATERIAL_BOT}. Quem comenta no Reels recebe esta página.</small>
+          <small>Quem comenta a palavra no Reels recebe a página do Notion por DM, pelo Gaio.</small>
         </div>
-        <span className={`brq-mat-pill is-${scheduled ? 'done' : track.headline.tone}`}>{pill}</span>
+        <span className={`brq-mat-pill is-${scheduled ? 'done' : next.tone}`}>{pill}</span>
       </header>
+
+      <section className={`brq-mat-next is-${scheduled ? 'done' : next.tone}`} aria-label="Próximo passo">
+        <span className="brq-mat-next-who-avatar">
+          {next.who === 'Victor' ? <span className="brq-mat-you"><Hand size={18} /></span>
+            : next.who ? <BotAvatar name={next.who} size={40} />
+              : <span className="brq-mat-you is-done"><Check size={18} /></span>}
+        </span>
+        <div className="brq-mat-next-text">
+          <span className="brq-mat-next-who">{whoLabel}</span>
+          <strong>{next.text}</strong>
+          {next.detail && <small>{next.who}: <q>{next.detail}</q></small>}
+          {track.preparing && !next.tone.match(/warn|blocked/) && <small>A tela atualiza sozinha.</small>}
+        </div>
+        {action && <div className="brq-mat-next-action">{action}</div>}
+        {note && <p className={`brq-material-note is-${note.tone}`} role={note.tone === 'ok' ? 'status' : 'alert'}>{note.text}</p>}
+      </section>
 
       <ol className="brq-mat-steps" aria-label="Andamento do material">
         {track.steps.map((st) => (
@@ -1391,88 +1510,77 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
         ))}
       </ol>
 
-      <div className="brq-mat-body">
-        <div className="brq-mat-panel">
-          <span className="brq-mat-panel-label">O material</span>
-          {m ? (
-            <>
-              <a className="brq-mat-notion" href={m.notion_url} target="_blank" rel="noreferrer noopener">
-                <span className="brq-mat-notion-icon"><FileText size={20} /></span>
-                <span>
-                  <strong>Abrir o material no Notion</strong>
-                  <small>{hostOf(m.notion_url)}</small>
-                </span>
-                <ExternalLink size={16} />
-              </a>
-              <div className="brq-mat-keyword">
-                <span>Palavra que a pessoa comenta</span>
-                <strong>{m.keyword || 'sem palavra-chave'}</strong>
-              </div>
-            </>
-          ) : (
-            <p className="brq-mat-empty">{track.preparing ? 'O link aparece aqui assim que o bot entregar.' : 'Ainda não tem material para este vídeo.'}</p>
-          )}
-          {canAsk && api.editMaterial && !editing && (
-            <button type="button" className="brq-mat-link-btn" onClick={openEdit} aria-label="Editar link ou palavra-chave">
-              <PenLine size={13} /> {m ? 'Editar link ou palavra-chave' : 'Já tenho o link'}
-            </button>
-          )}
-          {editing && editForm}
+      {m && (
+        <div className="brq-mat-row">
+          <a className="brq-mat-notion" href={m.notion_url} target="_blank" rel="noreferrer noopener" aria-label="Abrir o material no Notion">
+            <span className="brq-mat-notion-icon"><NotionLogo /></span>
+            <span className="brq-mat-notion-text">
+              <span className="brq-mat-notion-eyebrow">Material no Notion</span>
+              <strong>{notionTitle(m.notion_url) || 'Abrir o material'}</strong>
+              <small>{hostOf(m.notion_url)}</small>
+            </span>
+            <span className="brq-mat-notion-open">Abrir <ExternalLink size={14} /></span>
+          </a>
+          <div className="brq-mat-keyword">
+            <span>Palavra no comentário</span>
+            <strong>{m.keyword || 'sem palavra-chave'}</strong>
+          </div>
         </div>
+      )}
 
-        <div className="brq-mat-panel">
-          {m && canAsk && api.adjustMaterial ? (
-            <>
-              <label className="brq-mat-fix">
-                <span className="brq-mat-panel-label">Quer mudar algo? Peça a correção ao bot</span>
-                <textarea rows={4} maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)}
-                  aria-label="O que corrigir no material?"
-                  placeholder="Ex.: troca o prompt por um mais curto e coloca o link do repositório no topo" />
-              </label>
-              <div className="brq-mat-actions">
-                <button type="button" className="ipw-primary-action brq-material-ask" disabled={busy || !comment.trim()} onClick={sendFix}
-                  aria-label="Pedir correção ao bot">
-                  {busy ? <Loader2 size={14} className="brq-spin" /> : <BotAvatar name={MATERIAL_BOT} size={20} />}
-                  Pedir correção ao bot
-                </button>
-              </div>
-              <small className="brq-mat-hint">Ele ajusta a mesma página e entrega de novo. O texto você também pode mudar direto no Notion.</small>
-            </>
-          ) : track.preparing ? (
-            <>
-              <span className="brq-mat-panel-label">O bot está trabalhando</span>
-              <p className="brq-mat-empty"><Loader2 size={14} className="brq-spin" /> {track.headline.text} A tela atualiza sozinha.</p>
-              {canAsk && api.requestMaterial && (
+      <DmSection item={{ ...item, __reviewer: currentUser }} rule={rule} track={track} canAsk={canAsk} api={api} run={run} busy={busy} />
+
+      {canAsk && (api.adjustMaterial || api.editMaterial) && (
+        <details className="brq-mat-fold brq-mat-change">
+          <summary><PenLine size={13} /> Mudar o material</summary>
+          <div className="brq-mat-change-body">
+            {m && api.adjustMaterial && (
+              <>
+                <label className="brq-mat-fix">
+                  <span className="brq-mat-panel-label">Peça a correção ao {MATERIAL_BOT}</span>
+                  <textarea rows={3} maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)}
+                    aria-label="O que corrigir no material?"
+                    placeholder="Ex.: troca o prompt por um mais curto e coloca o link do repositório no topo" />
+                </label>
                 <div className="brq-mat-actions">
-                  <button type="button" className="ipw-secondary-action" disabled={busy} onClick={ask}>
-                    {busy ? <Loader2 size={14} className="brq-spin" /> : <RefreshCw size={14} />} Mandar de novo
+                  <button type="button" className="ipw-primary-action brq-material-ask" disabled={busy || !comment.trim()} onClick={sendFix}
+                    aria-label="Pedir correção ao bot">
+                    {spin(<BotAvatar name={MATERIAL_BOT} size={20} />)} Pedir correção ao bot
                   </button>
                 </div>
-              )}
-            </>
-          ) : (
-            <>
-              <span className="brq-mat-panel-label">Próximo passo</span>
-              <p className="brq-mat-empty">O {MATERIAL_BOT} monta no Notion os links do que aparece no vídeo e um passo a passo, e devolve o link para cá.</p>
-              {canAsk && api.requestMaterial && (
+                <small className="brq-mat-hint">Ele ajusta a mesma página e entrega de novo. O texto você também pode mudar direto no Notion.</small>
+              </>
+            )}
+            {api.editMaterial && !editing && (
+              <button type="button" className="brq-mat-link-btn" onClick={openEdit} aria-label="Editar link ou palavra-chave">
+                <PenLine size={13} /> {m ? 'Editar link ou palavra-chave' : 'Já tenho o link'}
+              </button>
+            )}
+            {editing && (
+              <div className="brq-mat-form">
+                <label>
+                  <span>Link do Notion</span>
+                  <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.notion.so/…" />
+                </label>
+                <label>
+                  <span>Palavra-chave</span>
+                  <input type="text" maxLength={60} value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="Ex.: RETROSPECTIVA" />
+                </label>
                 <div className="brq-mat-actions">
-                  <button type="button" className="ipw-primary-action brq-material-ask" disabled={busy} onClick={ask}
-                    aria-label={`Mandar o ${MATERIAL_BOT} fazer o material`}>
-                    {busy ? <Loader2 size={14} className="brq-spin" /> : <BotAvatar name={MATERIAL_BOT} size={20} />}
-                    {busy ? 'Mandando…' : `Mandar o ${MATERIAL_BOT} fazer o material`}
+                  <button type="button" className="ipw-primary-action" disabled={busy || !/^https:\/\/\S+$/.test(url.trim())} onClick={saveEdit}
+                    aria-label="Salvar material">
+                    {spin(<Save size={14} />)} Salvar
                   </button>
+                  <button type="button" className="ipw-secondary-action" disabled={busy} onClick={() => setEditing(false)}>Cancelar</button>
                 </div>
-              )}
-            </>
-          )}
-          {note && <p className={`brq-material-note is-${note.tone}`} role={note.tone === 'ok' ? 'status' : 'alert'}>{note.text}</p>}
-        </div>
-      </div>
-
-      <DmSection item={{ ...item, __reviewer: currentUser }} rule={rule} track={track} scheduled={scheduled} canAsk={canAsk} api={api} run={run} busy={busy} />
+              </div>
+            )}
+          </div>
+        </details>
+      )}
 
       {history.length > 0 && (
-        <details className="brq-mat-history" open>
+        <details className="brq-mat-fold brq-mat-history">
           <summary><History size={13} /> Histórico do material</summary>
           <ol aria-label="Histórico do material">
             {history.map((h, i) => (
@@ -1482,6 +1590,7 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
                   <strong>{h.who}</strong> {h.text}
                   {h.quote && <>: <q>{h.quote}</q></>}
                   {h.keyword && <> · <em>{h.keyword}</em></>}
+                  {h.times > 1 && <> · {h.times} vezes</>}
                   {h.extra && <> · {h.extra}</>}
                 </span>
               </li>

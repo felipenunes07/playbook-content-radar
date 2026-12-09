@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <defs>
+    <radialGradient id="body" cx=".42" cy=".38" r=".75">
+      <stop offset="0" stop-color="#f58ae0"/>
+      <stop offset=".55" stop-color="#e059c6"/>
+      <stop offset="1" stop-color="#b8329f"/>
+    </radialGradient>
+    <radialGradient id="eye" cx=".4" cy=".35" r=".8">
+      <stop offset="0" stop-color="#fffaf0"/>
+      <stop offset="1" stop-color="#e9dcc4"/>
+    </radialGradient>
+    <filter id="fuzz" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="2" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="2.2"/>
+    </filter>
+  </defs>
+  <path filter="url(#fuzz)" fill="url(#body)" d="M80 22c7 0 12 4 16 11l42 76c8 15-1 29-18 29H40c-17 0-26-14-18-29l42-76c4-7 9-11 16-11z"/>
+  <ellipse cx="62" cy="104" rx="6.5" ry="11" transform="rotate(-24 62 104)" fill="url(#eye)"/>
+  <ellipse cx="98" cy="104" rx="6.5" ry="11" transform="rotate(24 98 104)" fill="url(#eye)"/>
+</svg>

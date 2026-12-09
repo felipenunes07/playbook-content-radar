@@ -186,6 +186,8 @@ export function queueOf(row: { id?: string; status: string; content_kind: string
 const NOTE_MIMES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 export const MAX_NOTE_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_NOTE = 1_000;
+const MAX_DM_TEXT = 1_000;
+const MAX_DM_REPLY = 500;
 const notePathOf = (itemId: string) => new RegExp(`^edit-notes/${itemId}/[0-9a-f-]{36}\\.(png|jpg|webp)$`);
 export type EditNoteRow = {
   id: string; version: number; at_seconds: number | null; comment: string; author: string; image_path: string | null; created_at: string;
@@ -300,7 +302,7 @@ export type RoomRequest =
   | { action: 'reopen_edit'; id: string; reviewer: string }
   | { action: 'request_material'; id: string; reviewer: string }
   | { action: 'adjust_material'; id: string; reviewer: string; comment: string }
-  | { action: 'approve_dm'; id: string; reviewer: string }
+  | { action: 'approve_dm'; id: string; reviewer: string; dm_text?: string; comment_reply?: string | null }
   | { action: 'adjust_dm'; id: string; reviewer: string; comment: string }
   | { action: 'request_schedule'; id: string; reviewer: string }
   | { action: 'edit_material'; id: string; reviewer: string; notion_url: string; keyword: string | null }
@@ -325,7 +327,7 @@ const FIELDS: Record<string, string[]> = {
   reopen_edit: ['id', 'reviewer'],
   request_material: ['id', 'reviewer'],
   adjust_material: ['id', 'reviewer', 'comment'],
-  approve_dm: ['id', 'reviewer'],
+  approve_dm: ['id', 'reviewer', 'dm_text', 'comment_reply'],
   adjust_dm: ['id', 'reviewer', 'comment'],
   request_schedule: ['id', 'reviewer'],
   edit_material: ['id', 'reviewer', 'notion_url', 'keyword'],
@@ -497,8 +499,20 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     return { action, id: uuid(body.id), version: currentVersion(body.version), reviewer: reviewerOf(body) };
   }
 
-  if (action === 'reopen_edit' || action === 'request_material' || action === 'request_schedule' || action === 'approve_dm') {
+  if (action === 'reopen_edit' || action === 'request_material' || action === 'request_schedule') {
     return { action, id: uuid(body.id), reviewer: reviewerOf(body) };
+  }
+
+  // Aprovar a DM, com o texto que o Victor editou no hub se veio.
+  if (action === 'approve_dm') {
+    const base = { action, id: uuid(body.id), reviewer: reviewerOf(body) } as const;
+    if (body.dm_text === undefined) return base;
+    const dm_text = typeof body.dm_text === 'string' ? body.dm_text.trim() : '';
+    if (!dm_text) throw new RoomError('Escreva a mensagem da DM');
+    if (dm_text.length > MAX_DM_TEXT) throw new RoomError(`A DM passa de ${MAX_DM_TEXT} caracteres`);
+    const reply = typeof body.comment_reply === 'string' ? body.comment_reply.trim() : '';
+    if (reply.length > MAX_DM_REPLY) throw new RoomError(`A resposta ao comentário passa de ${MAX_DM_REPLY} caracteres`);
+    return { ...base, dm_text, comment_reply: reply || null };
   }
 
   if (action === 'adjust_dm') {
@@ -1736,14 +1750,16 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       const rule = deps.getAutomation ? await deps.getAutomation(item!.id) : null;
       if (!rule) return fail(409, 'O Social Media ainda não montou a regra do Gaio deste vídeo', 'no_automation');
       const approve = req.action === 'approve_dm';
-      const comment = req.action === 'adjust_dm' ? req.comment : null;
+      // Texto editado no hub: o Social Media troca no Gaio exatamente por este antes de ligar.
+      const edited = req.action === 'approve_dm' && req.dm_text !== undefined ? { dm_text: req.dm_text, comment_reply: req.comment_reply ?? null } : null;
+      const comment = req.action === 'adjust_dm' ? req.comment : edited?.dm_text ?? null;
       const event = approve ? DM_APPROVED_EVENT : DM_ADJUST_EVENT;
       const sent = await notifyBotWhy(deps, SCHEDULING_BOT, {
         type: event, event, timestamp: new Date().toISOString(), item_id: item!.id, code: item!.code,
         content_kind: item!.content_kind, title: item!.title, version: item!.version,
-        tool: rule.tool, workflow_id: rule.workflow_id, keyword: rule.keyword, dm_text: rule.dm_text,
-        button_label: rule.button_label, button_url: rule.button_url, comment_reply: rule.comment_reply, scope: rule.scope,
-        ...(approve ? { approved_by: req.reviewer } : { comment, asked_by: req.reviewer }),
+        tool: rule.tool, workflow_id: rule.workflow_id, keyword: rule.keyword, dm_text: edited?.dm_text ?? rule.dm_text,
+        button_label: rule.button_label, button_url: rule.button_url, comment_reply: edited ? edited.comment_reply : rule.comment_reply, scope: rule.scope,
+        ...(approve ? { approved_by: req.reviewer, ...(edited ? { edited_by_victor: true } : {}) } : { comment, asked_by: req.reviewer }),
       } as unknown as ApprovedPayload);
       await logMaterial(deps, { item_id: item!.id, kind: approve ? 'dm_aprovada' : 'dm_ajuste', actor: req.reviewer, comment, notified: sent.ok, notify_error: sent.reason });
       return { status: 200, body: notifiedBody(sent) };

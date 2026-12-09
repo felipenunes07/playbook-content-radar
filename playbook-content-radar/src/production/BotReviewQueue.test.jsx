@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import BotReviewQueue from './BotReviewQueue.jsx';
+import BotReviewQueue, { notionTitle } from './BotReviewQueue.jsx';
 import IdeaProductionWorkspace from './IdeaProductionWorkspace.jsx';
 import { RoomApiError } from './productionRoomApi.js';
 
@@ -153,8 +153,10 @@ describe('BotReviewQueue', () => {
     // O que mudou: versão anterior ao lado da atual, com o comentário que pediu a mudança.
     const diff = within(dialog).getByRole('region', { name: 'O que mudou' });
     expect(within(diff).getByText(/Corta os 3 primeiros segundos/)).toBeInTheDocument();
-    expect(within(diff).getByText('Legenda velha')).toBeInTheDocument();
-    expect(within(diff).getByText('Legenda nova')).toBeInTheDocument();
+    // Texto: um bloco só; o que ficou igual sem marca, o que saiu riscado e o que entrou destacado.
+    expect(within(diff).getByText('velha', { selector: 'del' })).toBeInTheDocument();
+    expect(within(diff).getByText('nova', { selector: 'ins' })).toBeInTheDocument();
+    expect(within(diff).queryByText(/Legenda/, { selector: 'del, ins' })).not.toBeInTheDocument();
     expect(within(diff).getAllByTestId('bot-video').map((v) => v.getAttribute('src'))).toEqual(['https://signed/velho.mp4', 'https://signed/final.mp4']);
   });
 
@@ -1374,7 +1376,9 @@ describe('Fase Material (Instagram Magnet)', () => {
     approveDm: vi.fn(async () => ({ ok: true, notified: true })),
     adjustDm: vi.fn(async () => ({ ok: true, notified: true })),
   });
-  const MAT = { notion_url: 'https://playbook.notion.site/r03', keyword: 'CURSOR', version: 2, delivered_at: '2026-12-09T15:00:00Z', delivered_by: 'Instagram Magnet' };
+  // Entregue há 1 min: o Social Media acabou de ser avisado.
+  const MAT = { notion_url: 'https://playbook.notion.site/r03', keyword: 'CURSOR', version: 2, delivered_at: new Date(Date.now() - 60_000).toISOString(), delivered_by: 'Instagram Magnet' };
+  const openFold = (block, name) => fireEvent.click(within(block).getByText(name, { selector: 'summary' }));
 
   it('a aba Material vem depois de Aprovado, com a contagem, e pede a fila material', async () => {
     const api = aprovado(null);
@@ -1431,6 +1435,7 @@ describe('Fase Material (Instagram Magnet)', () => {
     api.requestMaterial = vi.fn(async () => ({ ok: true, notified: false, notify_error: 'O bot não respondeu em 20 s' }));
     render(<BotReviewQueue api={api} currentUser="Felipe" />);
     const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    openFold(block, 'Histórico do material');
     expect(within(block).getByRole('list', { name: 'Histórico do material' })).toHaveTextContent('o bot não respondeu (HTTP 409: Rotina ocupada)');
     fireEvent.click(within(block).getByRole('button', { name: /Mandar de novo/ }));
     expect(await within(block).findByText(/Motivo: O bot não respondeu em 20 s/)).toBeInTheDocument();
@@ -1441,8 +1446,10 @@ describe('Fase Material (Instagram Magnet)', () => {
     const det = await openCard('R03 reels');
     const block = within(det).getByRole('region', { name: 'Material do Reels' });
     expect(within(block).getByRole('link', { name: /Abrir o material no Notion/ })).toHaveAttribute('href', 'https://playbook.notion.site/r03');
+    expect(notionTitle('https://playbooklab.notion.site/Claude-Wrapped-a-sua-retrospectiva-do-ano-no-Claude-431f8d62b79a81e2bc9ccc322f9c4ad0'))
+      .toBe('Claude Wrapped a sua retrospectiva do ano no Claude');
     expect(block).toHaveTextContent(/CURSOR/);
-    expect(block).toHaveTextContent(/Material entregue\. O Social Media monta a DM no Gaio e agenda\./);
+    expect(within(block).getByRole('region', { name: 'Próximo passo' })).toHaveTextContent(/O Social Media está montando a DM no Gaio\./);
     expect(within(block).queryByRole('button', { name: 'Mandar o Instagram Magnet fazer o material' })).not.toBeInTheDocument();
     const steps = within(block).getByRole('list', { name: 'Andamento do material' });
     expect(within(steps).getAllByRole('listitem').map((li) => li.dataset.state)).toEqual(['done', 'done', 'done', 'now', 'todo']);
@@ -1455,20 +1462,31 @@ describe('Fase Material (Instagram Magnet)', () => {
     reported_by: 'Social Media', updated_at: '2026-12-09T16:00:00Z',
   };
 
-  it('DM no Gaio: sem regra, manda o Social Media montar e agendar', async () => {
-    const api = aprovado(MAT);
+  it('DM no Gaio: recém-entregue, o topo diz que o Social Media está montando e não tem botão para mandar de novo', async () => {
+    render(<BotReviewQueue api={aprovado(MAT)} currentUser="Felipe" />);
+    const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    const next = within(block).getByRole('region', { name: 'Próximo passo' });
+    expect(next).toHaveTextContent('Social Media');
+    expect(within(block).queryByRole('button', { name: /Cobrar o Social Media/ })).not.toBeInTheDocument();
+    expect(within(block).queryByRole('region', { name: 'Resposta automática no Gaio' })).not.toBeInTheDocument();
+  });
+
+  it('DM no Gaio: Social Media parado há 10 min, cobra pelo topo e o aviso aparece ali', async () => {
+    const api = aprovado({ ...MAT, delivered_at: new Date(Date.now() - 11 * 60_000).toISOString() });
     render(<BotReviewQueue api={api} currentUser="Felipe" />);
-    const dm = within(await openCard('R03 reels')).getByRole('region', { name: 'Resposta automática no Gaio' });
-    expect(dm).toHaveTextContent(/ainda não contou como montou a DM/);
-    fireEvent.click(within(dm).getByRole('button', { name: 'Mandar o Social Media montar a DM e agendar' }));
+    const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    const next = within(block).getByRole('region', { name: 'Próximo passo' });
+    expect(next).toHaveTextContent(/O Social Media ainda não respondeu\. Cobre de novo\./);
+    fireEvent.click(within(next).getByRole('button', { name: 'Cobrar o Social Media' }));
     await waitFor(() => expect(api.requestSchedule).toHaveBeenCalledWith({ id: REELS, reviewer: 'Felipe' }));
+    expect(await within(next).findByText(/Social Media avisado às \d\d:\d\d/)).toBeInTheDocument();
   });
 
   it('DM no Gaio: prévia com o comentário, a resposta e a DM com o nome; avisos; aprovar e pedir mudança', async () => {
     const api = aprovado(MAT, { automation: REGRA });
     render(<BotReviewQueue api={api} currentUser="Victor" />);
     const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
-    expect(block).toHaveTextContent(/A DM está montada no Gaio\. Confira a prévia e aprove para ligar\./);
+    expect(within(block).getByRole('region', { name: 'Próximo passo' })).toHaveTextContent(/Sua vez: confira a DM do Gaio e aprove\./);
     const dm = within(block).getByRole('region', { name: 'Resposta automática no Gaio' });
     const phone = within(dm).getByLabelText('Prévia da DM no Instagram');
     expect(phone).toHaveTextContent('maria.silva CURSOR');
@@ -1478,9 +1496,36 @@ describe('Fase Material (Instagram Magnet)', () => {
     expect(within(dm).getByRole('list', { name: 'Pontos de atenção da DM' })).toHaveTextContent(/qualquer post/);
     fireEvent.click(within(dm).getByRole('button', { name: 'Aprovar a DM e ligar no Gaio' }));
     await waitFor(() => expect(api.approveDm).toHaveBeenCalledWith({ id: REELS, reviewer: 'Victor' }));
+    fireEvent.click(within(dm).getByRole('button', { name: 'Pedir mudança ao Social Media' }));
     fireEvent.change(within(dm).getByRole('textbox', { name: 'O que mudar na DM?' }), { target: { value: 'Fala do prompt pronto' } });
-    fireEvent.click(within(dm).getByRole('button', { name: 'Pedir mudança na DM ao Social Media' }));
+    fireEvent.click(within(dm).getByRole('button', { name: 'Mandar o pedido ao Social Media' }));
     await waitFor(() => expect(api.adjustDm).toHaveBeenCalledWith({ id: REELS, reviewer: 'Victor', comment: 'Fala do prompt pronto' }));
+  });
+
+  it('DM no Gaio: o Victor edita o texto, vê a prévia mudar e salva já ligando', async () => {
+    const api = aprovado(MAT, { automation: REGRA });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const dm = within(await openCard('R03 reels')).getByRole('region', { name: 'Resposta automática no Gaio' });
+    fireEvent.click(within(dm).getByRole('button', { name: 'Editar o texto' }));
+    const texto = within(dm).getByRole('textbox', { name: 'Texto da DM' });
+    expect(texto).toHaveValue('Oi, {{first_name}}! Aqui está o material.');
+    fireEvent.change(texto, { target: { value: 'Oi, {{first_name}}! Tá aqui o que eu mostrei no vídeo.' } });
+    fireEvent.change(within(dm).getByRole('textbox', { name: 'Resposta no comentário' }), { target: { value: 'Te mandei no Direct!' } });
+    expect(within(dm).getByLabelText('Prévia da DM no Instagram')).toHaveTextContent('Oi, Maria! Tá aqui o que eu mostrei no vídeo.');
+    fireEvent.click(within(dm).getByRole('button', { name: 'Salvar e ligar no Gaio' }));
+    await waitFor(() => expect(api.approveDm).toHaveBeenCalledWith({
+      id: REELS, reviewer: 'Victor', dm_text: 'Oi, {{first_name}}! Tá aqui o que eu mostrei no vídeo.', comment_reply: 'Te mandei no Direct!',
+    }));
+  });
+
+  it('DM no Gaio: texto editado sem o nome da pessoa avisa antes de salvar', async () => {
+    render(<BotReviewQueue api={aprovado(MAT, { automation: REGRA })} currentUser="Victor" />);
+    const dm = within(await openCard('R03 reels')).getByRole('region', { name: 'Resposta automática no Gaio' });
+    fireEvent.click(within(dm).getByRole('button', { name: 'Editar o texto' }));
+    fireEvent.change(within(dm).getByRole('textbox', { name: 'Texto da DM' }), { target: { value: 'Aqui está.' } });
+    expect(within(dm).getByRole('list', { name: 'Pontos de atenção da DM' })).toHaveTextContent(/não chama a pessoa pelo nome/);
+    fireEvent.change(within(dm).getByRole('textbox', { name: 'Texto da DM' }), { target: { value: '  ' } });
+    expect(within(dm).getByRole('button', { name: 'Salvar e ligar no Gaio' })).toBeDisabled();
   });
 
   it('DM no Gaio: avisa quando o link ou a palavra não batem com o material e quando falta o nome', async () => {
@@ -1508,10 +1553,12 @@ describe('Fase Material (Instagram Magnet)', () => {
     expect(now).toHaveTextContent('Preparando');
   });
 
-  it('pedir correção: a caixa já está à vista; escreve, manda ao bot e recarrega', async () => {
+  it('pedir correção: fica em "Mudar o material"; escreve, manda ao bot e recarrega', async () => {
     const api = aprovado(MAT);
     render(<BotReviewQueue api={api} currentUser="Victor" />);
     const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    expect(block.querySelector('details.brq-mat-change').open).toBe(false);
+    openFold(block, 'Mudar o material');
     const box = within(block).getByRole('textbox', { name: 'O que corrigir no material?' });
     expect(within(block).getByRole('button', { name: 'Pedir correção ao bot' })).toBeDisabled();
     fireEvent.change(box, { target: { value: 'Troca o prompt por um mais curto' } });
@@ -1525,6 +1572,7 @@ describe('Fase Material (Instagram Magnet)', () => {
     const api = aprovado(MAT);
     render(<BotReviewQueue api={api} currentUser="Victor" />);
     const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    openFold(block, 'Mudar o material');
     fireEvent.click(within(block).getByRole('button', { name: 'Editar link ou palavra-chave' }));
     const link = within(block).getByRole('textbox', { name: 'Link do Notion' });
     expect(link).toHaveValue('https://playbook.notion.site/r03');
@@ -1541,11 +1589,30 @@ describe('Fase Material (Instagram Magnet)', () => {
     ] });
     render(<BotReviewQueue api={api} currentUser="Victor" />);
     const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    expect(block.querySelector('details.brq-mat-history').open).toBe(false);
+    openFold(block, 'Histórico do material');
     const hist = within(block).getByRole('list', { name: 'Histórico do material' });
     expect(within(hist).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
       expect.stringMatching(/Felipe pediu correção.*Troca o prompt/),
       expect.stringMatching(/Instagram Magnet entregou.*CURSOR/),
       expect.stringMatching(/Victor pediu o material/),
+    ]);
+  });
+
+  it('histórico: cliques repetidos viram uma linha só', async () => {
+    const agendar = (actor, at) => ({ kind: 'agendar', actor, comment: null, notion_url: null, keyword: null, notified: true, created_at: at });
+    const api = aprovado(MAT, { material_events: [
+      agendar('Victor', '2026-12-09T15:39:33Z'), agendar('Felipe', '2026-12-09T15:39:53Z'),
+      agendar('Victor', '2026-12-09T16:09:50Z'), agendar('Victor', '2026-12-09T16:10:02Z'),
+    ] });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    openFold(block, 'Histórico do material');
+    const rows = within(within(block).getByRole('list', { name: 'Histórico do material' })).getAllByRole('listitem').map((li) => li.textContent);
+    expect(rows).toEqual([
+      expect.stringMatching(/Victor mandou o Social Media agendar · 2 vezes/),
+      expect.stringMatching(/Felipe mandou o Social Media agendar$/),
+      expect.stringMatching(/Victor mandou o Social Media agendar$/),
     ]);
   });
 });

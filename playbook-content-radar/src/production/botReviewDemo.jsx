@@ -151,7 +151,7 @@ function seed() {
     item_id: ids.reels, version: 1, created_by: 'Reels Editor', created_at: ago(20),
     snapshot: {
       title: 'R03 - O que muda no Cursor 3 (Reels)', script: null, publish_date: '2026-12-10',
-      caption: 'O Cursor 3 chegou. Vem ver o que mudou!\n\nLink na bio.',
+      caption: 'O Cursor 3 agora edita o repositório inteiro. Testei por uma semana: o que melhorou e onde ainda erra.\n\nLink na bio.',
       source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }],
       attachments: [stored('items/r03/v1/rascunho.mp4', MP4, { kind: 'video', mime: 'video/mp4', order: 0 })],
     },
@@ -368,16 +368,16 @@ export function createDemoRoomApi() {
     const at = new Date().toISOString();
     db.materials[id] = { notion_url: 'https://www.notion.so/exemplo-material', keyword: 'CURSOR', version: 2, delivered_at: at, delivered_by: 'Instagram Magnet' };
     db.materialEvents.push({ item_id: id, kind: 'entregue', actor: 'Instagram Magnet', comment: null, notion_url: db.materials[id].notion_url, keyword: 'CURSOR', notified: null, created_at: at });
-    demoGaio(id, 'rascunho', 'Oi, {{first_name}}! Que bom que você comentou. Aqui está o material do vídeo, com o link e o passo a passo pra testar hoje:');
+    demoGaio(id, 'rascunho', 'Oi, {{first_name}}! Tá aqui o que eu mostrei no vídeo: o link oficial, o passo a passo e o prompt pronto pra colar. Me conta se rodou aí!');
   }, 4000);
   // O "Social Media" da demonstração monta a regra no Gaio 3 s depois e a liga quando o Victor aprova.
-  const demoGaio = (id, status, dmText) => setTimeout(() => {
+  const demoGaio = (id, status, dmText, reply) => setTimeout(() => {
     const m = db.materials[id];
     if (!m) return;
     const prev = db.automations[id];
     db.automations[id] = {
       tool: 'Gaio', workflow_id: 'wf-demo', keyword: m.keyword, dm_text: dmText ?? prev?.dm_text, button_label: 'Abrir material',
-      button_url: m.notion_url, comment_reply: 'Te mandei no direct!', scope: status === 'ligado' ? 'post' : 'qualquer_post', status,
+      button_url: m.notion_url, comment_reply: reply !== undefined ? reply : (prev?.comment_reply ?? 'Te mandei no Direct!'), scope: status === 'ligado' ? 'post' : 'qualquer_post', status,
       reported_by: 'Social Media', updated_at: new Date().toISOString(),
     };
     db.materialEvents.push({ item_id: id, kind: 'automacao', actor: 'Social Media', comment: status, notion_url: null, keyword: m.keyword, notified: null, created_at: new Date().toISOString() });
@@ -423,7 +423,7 @@ export function createDemoRoomApi() {
     },
     approveDm: async (payload) => {
       const res = await call({ action: 'approve_dm', ...payload });
-      demoGaio(payload.id, 'ligado');
+      demoGaio(payload.id, 'ligado', payload.dm_text, payload.dm_text === undefined ? undefined : payload.comment_reply);
       return res;
     },
     adjustDm: async (payload) => {

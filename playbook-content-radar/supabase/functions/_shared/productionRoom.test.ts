@@ -572,6 +572,23 @@ describe('handleRoom', () => {
       expect(await call({ action: 'approve_dm', id: ID, reviewer: 'Victor' }, semRegra)).toMatchObject({ status: 409, body: { code: 'no_automation' } });
     });
 
+    it('approve_dm com o texto editado no hub: o Social Media recebe o texto exato e o histórico guarda', async () => {
+      const add = vi.fn(async () => undefined);
+      const deps = fakeDeps({ webhooks: hooks, addMaterialEvent: add, getItem: vi.fn(async () => row({ status: 'Aprovado' })), getAutomation: vi.fn(async () => AUTO) });
+      const ok = await call({ action: 'approve_dm', id: ID, reviewer: 'Victor', dm_text: '  Oi, {{first_name}}! Tá aqui o que eu mostrei.  ', comment_reply: ' Te mandei no Direct! ' }, deps);
+      expect(ok.status).toBe(200);
+      expect(sent(deps, URL_SOC)[0]).toMatchObject({
+        event: 'dm_aprovada', edited_by_victor: true, dm_text: 'Oi, {{first_name}}! Tá aqui o que eu mostrei.', comment_reply: 'Te mandei no Direct!', approved_by: 'Victor',
+      });
+      expect(add).toHaveBeenCalledWith({ item_id: ID, kind: 'dm_aprovada', actor: 'Victor', comment: 'Oi, {{first_name}}! Tá aqui o que eu mostrei.', notified: true, notify_error: null });
+      // Resposta pública apagada vira null; texto vazio ou longo demais dá 400.
+      await call({ action: 'approve_dm', id: ID, reviewer: 'Victor', dm_text: 'Oi!', comment_reply: '  ' }, deps);
+      expect(sent(deps, URL_SOC)[1]).toMatchObject({ dm_text: 'Oi!', comment_reply: null, edited_by_victor: true });
+      expect((await call({ action: 'approve_dm', id: ID, reviewer: 'Victor', dm_text: '   ' }, deps)).status).toBe(400);
+      expect((await call({ action: 'approve_dm', id: ID, reviewer: 'Victor', dm_text: 'x'.repeat(1001) }, deps)).status).toBe(400);
+      expect((await call({ action: 'approve_dm', id: ID, reviewer: 'Victor', dm_text: 'Oi', comment_reply: 'x'.repeat(501) }, deps)).status).toBe(400);
+    });
+
     it('get: traz o andamento do Social Media separado', async () => {
       const deps = fakeDeps({
         getItem: vi.fn(async () => row({ status: 'Aprovado' })),

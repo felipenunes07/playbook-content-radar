@@ -6,8 +6,12 @@ import showrunner from '../assets/bots/showrunner.webp';
 import carrosselTwitter from '../assets/bots/carrossel-twitter.webp';
 import reelsAvatar from '../assets/bots/reels-avatar.webp';
 import reelsEditor from '../assets/bots/reels-editor.webp';
+import socialMedia from '../assets/bots/social-media.webp';
+import instagramMagnet from '../assets/bots/instagram-magnet.svg';
 
 const AVATARS = [
+  [/instagram\s*magnet/i, instagramMagnet],
+  [/social/i, socialMedia],
   [/showrunner/i, showrunner],
   [/carrossel|twitter|tweet/i, carrosselTwitter],
   [/avatar/i, reelsAvatar],
