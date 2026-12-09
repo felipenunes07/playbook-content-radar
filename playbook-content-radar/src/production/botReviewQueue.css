@@ -571,3 +571,5 @@
 .idea-production-workspace.brq .ipw-inspector-title .brq-journey{margin:6px 0 8px}
 .idea-production-workspace.brq .brq-approved-script{display:grid;gap:10px;justify-items:start}
 .idea-production-workspace.brq .brq-approved-script p{margin:0;max-height:220px;overflow:auto;white-space:pre-wrap;font-size:13px;line-height:1.55;color:var(--linkedin-dark-gray)}
+.idea-production-workspace.brq .brq-reset-row{display:flex;justify-content:flex-end;padding:8px 20px 0}
+.idea-production-workspace.brq .brq-reset-btn{display:inline-flex;align-items:center;gap:6px}

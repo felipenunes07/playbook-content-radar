@@ -352,6 +352,65 @@ describe('handleRoom', () => {
     expect(res.body.parent).toMatchObject({ id: PARENT, script: 'Gancho: hackers de IA' });
   });
 
+  describe('voltar para Gravação', () => {
+    const VIDEO = '77777777-7777-4777-8777-777777777777';
+    const rot = () => row({ id: PARENT, content_kind: 'roteiro', origin_bot: 'Showrunner', status: 'Aprovado', parent_id: null });
+    const facets = (videoVersion: number) => [
+      { id: PARENT, status: 'Aprovado', content_kind: 'roteiro', origin_bot: 'Showrunner', platform: 'Instagram', parent_id: null, version: 2 },
+      { id: VIDEO, status: 'Aguardando Victor', content_kind: 'reels_editado', origin_bot: 'Reels Editor', platform: 'Instagram', parent_id: PARENT, version: videoVersion },
+    ];
+    const listed = async (videoVersion: number, requested: string[]) => {
+      const deps = fakeDeps({
+        listItems: vi.fn(async () => [rot(), row({ id: VIDEO, parent_id: PARENT, version: videoVersion })]),
+        facetRows: vi.fn(async () => facets(videoVersion)),
+        recordedItemIds: vi.fn(async () => requested),
+        recordingResets: vi.fn(async () => [{ source_item_id: PARENT, video_version: 1, reset_at: '2026-12-09T10:00:00Z' }]),
+      });
+      const res = await call({ action: 'list' }, deps);
+      return { items: (res.body.items as Array<{ id: string; journey: string }>).map((i) => [i.id, i.journey]), facets: res.body.facets };
+    };
+
+    it('depois de voltar, o roteiro aparece na Gravação e o vídeo antigo some', async () => {
+      const { items, facets: f } = await listed(1, []);
+      expect(items).toEqual([[PARENT, 'gravacao']]);
+      expect(f).toMatchObject({ total: 1, to_record: 1 });
+    });
+
+    it('gravou de novo: o roteiro fica em Edição até o vídeo novo chegar', async () => {
+      expect((await listed(1, [PARENT])).items).toEqual([[PARENT, 'edicao']]);
+    });
+
+    it('o Reels Editor entregou a versão nova: o vídeo volta a ser o card', async () => {
+      expect((await listed(2, [PARENT])).items).toEqual([[VIDEO, 'video']]);
+    });
+
+    it('reset_recording: grava a volta e avisa o Reels Editor para parar a edição', async () => {
+      const reset = { id: 'rs-1', source_item_id: PARENT, code: 'R08', title: 'R08 Strix', request_id: 'req-9', video_item_id: VIDEO, video_version: 1, reset_by: 'Victor', reset_at: '2026-12-09T10:00:00Z' };
+      const deps = fakeDeps({
+        resetRecording: vi.fn(async () => reset),
+        webhooks: { 'Reels Editor': { url: 'https://hooks.test/reels', secret: 'whsec_' + btoa('segredo-do-reels-editor-123') } },
+      });
+      const res = await call({ action: 'reset_recording', item_id: PARENT, reviewer: 'Victor' }, deps);
+      expect(res.status).toBe(200);
+      expect(deps.resetRecording).toHaveBeenCalledWith({ item_id: PARENT, reviewer: 'Victor' });
+      expect(res.body).toMatchObject({ ok: true, notified: true, reset: { code: 'R08' } });
+      const body = JSON.parse((deps.postWebhook as any).mock.calls[0][1].body);
+      expect(body).toMatchObject({ type: 'gravacao_cancelada', event: 'gravacao_cancelada', request_id: 'req-9', code: 'R08', title: 'R08 Strix', reset_by: 'Victor' });
+    });
+
+    it('reset_recording: sem pedido aberto (só o vídeo) não avisa ninguém; erro do banco vira 409', async () => {
+      const deps = fakeDeps({ resetRecording: vi.fn(async () => ({ source_item_id: PARENT, code: 'R08', request_id: null })) });
+      const res = await call({ action: 'reset_recording', item_id: PARENT, reviewer: 'Victor' }, deps);
+      expect(res.body).toMatchObject({ ok: true, notified: false });
+      expect(deps.postWebhook).not.toHaveBeenCalled();
+      const travado = fakeDeps({ resetRecording: vi.fn(async () => { throw { code: '55000', message: 'o vídeo deste roteiro já está agendado ou publicado' }; }) });
+      const r2 = await call({ action: 'reset_recording', item_id: PARENT, reviewer: 'Victor' }, travado);
+      expect(r2.status).toBe(409);
+      expect(r2.body.error).toMatch(/agendado/);
+      await expect(call({ action: 'reset_recording', item_id: PARENT, reviewer: 'Junior' }, deps)).resolves.toMatchObject({ status: 403 });
+    });
+  });
+
   it('list vazia não consulta revisões nem assina nada', async () => {
     const deps = fakeDeps();
     const res = await call({ action: 'list' }, deps);

@@ -26,6 +26,7 @@ import {
   type NewsRow,
   type ProgressRow,
   type RequestRow,
+  type ResetResult,
   type RoomDeps,
 } from '../_shared/productionRoom.ts';
 import { IDEA_FEED_COLUMNS, type IdeaFeedRow, type SavedIdeaRequest } from '../_shared/ideaRequests.ts';
@@ -55,7 +56,7 @@ function deps(): RoomDeps {
       return (data ?? []) as ItemRow[];
     },
     async facetRows() {
-      const { data, error } = await items().select('id, status, content_kind, origin_bot, platform, parent_id').not('origin_bot', 'is', null);
+      const { data, error } = await items().select('id, status, content_kind, origin_bot, platform, parent_id, version').not('origin_bot', 'is', null);
       if (error) throw error;
       return data ?? [];
     },
@@ -123,17 +124,21 @@ function deps(): RoomDeps {
       if (error) throw error;
       return data as ItemRow;
     },
+    // Só os pedidos abertos ao Reels Editor; o vídeo entregue entra pela recordingView (facetRows).
     async recordedItemIds() {
-      const [requests, delivered] = await Promise.all([
-        client.from('content_production_requests').select('source_item_id').eq('target_kind', RECORDING_KIND),
-        items().select('parent_id').eq('content_kind', RECORDING_KIND).not('parent_id', 'is', null),
-      ]);
-      if (requests.error) throw requests.error;
-      if (delivered.error) throw delivered.error;
-      return [
-        ...(requests.data ?? []).map((r: { source_item_id: string }) => r.source_item_id),
-        ...(delivered.data ?? []).map((r: { parent_id: string }) => r.parent_id),
-      ];
+      const { data, error } = await client.from('content_production_requests').select('source_item_id').eq('target_kind', RECORDING_KIND);
+      if (error) throw error;
+      return (data ?? []).map((r: { source_item_id: string }) => r.source_item_id);
+    },
+    async recordingResets() {
+      const { data, error } = await client.from('content_recording_resets').select('source_item_id, video_version, reset_at');
+      if (error) throw error;
+      return data ?? [];
+    },
+    async resetRecording(input) {
+      const { data, error } = await client.rpc('reset_recording', { p_item_id: input.item_id, p_reset_by: input.reviewer }).single();
+      if (error) throw error;
+      return data as ResetResult;
     },
     async getRequests(sourceItemId) {
       const { data, error } = await client.from('content_production_requests')

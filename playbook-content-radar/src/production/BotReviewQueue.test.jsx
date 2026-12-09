@@ -1177,3 +1177,42 @@ describe('Roteiro e vídeo editado como um conteúdo só', () => {
     await waitFor(() => expect(api.get).toHaveBeenCalledWith(ROT));
   });
 });
+
+describe('Voltar para Gravação', () => {
+  const ROT = '11111111-1111-4111-8111-111111111111';
+  const roteiroEmEdicao = card({ id: ROT, code: 'R08', content_kind: 'roteiro', origin_bot: 'Showrunner', title: 'R08 roteiro', status: 'Aprovado', journey: 'edicao', parent_id: null });
+  const apiWith = (over = {}) => fakeApi({
+    list: vi.fn(async () => ({ ...LIST, items: [roteiroEmEdicao, card({ id: REELS, journey: 'video' })] })),
+    get: vi.fn(async (id) => (id === ROT
+      ? detail(roteiroEmEdicao)
+      : { ...DETAILS[REELS], item: { ...DETAILS[REELS].item, journey: 'video' }, parent: { ...roteiroEmEdicao, script: 'Gancho' } })),
+    resetRecording: vi.fn(async () => ({ ok: true, notified: true, reset: { code: 'R08', request_id: 'req-1' } })),
+    ...over,
+  });
+
+  it('no roteiro gravado: pede confirmação, volta e avisa que o Reels Editor parou', async () => {
+    const api = apiWith();
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const det = await openCard('R08 roteiro');
+    fireEvent.click(within(det).getByRole('button', { name: 'Voltar para Gravação' }));
+    expect(api.resetRecording).not.toHaveBeenCalled();
+    fireEvent.click(within(det).getByRole('button', { name: 'Sim, voltar para Gravação' }));
+    await waitFor(() => expect(api.resetRecording).toHaveBeenCalledWith({ item_id: ROT, reviewer: 'Victor' }));
+    expect(await within(det).findByText(/R08 voltou para a Gravação/)).toHaveTextContent(/Reels Editor foi avisado/);
+  });
+
+  it('no vídeo editado o botão volta o roteiro de onde ele veio', async () => {
+    const api = apiWith();
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const det = await openCard('R03 reels');
+    fireEvent.click(within(det).getByRole('button', { name: 'Voltar para Gravação' }));
+    fireEvent.click(within(det).getByRole('button', { name: 'Sim, voltar para Gravação' }));
+    await waitFor(() => expect(api.resetRecording).toHaveBeenCalledWith({ item_id: ROT, reviewer: 'Victor' }));
+  });
+
+  it('quem não revisa não vê o botão', async () => {
+    render(<BotReviewQueue api={apiWith()} currentUser="Junior" />);
+    const det = await openCard('R08 roteiro');
+    expect(within(det).queryByRole('button', { name: 'Voltar para Gravação' })).not.toBeInTheDocument();
+  });
+});

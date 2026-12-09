@@ -80,9 +80,35 @@ export function journeyOf(row: { id: string; status: string; content_kind: strin
   if (row.status !== 'Aprovado') return 'roteiro';
   return recorded.has(row.id) ? 'edicao' : 'gravacao';
 }
-/** Roteiros cujo vídeo editado já chegou: o card deles passa a ser o do vídeo. */
-export function continuedIds(rows: FacetRow[]): Set<string> {
-  return new Set(rows.flatMap((r) => (r.content_kind === RECORDING_KIND && r.parent_id ? [r.parent_id] : [])));
+/** Uma volta para a Gravação (content_recording_resets): a versão do vídeo editado que já existia. */
+export type ResetRow = { source_item_id: string; video_version: number | null; reset_at: string };
+/**
+ * Um card por conteúdo gravado:
+ * - continued: roteiros cujo vídeo editado vale (o card é o do vídeo);
+ * - hidden: o que sai das listas (esses roteiros e o vídeo antigo de quem voltou para a Gravação);
+ * - recorded: roteiros que não estão na fila de Gravação (pedido aberto ao Reels Editor, ou vídeo que vale).
+ * Depois de "Voltar para Gravação" o vídeo só vale de novo quando o Reels Editor
+ * entrega uma versão mais nova que a guardada na volta.
+ */
+export function recordingView(rows: FacetRow[], requested: Iterable<string>, resets: ResetRow[] = []) {
+  const lastReset = new Map<string, ResetRow>();
+  for (const r of resets) {
+    const prev = lastReset.get(r.source_item_id);
+    if (!prev || r.reset_at > prev.reset_at) lastReset.set(r.source_item_id, r);
+  }
+  const continued = new Set<string>();
+  const hidden = new Set<string>();
+  for (const v of rows) {
+    if (v.content_kind !== RECORDING_KIND || !v.parent_id || !v.id) continue;
+    const reset = lastReset.get(v.parent_id);
+    if (!reset || (v.version ?? 1) > (reset.video_version ?? 0)) {
+      continued.add(v.parent_id);
+      hidden.add(v.parent_id);
+    } else {
+      hidden.add(v.id);
+    }
+  }
+  return { recorded: new Set([...requested, ...continued]), continued, hidden };
 }
 
 const RECORDING_MIMES: Record<string, string> = { 'video/mp4': 'mp4', 'video/quicktime': 'mov' };
@@ -137,6 +163,29 @@ export type RecordingUploadInput = { item_id: string; mime: string; size: number
 export type RecordingInput = { item_id: string; recording_path: string; comment: string | null; reviewer: string };
 /** Vídeo acima do limite do Storage: o Victor cola o link do arquivo no Drive. */
 export type RecordingLinkInput = { item_id: string; recording_url: string; comment: string | null; reviewer: string };
+export type ResetInput = { item_id: string; reviewer: string };
+/** O que reset_recording devolve (a linha do histórico + code e título do roteiro). */
+export type ResetResult = {
+  source_item_id: string;
+  code: string | null;
+  title?: string | null;
+  request_id: string | null;
+  video_item_id?: string | null;
+  video_version?: number | null;
+  reset_by?: string;
+  reset_at?: string;
+};
+/** Aviso ao Reels Editor: o pedido de edição saiu, o Victor vai gravar de novo. */
+export const RESET_EVENT = 'gravacao_cancelada';
+export type ResetWebhookPayload = {
+  type: typeof RESET_EVENT;
+  event: typeof RESET_EVENT;
+  timestamp: string;
+  request_id: string;
+  code: string | null;
+  title: string | null;
+  reset_by: string;
+};
 export type EditInput = {
   id: string;
   version: number;
@@ -154,10 +203,11 @@ export type RoomRequest =
   | ({ action: 'recording_upload' } & RecordingUploadInput)
   | ({ action: 'request_recording' } & RecordingInput)
   | ({ action: 'request_recording_link' } & RecordingLinkInput)
+  | ({ action: 'reset_recording' } & ResetInput)
   | { action: 'news'; since: string }
   | ({ action: 'edit' } & EditInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'news', 'edit'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'news', 'edit'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue'],
   get: ['id'],
@@ -167,6 +217,7 @@ const FIELDS: Record<string, string[]> = {
   recording_upload: ['item_id', 'mime', 'size', 'reviewer'],
   request_recording: ['item_id', 'recording_path', 'comment', 'reviewer'],
   request_recording_link: ['item_id', 'recording_url', 'comment', 'reviewer'],
+  reset_recording: ['item_id', 'reviewer'],
   news: ['since'],
   edit: ['id', 'version', 'script', 'caption', 'editor'],
 };
@@ -293,6 +344,10 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     }
     const comment = optionalComment(body);
     return { action, item_id: itemId, recording_path: path, comment, reviewer: reviewerOf(body) };
+  }
+
+  if (action === 'reset_recording') {
+    return { action, item_id: uuid(body.item_id, 'item_id'), reviewer: reviewerOf(body) };
   }
 
   if (action === 'request_recording_link') {
@@ -441,7 +496,7 @@ export type RequestRow = {
   recording_url?: string | null;
   created?: boolean;
 };
-export type FacetRow = { id?: string; status: string; content_kind: string | null; origin_bot: string | null; platform: string | null; parent_id?: string | null };
+export type FacetRow = { id?: string; status: string; content_kind: string | null; origin_bot: string | null; platform: string | null; parent_id?: string | null; version?: number | null };
 
 /** Colunas da lista: sem links; script e caption só viram o trecho do cartão. */
 export const LIST_COLUMNS =
@@ -609,9 +664,8 @@ export function withSignedUrls(list: unknown, signed: Record<string, string>) {
   return sortedAttachments(list).map((a) => (isStored(a) ? { ...a, signed_url: signed[a.path as string] ?? null } : a));
 }
 
-export function summarizeFacets(allRows: FacetRow[], recorded: Set<string> = new Set()) {
-  const continued = continuedIds(allRows);
-  const rows = allRows.filter((r) => !(r.id && continued.has(r.id)));
+export function summarizeFacets(allRows: FacetRow[], recorded: Set<string> = new Set(), hidden: Set<string> = recordingView(allRows, []).hidden) {
+  const rows = allRows.filter((r) => !(r.id && hidden.has(r.id)));
   const counts: Record<string, number> = {};
   const bots = new Set<string>();
   const platforms = new Set<string>();
@@ -794,7 +848,7 @@ export function webhookPayload(request: RequestRow, roteiro: Pick<ItemRow, 'code
  * resposta de erro, rede fora ou mais de 8 s: false, e o bot vê o pedido na
  * próxima consulta de `requests`. Nunca lança.
  */
-export async function notifyBot(deps: RoomDeps, bot: string, payload: BotEvent | IdeaWebhookPayload | ReferenceWebhookPayload): Promise<boolean> {
+export async function notifyBot(deps: RoomDeps, bot: string, payload: BotEvent | IdeaWebhookPayload | ReferenceWebhookPayload | ResetWebhookPayload): Promise<boolean> {
   const hook = deps.webhooks[bot];
   if (!hook) {
     deps.warn(`production-room: sem rotina de webhook para "${bot}" no BOT_WEBHOOKS; o bot vê na próxima consulta`);
@@ -850,6 +904,10 @@ export type RoomDeps = {
   listItems(filters: ListFilters, limit: number): Promise<ItemRow[]>;
   /** Roteiros que já tiveram a gravação enviada (pedido reels_editado) ou já têm o Reels editado entregue. */
   recordedItemIds(): Promise<string[]>;
+  /** Histórico de "Voltar para Gravação" (content_recording_resets). */
+  recordingResets?(): Promise<ResetRow[]>;
+  /** reset_recording: guarda o pedido de edição no histórico e apaga o pedido. */
+  resetRecording?(input: ResetInput): Promise<ResetResult>;
   /** id/status/tipo/bot/plataforma de todos os itens de bot (para contagens e filtros). */
   facetRows(): Promise<FacetRow[]>;
   /** Uma linha por review dos itens pedidos. */
@@ -918,11 +976,13 @@ export function reviewErrorToResponse(error: unknown, fallback = 'Erro interno a
 async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse> {
   const { queue, ...plain } = filters;
   const query = queue === RECORDING_QUEUE ? { ...plain, status: 'Aprovado', content_kind: 'roteiro' } : plain;
-  const [listed, facets, recordedIds] = await Promise.all([deps.listItems(query, LIST_LIMIT), deps.facetRows(), deps.recordedItemIds()]);
-  const recorded = new Set(recordedIds);
-  const continued = continuedIds(facets);
+  const [listed, facets, recordedIds, resets] = await Promise.all([
+    deps.listItems(query, LIST_LIMIT), deps.facetRows(), deps.recordedItemIds(), deps.recordingResets ? deps.recordingResets() : [],
+  ]);
+  const view = recordingView(facets, recordedIds, resets);
+  const recorded = view.recorded;
   const items = (queue === RECORDING_QUEUE ? listed.filter((item) => needsRecording(item, recorded)) : listed)
-    .filter((item) => !continued.has(item.id));
+    .filter((item) => !view.hidden.has(item.id));
   const ids = items.map((i) => i.id);
   const [reviews, progress] = ids.length
     ? await Promise.all([deps.reviewItemIds(ids), deps.getProgress(ids)])
@@ -949,7 +1009,7 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
           returned: returnedFrom(item, of(reviews, item.id)),
         };
       }),
-      facets: summarizeFacets(facets, recorded),
+      facets: summarizeFacets(facets, recorded, view.hidden),
       limit: LIST_LIMIT,
     },
   };
@@ -1000,13 +1060,16 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
   const item = await deps.getItem(id);
   if (!item || !item.origin_bot) return fail(404, 'Conteúdo não encontrado', 'not_found');
 
-  const [versions, reviews, progress, children, parent, requests] = await Promise.all([
+  const [versions, reviews, progress, children, parent, requests, resets] = await Promise.all([
     deps.getVersions(id),
     deps.getReviews(id),
     deps.getProgress([id]),
     deps.getChildren(id),
     item.parent_id ? deps.getItem(item.parent_id) : Promise.resolve(null),
     item.content_kind === 'roteiro' ? deps.getRequests(id) : Promise.resolve([] as RequestRow[]),
+    item.content_kind === 'roteiro' && deps.recordingResets
+      ? deps.recordingResets().then((rows) => rows.filter((r) => r.source_item_id === id))
+      : Promise.resolve([] as ResetRow[]),
   ]);
 
   const paths = new Set<string>();
@@ -1032,9 +1095,11 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
         published_url: item.published_url ?? null,
         attachments: withSignedUrls(item.attachments, signed),
         progress: currentProgress(item, progress, reviews),
-        journey: journeyOf(item, new Set(
-          requests.some((r) => r.target_kind === RECORDING_KIND) || children.some((c) => c.content_kind === RECORDING_KIND) ? [item.id] : [],
-        )),
+        journey: journeyOf(item, recordingView(
+          [item, ...children],
+          requests.some((r) => r.target_kind === RECORDING_KIND) ? [item.id] : [],
+          resets,
+        ).recorded),
       },
       timeline: timelineOf(item, versions, reviews, progress),
       versions: [...versions]
@@ -1256,6 +1321,22 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
     case 'request_recording_link': {
       const { action: _action, ...rest } = req;
       return await saveRequest(deps, rest.item_id, () => deps.requestRecordingLink(rest));
+    }
+    case 'reset_recording': {
+      if (!deps.resetRecording) return fail(501, 'Voltar para Gravação ainda não está ligado');
+      let reset: ResetResult;
+      try {
+        reset = await deps.resetRecording({ item_id: req.item_id, reviewer: req.reviewer });
+      } catch (error) {
+        return reviewErrorToResponse(error, 'Não consegui voltar o roteiro para a Gravação');
+      }
+      const notified = reset.request_id
+        ? await notifyBot(deps, RECORDING_BOT, {
+          type: RESET_EVENT, event: RESET_EVENT, timestamp: new Date().toISOString(),
+          request_id: reset.request_id, code: reset.code, title: reset.title ?? null, reset_by: req.reviewer,
+        })
+        : false;
+      return { status: 200, body: { ok: true, notified, reset } };
     }
     case 'notify_request': {
       const { action: _action, ...rest } = req;
