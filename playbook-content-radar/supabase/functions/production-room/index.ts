@@ -26,7 +26,9 @@ import {
   type NewsRow,
   type ProgressRow,
   type RequestRow,
+  type EditNoteRow,
   type ResetResult,
+  type SentNoteRow,
   type RoomDeps,
 } from '../_shared/productionRoom.ts';
 import { IDEA_FEED_COLUMNS, type IdeaFeedRow, type SavedIdeaRequest } from '../_shared/ideaRequests.ts';
@@ -134,6 +136,41 @@ function deps(): RoomDeps {
       const { data, error } = await client.from('content_recording_resets').select('source_item_id, video_version, reset_at');
       if (error) throw error;
       return data ?? [];
+    },
+    async getEditNotes(itemId, version) {
+      const { data, error } = await client.from('content_edit_notes')
+        .select('id, version, at_seconds, comment, author, image_path, created_at')
+        .eq('item_id', itemId).eq('version', version).is('sent_at', null)
+        .order('at_seconds', { ascending: true, nullsFirst: false }).order('created_at', { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as EditNoteRow[];
+    },
+    async addEditNote(note) {
+      const { data, error } = await client.from('content_edit_notes').insert(note)
+        .select('id, version, at_seconds, comment, author, image_path, created_at').single();
+      if (error) throw error;
+      return data as EditNoteRow;
+    },
+    async deleteEditNote(noteId) {
+      const { data, error } = await client.from('content_edit_notes').delete().eq('id', noteId).is('sent_at', null).select('id');
+      if (error) throw error;
+      return (data ?? []).length > 0;
+    },
+    async sendEditNotes(input) {
+      const { data, error } = await client.rpc('send_edit_notes', { p_item_id: input.id, p_version: input.version, p_reviewer: input.reviewer }).single();
+      if (error) throw error;
+      const { data: review, error: reviewError } = await client.from('content_reviews').select('id, comment')
+        .eq('item_id', input.id).eq('version', input.version).eq('decision', 'adjust')
+        .order('created_at', { ascending: false }).limit(1).maybeSingle();
+      if (reviewError) throw reviewError;
+      return { item: data as ItemRow, comment: review?.comment ?? '', review_id: review?.id ?? null };
+    },
+    async sentEditNotes(reviewIds) {
+      const { data, error } = await client.from('content_edit_notes')
+        .select('review_id, at_seconds, comment, author, image_path').in('review_id', reviewIds)
+        .order('at_seconds', { ascending: true, nullsFirst: false }).order('created_at', { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as SentNoteRow[];
     },
     async resetRecording(input) {
       const { data, error } = await client.rpc('reset_recording', { p_item_id: input.item_id, p_reset_by: input.reviewer }).single();

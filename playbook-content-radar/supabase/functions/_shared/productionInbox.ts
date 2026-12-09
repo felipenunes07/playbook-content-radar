@@ -566,6 +566,16 @@ export type InboxItem = {
 export type StoredObject = { size: number; mime: string | null };
 
 /** Uma linha de v_content_review_feed. */
+/** Ajustes de edição (content_edit_notes) mandados juntos numa decisão. */
+export type SentNoteRow = { review_id: string; at_seconds: number | null; comment: string; author: string; image_path: string | null };
+export type EditNoteForBot = { at_seconds: number | null; at: string | null; comment: string; author: string; image_url: string | null };
+/** 65 -> "1:05" (minuto do vídeo). */
+export const noteTime = (seconds: number | null | undefined) =>
+  seconds === null || seconds === undefined ? null : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+export function notesForBot(n: { at_seconds: number | null; comment: string; author: string; image_path: string | null }, signed: Record<string, string>): EditNoteForBot {
+  return { at_seconds: n.at_seconds, at: noteTime(n.at_seconds), comment: n.comment, author: n.author, image_url: n.image_path ? signed[n.image_path] ?? null : null };
+}
+
 export type FeedRow = {
   review_id: string;
   created_at: string;
@@ -655,6 +665,8 @@ export type InboxDeps = {
   listApproved(limit: number): Promise<ApprovedItem[]>;
   /** Links assinados de leitura. Path sem link fica fora do mapa. */
   createSignedUrls(paths: string[], expiresIn: number): Promise<Record<string, string>>;
+  /** Ajustes de edição mandados nestas decisões (com o print). Opcional. */
+  editNotes?(reviewIds: string[]): Promise<SentNoteRow[]>;
   /** public.inbox_mark_scheduled / inbox_mark_published. Erro do banco sobe com `code`. */
   markScheduled(bot: string, key: ItemKey, scheduledAt: string): Promise<MarkedItem>;
   markPublished(bot: string, key: ItemKey, publishedUrl: string): Promise<MarkedItem>;
@@ -940,11 +952,20 @@ export async function handleInbox(
       case 'feed': {
         const originBot = 'bot' in req.scope ? req.scope.bot : 'all' in req.scope ? null : bot;
         const rows = await deps.feed(req.since, originBot, req.limit);
+        // Ajustes de edição: cada um com minuto e print (link assinado agora).
+        const adjusts = rows.filter((r) => r.decision === 'adjust').map((r) => r.review_id);
+        const notes = adjusts.length && deps.editNotes ? await deps.editNotes(adjusts) : [];
+        const images = notes.flatMap((n) => (n.image_path ? [n.image_path] : []));
+        const signedNotes = images.length ? await deps.createSignedUrls(images, SIGNED_URL_TTL_SECONDS) : {};
+        const items = rows.map((r) => {
+          const mine = notes.filter((n) => n.review_id === r.review_id);
+          return mine.length ? { ...r, notes: mine.map((n) => notesForBot(n, signedNotes)) } : r;
+        });
         return {
           status: 200,
           body: {
             ok: true,
-            items: rows,
+            items,
             next_since: rows.length ? rows[rows.length - 1].created_at : req.since,
             has_more: rows.length === req.limit,
           },

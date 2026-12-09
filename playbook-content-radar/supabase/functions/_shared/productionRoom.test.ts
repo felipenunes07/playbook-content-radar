@@ -21,6 +21,7 @@ import {
   reviewErrorToResponse,
   RoomError,
   type RoomDeps,
+  type RoomResponse,
   SIGNED_URL_TTL_SECONDS,
   sortedAttachments,
   summarizeFacets,
@@ -247,6 +248,7 @@ describe('mídia e capa', () => {
       counts: { 'Aguardando Victor': 2, Aprovado: 1 },
       total: 3,
       to_record: 0,
+      in_edit: 0,
       origin_bots: ['Carrossel Twitter', 'Showrunner'],
       platforms: ['Instagram', 'YouTube'],
       content_kinds: ['carrossel', 'roteiro', 'video_longo'],
@@ -268,7 +270,8 @@ describe('handleRoom', () => {
   it('list: repassa filtros, conta revisões e assina só a capa', async () => {
     const deps = fakeDeps({
       listItems: vi.fn(async () => [
-        row({ id: ID, attachments: [{ kind: 'video', provider: 'storage', path: 'items/a/v1/video.mp4', order: 0 }] }),
+        // Reels com avatar: o Reels editado em revisão vai para a aba Edição, não para o status.
+        row({ id: ID, content_kind: 'reels_avatar', attachments: [{ kind: 'video', provider: 'storage', path: 'items/a/v1/video.mp4', order: 0 }] }),
         row({
           id: CHILD, content_kind: 'carrossel', attachments: [
             { kind: 'image', provider: 'storage', path: 'items/b/v1/2.png', order: 1 },
@@ -312,7 +315,7 @@ describe('handleRoom', () => {
     expect(res.status).toBe(200);
     expect(deps.listItems).toHaveBeenCalledWith({ status: 'Aprovado', content_kind: 'roteiro', platform: 'Instagram' }, LIST_LIMIT);
     expect((res.body.items as Array<{ id: string }>).map((i) => i.id)).toEqual([ID]);
-    expect(res.body.facets).toMatchObject({ counts: { Aprovado: 4, 'Aguardando Victor': 1 }, total: 5, to_record: 1 });
+    expect(res.body.facets).toMatchObject({ counts: { Aprovado: 2, 'Aguardando Victor': 1 }, total: 5, to_record: 1, in_edit: 1 });
   });
 
   it('list: roteiro que já virou vídeo editado sai da lista e das contagens; o vídeo é a continuação', async () => {
@@ -338,7 +341,7 @@ describe('handleRoom', () => {
     expect(items.map((i) => [i.id, i.journey])).toEqual([
       [VIDEO, 'video'], [ESPERA, 'roteiro'], [GRAVADO, 'edicao'], [ID, 'gravacao'],
     ]);
-    expect(res.body.facets).toMatchObject({ counts: { Aprovado: 2, 'Aguardando Victor': 2 }, total: 4, to_record: 1 });
+    expect(res.body.facets).toMatchObject({ counts: { 'Aguardando Victor': 1 }, total: 4, to_record: 1, in_edit: 2 });
   });
 
   it('get: vídeo editado traz o texto do roteiro de onde veio e a etapa', async () => {
@@ -408,6 +411,99 @@ describe('handleRoom', () => {
       expect(r2.status).toBe(409);
       expect(r2.body.error).toMatch(/agendado/);
       await expect(call({ action: 'reset_recording', item_id: PARENT, reviewer: 'Junior' }, deps)).resolves.toMatchObject({ status: 403 });
+    });
+  });
+
+  describe('aba Edição e ajustes de edição', () => {
+    const GRAVADO = '55555555-5555-4555-8555-555555555555';
+    const NOVO = '66666666-6666-4666-8666-666666666666';
+    const AJUSTAR = '88888888-8888-4888-8888-888888888888';
+    const PRONTO = '99999999-9999-4999-8999-999999999999';
+    const roteiro = (id: string, over: Partial<ItemRow> = {}) => row({ id, content_kind: 'roteiro', origin_bot: 'Showrunner', status: 'Aprovado', parent_id: null, ...over });
+    const fr = (r: ItemRow) => ({ id: r.id, status: r.status, content_kind: r.content_kind, origin_bot: r.origin_bot, platform: r.platform, parent_id: r.parent_id, version: r.version });
+    const rows = [
+      roteiro(GRAVADO), roteiro(NOVO),
+      row({ id: ID, parent_id: null }), row({ id: AJUSTAR, status: 'Ajustar', parent_id: null }), row({ id: PRONTO, status: 'Aprovado', parent_id: null }),
+      roteiro(PARENT, { status: 'Aguardando Victor' }),
+    ];
+    const listDeps = () => fakeDeps({
+      listItems: vi.fn(async (f: Record<string, string>) => rows.filter((r) => Object.entries(f).every(([k, v]) => (r as any)[k] === v))),
+      facetRows: vi.fn(async () => rows.map(fr)),
+      recordedItemIds: vi.fn(async () => [GRAVADO]),
+    });
+    const ids = (res: RoomResponse) => (res.body.items as Array<{ id: string }>).map((i) => i.id);
+
+    it('Edição junta o gravado esperando o Reels Editor e o vídeo em revisão ou ajuste; eles saem das abas de status', async () => {
+      const deps = listDeps();
+      const edicao = await call({ action: 'list', queue: 'edicao' }, deps);
+      expect(ids(edicao)).toEqual([GRAVADO, ID, AJUSTAR]);
+      expect(ids(await call({ action: 'list', status: 'Aguardando Victor' }, deps))).toEqual([PARENT]);
+      expect(ids(await call({ action: 'list', status: 'Aprovado' }, deps))).toEqual([PRONTO]);
+      expect(ids(await call({ action: 'list', queue: 'gravacao' }, deps))).toEqual([NOVO]);
+      expect(ids(await call({ action: 'list' }, deps))).toHaveLength(6);
+      expect(edicao.body.facets).toMatchObject({ counts: { 'Aguardando Victor': 1, Aprovado: 1 }, total: 6, to_record: 1, in_edit: 3 });
+    });
+
+    const noteDeps = (over: Partial<RoomDeps> = {}) => fakeDeps({
+      getItem: vi.fn(async () => row({ id: ID, version: 2 })),
+      addEditNote: vi.fn(async (n) => ({ id: 'n1', ...n, created_at: '2026-12-09T12:00:00Z' })),
+      ...over,
+    });
+
+    it('add_edit_note grava o ajuste da versão que está sendo vista, com minuto e print', async () => {
+      const deps = noteDeps();
+      const path = `edit-notes/${ID}/11111111-2222-4333-8444-555555555555.png`;
+      const res = await call({ action: 'add_edit_note', item_id: ID, version: 2, at_seconds: 4, comment: '  Corta o respiro  ', image_path: path, reviewer: 'Felipe' }, deps);
+      expect(res.status).toBe(201);
+      expect(deps.addEditNote).toHaveBeenCalledWith({ item_id: ID, version: 2, at_seconds: 4, comment: 'Corta o respiro', image_path: path, author: 'Felipe' });
+    });
+
+    it('add_edit_note recusa versão velha, vídeo que não espera revisão, item que não é vídeo editado e print de outro item', async () => {
+      const ask = (deps: RoomDeps, over: Record<string, unknown> = {}) => call({ action: 'add_edit_note', item_id: ID, version: 2, comment: 'x', reviewer: 'Victor', ...over }, deps);
+      expect((await ask(noteDeps(), { version: 1 })).body).toMatchObject({ code: 'version_conflict' });
+      expect((await ask(noteDeps({ getItem: vi.fn(async () => row({ id: ID, version: 2, status: 'Ajustar' })) }))).body).toMatchObject({ code: 'status_locked' });
+      expect((await ask(noteDeps({ getItem: vi.fn(async () => row({ id: ID, version: 2, content_kind: 'carrossel' })) }))).status).toBe(400);
+      expect((await ask(noteDeps(), { image_path: `edit-notes/${PARENT}/a.png` })).status).toBe(400);
+      expect((await ask(noteDeps(), { comment: '   ' })).status).toBe(400);
+    });
+
+    it('edit_note_upload dá o link para subir o print na pasta do vídeo', async () => {
+      const deps = noteDeps();
+      const res = await call({ action: 'edit_note_upload', item_id: ID, mime: 'image/png', size: 200_000, reviewer: 'Victor' }, deps);
+      expect(res.status).toBe(200);
+      expect(res.body.path).toMatch(new RegExp(`^edit-notes/${ID}/[0-9a-f-]{36}\\.png$`));
+      expect((await call({ action: 'edit_note_upload', item_id: ID, mime: 'image/gif', size: 10, reviewer: 'Victor' }, deps)).status).toBe(400);
+      expect((await call({ action: 'edit_note_upload', item_id: ID, mime: 'image/png', size: 9 * 1024 * 1024, reviewer: 'Victor' }, deps)).status).toBe(413);
+    });
+
+    it('delete_edit_note apaga só ajuste ainda não mandado', async () => {
+      const deps = noteDeps({ deleteEditNote: vi.fn(async () => false) });
+      expect((await call({ action: 'delete_edit_note', note_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', reviewer: 'Victor' }, deps)).status).toBe(404);
+    });
+
+    it('send_edit_notes manda tudo como pedido de ajuste e avisa o Showrunner com os prints', async () => {
+      const saved = row({ id: ID, version: 2, status: 'Ajustar' });
+      const deps = noteDeps({
+        sendEditNotes: vi.fn(async () => ({ item: saved, comment: 'Ajustes da edição (v2):\n1. [0:04] Corta — Victor', review_id: 'rv-1' })),
+        sentEditNotes: vi.fn(async () => [{ review_id: 'rv-1', at_seconds: 4, comment: 'Corta', author: 'Victor', image_path: `edit-notes/${ID}/a.png` }]),
+        webhooks: { Showrunner: { url: 'https://hooks.test/show', secret: 'whsec_' + btoa('segredo-do-showrunner-12345') } },
+      });
+      const res = await call({ action: 'send_edit_notes', id: ID, version: 2, reviewer: 'Victor' }, deps);
+      expect(res.status).toBe(200);
+      expect(deps.sendEditNotes).toHaveBeenCalledWith({ id: ID, version: 2, reviewer: 'Victor' });
+      const body = JSON.parse((deps.postWebhook as any).mock.calls[0][1].body);
+      expect(body).toMatchObject({ event: 'decisao_do_victor', decision: 'adjust', version: 2, comment: 'Ajustes da edição (v2):\n1. [0:04] Corta — Victor' });
+      expect(body.notes).toEqual([{ at_seconds: 4, at: '0:04', comment: 'Corta', author: 'Victor', image_url: `https://signed/edit-notes/${ID}/a.png` }]);
+    });
+
+    it('get do vídeo editado traz os ajustes pendentes da versão, com o print assinado', async () => {
+      const deps = noteDeps({
+        getItem: vi.fn(async (id: string) => (id === ID ? row({ id: ID, version: 2 }) : null)),
+        getEditNotes: vi.fn(async () => [{ id: 'n1', version: 2, at_seconds: 65, comment: 'Sobe a legenda', author: 'Felipe', image_path: `edit-notes/${ID}/b.png`, created_at: '2026-12-09T12:00:00Z' }]),
+      });
+      const res = await call({ action: 'get', id: ID }, deps);
+      expect(deps.getEditNotes).toHaveBeenCalledWith(ID, 2);
+      expect(res.body.edit_notes).toEqual([{ id: 'n1', version: 2, at_seconds: 65, at: '1:05', comment: 'Sobe a legenda', author: 'Felipe', created_at: '2026-12-09T12:00:00Z', image_url: `https://signed/edit-notes/${ID}/b.png` }]);
     });
   });
 

@@ -1216,3 +1216,92 @@ describe('Voltar para Gravação', () => {
     expect(within(det).queryByRole('button', { name: 'Voltar para Gravação' })).not.toBeInTheDocument();
   });
 });
+
+describe('Aba Edição e ajustes de edição', () => {
+  const NOTES = [
+    { id: 'n1', version: 2, at_seconds: 4, at: '0:04', comment: 'Corta o respiro antes do gancho', author: 'Victor', created_at: '2026-12-09T12:00:00Z', image_url: 'https://signed/print.png' },
+    { id: 'n2', version: 2, at_seconds: null, at: null, comment: 'Música alta no final', author: 'Felipe', created_at: '2026-12-09T12:01:00Z', image_url: null },
+  ];
+  const notesApi = (notes = NOTES, over = {}) => fakeApi({
+    list: vi.fn(async () => ({ ...LIST, facets: { ...LIST.facets, in_edit: 4 } })),
+    get: vi.fn(async (id) => (id === REELS ? { ...DETAILS[REELS], edit_notes: notes } : DETAILS[id])),
+    addEditNote: vi.fn(async () => ({ ok: true })),
+    deleteEditNote: vi.fn(async () => ({ ok: true })),
+    editNoteUpload: vi.fn(async () => ({ path: `edit-notes/${REELS}/p.png`, upload_url: 'https://up', method: 'PUT', headers: {} })),
+    upload: vi.fn(async () => {}),
+    sendEditNotes: vi.fn(async () => ({ ok: true, item: { status: 'Ajustar' }, notified: { Showrunner: true }, sent: 2 })),
+    ...over,
+  });
+
+  it('a aba Edição aparece depois da Gravação, com a contagem, e pede a fila edicao', async () => {
+    const api = notesApi();
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const tab = await screen.findByRole('button', { name: /Edição\s*4/ });
+    const names = within(screen.getByRole('navigation', { name: 'Status' })).getAllByRole('button').map((b) => b.textContent.replace(/\d+/g, '').trim());
+    expect(names.indexOf('Edição')).toBe(names.indexOf('Gravação') + 1);
+    fireEvent.click(tab);
+    await waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ queue: 'edicao' }));
+  });
+
+  it('mostra os ajustes da versão, com minuto, autor e print', async () => {
+    render(<BotReviewQueue api={notesApi()} currentUser="Victor" />);
+    const det = await openCard('R03 reels');
+    const block = within(det).getByRole('region', { name: 'Ajustes da edição' });
+    expect(within(block).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      expect.stringMatching(/0:04.*Corta o respiro antes do gancho.*Victor/),
+      expect.stringMatching(/Música alta no final.*Felipe/),
+    ]);
+    expect(within(block).getByRole('img', { name: 'Print do ajuste em 0:04' })).toHaveAttribute('src', 'https://signed/print.png');
+  });
+
+  it('adiciona um ajuste com minuto e print colado: sobe o print e grava', async () => {
+    const api = notesApi([]);
+    render(<BotReviewQueue api={api} currentUser="Felipe" />);
+    const det = await openCard('R03 reels');
+    const block = within(det).getByRole('region', { name: 'Ajustes da edição' });
+    fireEvent.change(within(block).getByLabelText('Ajuste'), { target: { value: 'Sobe a legenda' } });
+    fireEvent.change(within(block).getByLabelText('Minuto'), { target: { value: '1:05' } });
+    const print = new File(['x'], 'print.png', { type: 'image/png' });
+    fireEvent.paste(within(block).getByLabelText('Ajuste'), { clipboardData: { files: [print], items: [] } });
+    expect(await within(block).findByRole('img', { name: 'Print colado' })).toBeInTheDocument();
+    fireEvent.click(within(block).getByRole('button', { name: 'Adicionar ajuste' }));
+    await waitFor(() => expect(api.addEditNote).toHaveBeenCalledWith({
+      item_id: REELS, version: 2, at_seconds: 65, comment: 'Sobe a legenda', image_path: `edit-notes/${REELS}/p.png`, reviewer: 'Felipe',
+    }));
+    expect(api.editNoteUpload).toHaveBeenCalledWith({ item_id: REELS, mime: 'image/png', size: 1, reviewer: 'Felipe' });
+    expect(api.upload).toHaveBeenCalled();
+  });
+
+  it('minuto inválido não grava', async () => {
+    const api = notesApi([]);
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const det = await openCard('R03 reels');
+    const block = within(det).getByRole('region', { name: 'Ajustes da edição' });
+    fireEvent.change(within(block).getByLabelText('Ajuste'), { target: { value: 'x' } });
+    fireEvent.change(within(block).getByLabelText('Minuto'), { target: { value: '1:75' } });
+    fireEvent.click(within(block).getByRole('button', { name: 'Adicionar ajuste' }));
+    expect(await within(block).findByRole('alert')).toHaveTextContent(/minuto/i);
+    expect(api.addEditNote).not.toHaveBeenCalled();
+  });
+
+  it('apaga um ajuste e manda todos juntos ao Reels Editor', async () => {
+    const api = notesApi();
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const det = await openCard('R03 reels');
+    const block = within(det).getByRole('region', { name: 'Ajustes da edição' });
+    fireEvent.click(within(block).getAllByRole('button', { name: 'Apagar ajuste' })[1]);
+    await waitFor(() => expect(api.deleteEditNote).toHaveBeenCalledWith({ note_id: 'n2', reviewer: 'Victor' }));
+    fireEvent.click(within(det).getByRole('button', { name: /Mandar 2 ajustes/ }));
+    const gets = api.get.mock.calls.length;
+    await waitFor(() => expect(api.sendEditNotes).toHaveBeenCalledWith({ id: REELS, version: 2, reviewer: 'Victor' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(/R03/);
+    // Recarrega o vídeo: os ajustes mandados saem da lista.
+    await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(gets));
+  });
+
+  it('sem ajuste na lista, mandar fica desligado', async () => {
+    render(<BotReviewQueue api={notesApi([])} currentUser="Victor" />);
+    const det = await openCard('R03 reels');
+    expect(within(det).getByRole('button', { name: /Mandar 0 ajustes|Mandar ajustes/ })).toBeDisabled();
+  });
+});

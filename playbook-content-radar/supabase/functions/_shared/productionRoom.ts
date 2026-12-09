@@ -5,7 +5,10 @@
 // Sem PIN e sem login (decisão do Felipe, 02/12): o navegador manda o perfil
 // logado no app como `reviewer`, e ele precisa estar em REVIEWERS.
 
-import { BUCKET, CONTENT_KINDS, MAX_UPLOAD_BYTES, type StoredObject, UPLOAD_URL_TTL_SECONDS } from './productionInbox.ts';
+import {
+  BUCKET, CONTENT_KINDS, type EditNoteForBot, MAX_UPLOAD_BYTES, noteTime, notesForBot, type SentNoteRow, type StoredObject, UPLOAD_URL_TTL_SECONDS,
+} from './productionInbox.ts';
+export { type EditNoteForBot, noteTime, notesForBot, type SentNoteRow };
 import {
   handleIdeaRequest,
   IDEA_REQUEST_ACTIONS,
@@ -111,6 +114,30 @@ export function recordingView(rows: FacetRow[], requested: Iterable<string>, res
   return { recorded: new Set([...requested, ...continued]), continued, hidden };
 }
 
+/**
+ * Aba Edição: o roteiro gravado esperando o Reels Editor e o vídeo editado que
+ * o Victor está revisando ou pediu ajuste. Como a Gravação, não é status: quem
+ * está numa fila sai das abas de status (cada conteúdo numa etapa só).
+ */
+export const EDIT_QUEUE = 'edicao';
+const EDIT_STATUSES = ['Aguardando Victor', 'Ajustar'];
+type Queue = typeof RECORDING_QUEUE | typeof EDIT_QUEUE;
+export function queueOf(row: { id?: string; status: string; content_kind: string | null; origin_bot: string | null }, recorded: Set<string>): Queue | null {
+  if (row.content_kind === RECORDING_KIND) return EDIT_STATUSES.includes(row.status) ? EDIT_QUEUE : null;
+  if (row.content_kind !== 'roteiro' || row.status !== 'Aprovado' || NOT_RECORDED_BOTS.includes(row.origin_bot ?? '')) return null;
+  return row.id && recorded.has(row.id) ? EDIT_QUEUE : RECORDING_QUEUE;
+}
+
+/** Ajustes de edição: print no bucket, em edit-notes/<item>/. */
+const NOTE_MIMES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+export const MAX_NOTE_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_NOTE = 1_000;
+const notePathOf = (itemId: string) => new RegExp(`^edit-notes/${itemId}/[0-9a-f-]{36}\\.(png|jpg|webp)$`);
+export type EditNoteRow = {
+  id: string; version: number; at_seconds: number | null; comment: string; author: string; image_path: string | null; created_at: string;
+};
+export type NewEditNote = { item_id: string; version: number; at_seconds: number | null; comment: string; image_path: string | null; author: string };
+
 const RECORDING_MIMES: Record<string, string> = { 'video/mp4': 'mp4', 'video/quicktime': 'mov' };
 const MB = 1024 * 1024;
 
@@ -137,7 +164,7 @@ export type ListFilters = {
   content_kind?: string;
   origin_bot?: string;
   platform?: string;
-  queue?: typeof RECORDING_QUEUE;
+  queue?: Queue;
 };
 
 export type ReviewInput = {
@@ -204,10 +231,14 @@ export type RoomRequest =
   | ({ action: 'request_recording' } & RecordingInput)
   | ({ action: 'request_recording_link' } & RecordingLinkInput)
   | ({ action: 'reset_recording' } & ResetInput)
+  | { action: 'add_edit_note'; item_id: string; version: number; at_seconds: number | null; comment: string; image_path: string | null; reviewer: string }
+  | { action: 'edit_note_upload'; item_id: string; mime: string; size: number; reviewer: string }
+  | { action: 'delete_edit_note'; note_id: string; reviewer: string }
+  | { action: 'send_edit_notes'; id: string; version: number; reviewer: string }
   | { action: 'news'; since: string }
   | ({ action: 'edit' } & EditInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'news', 'edit'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue'],
   get: ['id'],
@@ -218,6 +249,10 @@ const FIELDS: Record<string, string[]> = {
   request_recording: ['item_id', 'recording_path', 'comment', 'reviewer'],
   request_recording_link: ['item_id', 'recording_url', 'comment', 'reviewer'],
   reset_recording: ['item_id', 'reviewer'],
+  add_edit_note: ['item_id', 'version', 'at_seconds', 'comment', 'image_path', 'reviewer'],
+  edit_note_upload: ['item_id', 'mime', 'size', 'reviewer'],
+  delete_edit_note: ['note_id', 'reviewer'],
+  send_edit_notes: ['id', 'version', 'reviewer'],
   news: ['since'],
   edit: ['id', 'version', 'script', 'caption', 'editor'],
 };
@@ -288,8 +323,8 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     const kind = filter(body, 'content_kind', 40, CONTENT_KINDS);
     const bot = filter(body, 'origin_bot', 60);
     const platform = filter(body, 'platform', 40);
-    const queue = filter(body, 'queue', 20, [RECORDING_QUEUE]);
-    if (queue) filters.queue = RECORDING_QUEUE;
+    const queue = filter(body, 'queue', 20, [RECORDING_QUEUE, EDIT_QUEUE]);
+    if (queue) filters.queue = queue as Queue;
     if (status) filters.status = status;
     if (kind) filters.content_kind = kind;
     if (bot) filters.origin_bot = bot;
@@ -344,6 +379,42 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     }
     const comment = optionalComment(body);
     return { action, item_id: itemId, recording_path: path, comment, reviewer: reviewerOf(body) };
+  }
+
+  if (action === 'add_edit_note') {
+    const itemId = uuid(body.item_id, 'item_id');
+    const version = currentVersion(body.version);
+    const at = body.at_seconds;
+    if (at !== undefined && at !== null && (typeof at !== 'number' || !Number.isInteger(at) || at < 0 || at > 24 * 3600)) {
+      throw new RoomError('at_seconds deve ser o segundo do vídeo (inteiro, 0 ou mais)');
+    }
+    const comment = typeof body.comment === 'string' ? body.comment.trim() : '';
+    if (!comment) throw new RoomError('Escreva o ajuste');
+    if (comment.length > MAX_NOTE) throw new RoomError(`O ajuste passa de ${MAX_NOTE} caracteres`);
+    const image = body.image_path;
+    if (image !== undefined && image !== null && (typeof image !== 'string' || !notePathOf(itemId).test(image))) {
+      throw new RoomError('image_path deve ser o path devolvido por edit_note_upload para este vídeo');
+    }
+    return { action, item_id: itemId, version, at_seconds: typeof at === 'number' ? at : null, comment, image_path: (image as string) ?? null, reviewer: reviewerOf(body) };
+  }
+
+  if (action === 'edit_note_upload') {
+    const itemId = uuid(body.item_id, 'item_id');
+    const mime = body.mime;
+    if (typeof mime !== 'string' || !NOTE_MIMES[mime]) throw new RoomError('O print precisa ser PNG, JPG ou WEBP');
+    const size = body.size;
+    if (typeof size !== 'number' || !Number.isInteger(size) || size < 1) throw new RoomError('size deve ser o tamanho do print em bytes');
+    const reviewer = reviewerOf(body);
+    if (size > MAX_NOTE_IMAGE_BYTES) throw new RoomError(`O print tem ${Math.ceil(size / MB)} MB e o limite é ${MAX_NOTE_IMAGE_BYTES / MB} MB`, 413, 'too_large');
+    return { action, item_id: itemId, mime, size, reviewer };
+  }
+
+  if (action === 'delete_edit_note') {
+    return { action, note_id: uuid(body.note_id, 'note_id'), reviewer: reviewerOf(body) };
+  }
+
+  if (action === 'send_edit_notes') {
+    return { action, id: uuid(body.id), version: currentVersion(body.version), reviewer: reviewerOf(body) };
   }
 
   if (action === 'reset_recording') {
@@ -670,15 +741,19 @@ export function summarizeFacets(allRows: FacetRow[], recorded: Set<string> = new
   const bots = new Set<string>();
   const platforms = new Set<string>();
   const kinds = new Set<string>();
+  let toRecord = 0;
+  let inEdit = 0;
   for (const row of rows) {
-    counts[row.status] = (counts[row.status] ?? 0) + 1;
+    const queue = queueOf(row, recorded);
+    if (queue === RECORDING_QUEUE) toRecord += 1;
+    else if (queue === EDIT_QUEUE) inEdit += 1;
+    else counts[row.status] = (counts[row.status] ?? 0) + 1;
     if (row.origin_bot) bots.add(row.origin_bot);
     if (row.platform) platforms.add(row.platform);
     if (row.content_kind) kinds.add(row.content_kind);
   }
   const sort = (s: Set<string>) => [...s].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  const toRecord = rows.filter((r) => r.id && needsRecording(r as FacetRow & { id: string }, recorded)).length;
-  return { counts, total: rows.length, to_record: toRecord, origin_bots: sort(bots), platforms: sort(platforms), content_kinds: sort(kinds) };
+  return { counts, total: rows.length, to_record: toRecord, in_edit: inEdit, origin_bots: sort(bots), platforms: sort(platforms), content_kinds: sort(kinds) };
 }
 
 // ─── aviso ao bot (rotina de webhook) ───────────────────────────────────────
@@ -733,6 +808,8 @@ export type DecisionPayload = {
   decision: Decision;
   comment: string | null;
   reviewer: string;
+  /** Ajustes de edição mandados juntos: minuto, comentário e print (link assinado por 1 h). */
+  notes?: EditNoteForBot[];
 };
 
 export type ApprovedPayload = {
@@ -908,6 +985,15 @@ export type RoomDeps = {
   recordingResets?(): Promise<ResetRow[]>;
   /** reset_recording: guarda o pedido de edição no histórico e apaga o pedido. */
   resetRecording?(input: ResetInput): Promise<ResetResult>;
+  /** Ajustes de edição ainda não mandados da versão. */
+  getEditNotes?(itemId: string, version: number): Promise<EditNoteRow[]>;
+  addEditNote?(note: NewEditNote): Promise<EditNoteRow>;
+  /** Apaga só ajuste ainda não mandado; false se não achou. */
+  deleteEditNote?(noteId: string): Promise<boolean>;
+  /** send_edit_notes: o item depois do ajuste, o comentário montado e a review gravada. */
+  sendEditNotes?(input: { id: string; version: number; reviewer: string }): Promise<{ item: ItemRow; comment: string; review_id: string | null }>;
+  /** Ajustes mandados nestas reviews (para o aviso ao bot). */
+  sentEditNotes?(reviewIds: string[]): Promise<SentNoteRow[]>;
   /** id/status/tipo/bot/plataforma de todos os itens de bot (para contagens e filtros). */
   facetRows(): Promise<FacetRow[]>;
   /** Uma linha por review dos itens pedidos. */
@@ -975,14 +1061,17 @@ export function reviewErrorToResponse(error: unknown, fallback = 'Erro interno a
 
 async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse> {
   const { queue, ...plain } = filters;
-  const query = queue === RECORDING_QUEUE ? { ...plain, status: 'Aprovado', content_kind: 'roteiro' } : plain;
+  const { status: _status, ...anyStatus } = plain;
+  const query = queue === RECORDING_QUEUE ? { ...plain, status: 'Aprovado', content_kind: 'roteiro' } : queue === EDIT_QUEUE ? anyStatus : plain;
   const [listed, facets, recordedIds, resets] = await Promise.all([
     deps.listItems(query, LIST_LIMIT), deps.facetRows(), deps.recordedItemIds(), deps.recordingResets ? deps.recordingResets() : [],
   ]);
   const view = recordingView(facets, recordedIds, resets);
   const recorded = view.recorded;
-  const items = (queue === RECORDING_QUEUE ? listed.filter((item) => needsRecording(item, recorded)) : listed)
-    .filter((item) => !view.hidden.has(item.id));
+  // Fila: só quem está nela. Aba de status: sem quem está numa fila. Todos: tudo.
+  const items = listed
+    .filter((item) => !view.hidden.has(item.id))
+    .filter((item) => (queue ? queueOf(item, recorded) === queue : !plain.status || !queueOf(item, recorded)));
   const ids = items.map((i) => i.id);
   const [reviews, progress] = ids.length
     ? await Promise.all([deps.reviewItemIds(ids), deps.getProgress(ids)])
@@ -1060,7 +1149,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
   const item = await deps.getItem(id);
   if (!item || !item.origin_bot) return fail(404, 'Conteúdo não encontrado', 'not_found');
 
-  const [versions, reviews, progress, children, parent, requests, resets] = await Promise.all([
+  const [versions, reviews, progress, children, parent, requests, resets, notes] = await Promise.all([
     deps.getVersions(id),
     deps.getReviews(id),
     deps.getProgress([id]),
@@ -1070,6 +1159,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
     item.content_kind === 'roteiro' && deps.recordingResets
       ? deps.recordingResets().then((rows) => rows.filter((r) => r.source_item_id === id))
       : Promise.resolve([] as ResetRow[]),
+    item.content_kind === RECORDING_KIND && deps.getEditNotes ? deps.getEditNotes(id, item.version) : Promise.resolve([] as EditNoteRow[]),
   ]);
 
   const paths = new Set<string>();
@@ -1077,6 +1167,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
   collect(item.attachments);
   versions.forEach((v) => collect(v.snapshot?.attachments));
   requests.forEach((r) => r.recording_path && paths.add(r.recording_path));
+  notes.forEach((n) => n.image_path && paths.add(n.image_path));
   const signed = paths.size ? await deps.signUrls([...paths], SIGNED_URL_TTL_SECONDS) : {};
 
   const reviewCount = reviews.length;
@@ -1114,9 +1205,59 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
       parent: parent ? { ...toCard(parent, null, 0), script: parent.script ?? null } : null,
       children: children.map((c) => toCard(c, null, 0)),
       derivatives: derivativesOf(item, children, requests, signed),
+      edit_notes: notes.map((n) => ({
+        id: n.id, version: n.version, at_seconds: n.at_seconds, at: noteTime(n.at_seconds), comment: n.comment, author: n.author,
+        created_at: n.created_at, image_url: n.image_path ? signed[n.image_path] ?? null : null,
+      })),
       signed_url_ttl: SIGNED_URL_TTL_SECONDS,
     },
   };
+}
+
+async function addEditNote(deps: RoomDeps, input: Extract<RoomRequest, { action: 'add_edit_note' }>): Promise<RoomResponse> {
+  if (!deps.addEditNote) return fail(501, 'Ajustes de edição ainda não estão ligados');
+  const item = await deps.getItem(input.item_id);
+  if (!item || !item.origin_bot) return fail(404, 'Vídeo não encontrado', 'not_found');
+  if (item.content_kind !== RECORDING_KIND) return fail(400, 'Ajuste de edição é no vídeo editado', 'invalid');
+  if (item.version !== input.version) return fail(409, `O bot mandou a versão ${item.version} enquanto você comentava. Recarregue e veja a versão nova.`, 'version_conflict');
+  if (item.status !== 'Aguardando Victor') return fail(409, 'Este vídeo não está esperando revisão: os ajustes já foram mandados ou ele já foi decidido.', 'status_locked');
+  const note = await deps.addEditNote({
+    item_id: item.id, version: input.version, at_seconds: input.at_seconds, comment: input.comment, image_path: input.image_path, author: input.reviewer,
+  });
+  return { status: 201, body: { ok: true, note } };
+}
+
+async function editNoteUpload(deps: RoomDeps, input: Extract<RoomRequest, { action: 'edit_note_upload' }>): Promise<RoomResponse> {
+  const item = await deps.getItem(input.item_id);
+  if (!item || !item.origin_bot) return fail(404, 'Vídeo não encontrado', 'not_found');
+  if (item.content_kind !== RECORDING_KIND) return fail(400, 'Print de ajuste é no vídeo editado', 'invalid');
+  const path = `edit-notes/${item.id}/${crypto.randomUUID()}.${NOTE_MIMES[input.mime]}`;
+  const signed = await deps.createSignedUploadUrl(path);
+  return {
+    status: 200,
+    body: {
+      ok: true, path, upload_url: signed.signedUrl, token: signed.token, method: 'PUT',
+      headers: { 'content-type': input.mime }, expires_in: UPLOAD_URL_TTL_SECONDS, max_bytes: MAX_NOTE_IMAGE_BYTES,
+    },
+  };
+}
+
+/** Manda os ajustes juntos: um pedido de ajuste, e o Showrunner recebe cada ajuste com o print. */
+async function sendEditNotes(deps: RoomDeps, input: Extract<RoomRequest, { action: 'send_edit_notes' }>): Promise<RoomResponse> {
+  if (!deps.sendEditNotes) return fail(501, 'Ajustes de edição ainda não estão ligados');
+  let sent: { item: ItemRow; comment: string; review_id: string | null };
+  try {
+    sent = await deps.sendEditNotes({ id: input.id, version: input.version, reviewer: input.reviewer });
+  } catch (error) {
+    return reviewErrorToResponse(error, 'Não consegui mandar os ajustes');
+  }
+  const rows = sent.review_id && deps.sentEditNotes ? await deps.sentEditNotes([sent.review_id]) : [];
+  const paths = rows.flatMap((n) => (n.image_path ? [n.image_path] : []));
+  const signed = paths.length ? await deps.signUrls(paths, SIGNED_URL_TTL_SECONDS) : {};
+  const notes = rows.map((n) => notesForBot(n, signed));
+  const review: ReviewInput = { id: input.id, version: input.version, decision: 'adjust', comment: sent.comment, reviewer: input.reviewer, cover_path: null };
+  const ok = await notifyBot(deps, DECISION_BOT, { ...decisionPayload(sent.item, review), notes });
+  return { status: 200, body: { ok: true, item: toCard(sent.item, null, 0), notified: { [DECISION_BOT]: ok }, sent: notes.length } };
 }
 
 function decisionPayload(item: ItemRow, input: ReviewInput): DecisionPayload {
@@ -1322,6 +1463,14 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       const { action: _action, ...rest } = req;
       return await saveRequest(deps, rest.item_id, () => deps.requestRecordingLink(rest));
     }
+    case 'add_edit_note': return await addEditNote(deps, req);
+    case 'edit_note_upload': return await editNoteUpload(deps, req);
+    case 'delete_edit_note': {
+      if (!deps.deleteEditNote) return fail(501, 'Ajustes de edição ainda não estão ligados');
+      const ok = await deps.deleteEditNote(req.note_id);
+      return ok ? { status: 200, body: { ok: true } } : fail(404, 'Ajuste não encontrado ou já mandado', 'not_found');
+    }
+    case 'send_edit_notes': return await sendEditNotes(deps, req);
     case 'reset_recording': {
       if (!deps.resetRecording) return fail(501, 'Voltar para Gravação ainda não está ligado');
       let reset: ResetResult;

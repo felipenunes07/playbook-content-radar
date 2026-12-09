@@ -80,6 +80,21 @@ const rejects = (payload: unknown, message: RegExp) => {
 describe('productionInbox: feed', () => {
   const feed = [row(1), row(2, { origin_bot: 'Showrunner', code: 'R04' }), row(3, { decision: 'approve', comment: null, status: 'Aprovado' })];
 
+  it('ajuste de edição traz cada ajuste com o minuto e o link do print', async () => {
+    const { deps } = fakeDeps({ feed });
+    deps.editNotes = async (reviewIds) => (reviewIds.includes('r1')
+      ? [{ review_id: 'r1', at_seconds: 4, comment: 'Corta o respiro', author: 'Victor', image_path: `edit-notes/${ITEM_ID}/a.png` },
+        { review_id: 'r1', at_seconds: null, comment: 'Música alta', author: 'Felipe', image_path: null }]
+      : []);
+    const res = await call(deps, { action: 'feed', since: '2026-12-01T00:00:00Z' }, KEY_REELS);
+    const [r1, r3] = res.body.items as Array<FeedRow & { notes?: unknown[] }>;
+    expect(r1.notes).toEqual([
+      { at_seconds: 4, at: '0:04', comment: 'Corta o respiro', author: 'Victor', image_url: `https://exemplo.supabase.co/storage/v1/object/sign/bot-deliveries/edit-notes/${ITEM_ID}/a.png?token=t` },
+      { at_seconds: null, at: null, comment: 'Música alta', author: 'Felipe', image_url: null },
+    ]);
+    expect(r3).not.toHaveProperty('notes');
+  });
+
   it('sem chave → 401', async () => {
     const { deps, feedCalls } = fakeDeps({ feed });
     expect((await call(deps, { action: 'feed', since: '2026-12-01' }, null)).status).toBe(401);

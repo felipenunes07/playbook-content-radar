@@ -372,3 +372,14 @@
 .app-shell.theme-dark .idea-production-workspace.brq .brq-journey > span.is-done { background: rgba(74, 222, 128, 0.12); color: #4ade80; }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-journey > span.is-now { background: var(--cl-accent-bg); color: var(--cl-accent); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-approved-script p { color: var(--cl-text-2); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-notes li,
+.app-shell.theme-dark .idea-production-workspace.brq .brq-note-field textarea,
+.app-shell.theme-dark .idea-production-workspace.brq .brq-note-minute input { background: var(--cl-panel-2); border-color: var(--cl-line); color: var(--cl-text); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-note-time { background: var(--cl-accent-bg); color: var(--cl-accent); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-note-text { color: var(--cl-text-2); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-note-text small,
+.app-shell.theme-dark .idea-production-workspace.brq .brq-notes-empty { color: var(--cl-muted); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-note-print img,
+.app-shell.theme-dark .idea-production-workspace.brq .brq-note-preview img { border-color: var(--cl-line); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-note-form { border-top-color: var(--cl-line); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-note-remove:hover { background: rgba(248, 113, 113, 0.14); }
