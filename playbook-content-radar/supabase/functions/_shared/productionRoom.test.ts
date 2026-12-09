@@ -970,13 +970,13 @@ describe('aviso ao bot (rotina de webhook)', () => {
       semSegredo(logged(deps));
     });
 
-    it('rotina que não responde em 8 s: aborta, notified false e o pedido continua gravado', async () => {
+    it('rotina que não responde em 20 s: aborta, notified false e o pedido continua gravado', async () => {
       // Só o relógio do setTimeout é falso: a assinatura (crypto.subtle) roda de verdade.
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
       try {
         let signal: AbortSignal | undefined;
         const deps = withHooks({ postWebhook: vi.fn((_url, init) => { signal = init.signal; return new Promise<{ status: number }>(() => {}); }) });
-        expect(WEBHOOK_TIMEOUT_MS).toBe(8000);
+        expect(WEBHOOK_TIMEOUT_MS).toBe(20000);
         const pending = pedir(deps);
         while (!signal) await new Promise((r) => setImmediate(r)); // espera o POST sair
         await vi.advanceTimersByTimeAsync(WEBHOOK_TIMEOUT_MS - 1);
@@ -985,7 +985,7 @@ describe('aviso ao bot (rotina de webhook)', () => {
         const res = await pending;
         expect(signal?.aborted).toBe(true);
         expect(res).toMatchObject({ status: 201, body: { created: true, notified: false } });
-        expect(logged(deps)).toMatch(/passou de 8 s/);
+        expect(logged(deps)).toMatch(/passou de 20 s/);
       } finally {
         vi.useRealTimers();
       }

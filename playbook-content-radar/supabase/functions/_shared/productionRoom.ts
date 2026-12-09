@@ -815,8 +815,8 @@ export type BotWebhook = { url: string; secret: string };
 /** Nome do bot (o mesmo do BOT_INBOX_KEYS) -> rotina. */
 export type BotWebhooks = Record<string, BotWebhook>;
 
-/** A plataforma dos bots: até 8 s, uma tentativa, sem nova tentativa. */
-export const WEBHOOK_TIMEOUT_MS = 8_000;
+/** A plataforma dos bots: até 20 s, uma tentativa, sem nova tentativa. O OpenBot chega a levar 5 s ou mais para responder. */
+export const WEBHOOK_TIMEOUT_MS = 20_000;
 export const WEBHOOK_EVENT = 'pedido_do_roteiro';
 export const DECISION_EVENT = 'decisao_do_victor';
 export const APPROVED_EVENT = 'aprovado_para_agendar';
@@ -969,7 +969,7 @@ export function webhookPayload(request: RequestRow, roteiro: Pick<ItemRow, 'code
 
 /**
  * Acorda o bot pela rotina de webhook. true só com resposta 2xx. Sem rotina,
- * resposta de erro, rede fora ou mais de 8 s: false, e o bot vê o pedido na
+ * resposta de erro, rede fora ou mais de 20 s: false, e o bot vê o pedido na
  * próxima consulta de `requests`. Nunca lança.
  */
 export async function notifyBot(deps: RoomDeps, bot: string, payload: BotEvent | IdeaWebhookPayload | ReferenceWebhookPayload | ResetWebhookPayload | ReopenWebhookPayload): Promise<boolean> {
@@ -987,7 +987,7 @@ export async function notifyBot(deps: RoomDeps, bot: string, payload: BotEvent |
     deps.warn(`production-room: não consegui assinar o aviso para "${bot}" (${(error as Error)?.name || 'erro'}); o bot vê na próxima consulta`);
     return false;
   }
-  // Os 8 s contam só o POST.
+  // Os 20 s contam só o POST.
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {

@@ -615,8 +615,8 @@ Sem aviso, o pedido só chega quando o bot consulta `requests`. Para o bot come�
 Como funciona:
 
 1. O Victor pede na tela. A `production-room` grava o pedido.
-2. Se o pedido é novo, a função faz **um** POST na rotina do bot que monta (Carrossel Twitter para `post_tweet`, Reels Avatar para `reels_avatar`, Reels Editor para `reels_editado`, depois que o vídeo do Victor terminou de subir). Espera até 8 segundos, sem nova tentativa. Resposta 2xx = bot avisado.
-3. Qualquer falha (bot sem rotina configurada, resposta de erro, mais de 8 s, rede fora) **não** desfaz o pedido. A tela diz "O Carrossel Twitter vai ver na próxima consulta".
+2. Se o pedido é novo, a função faz **um** POST na rotina do bot que monta (Carrossel Twitter para `post_tweet`, Reels Avatar para `reels_avatar`, Reels Editor para `reels_editado`, depois que o vídeo do Victor terminou de subir). Espera até 20 segundos, sem nova tentativa. Resposta 2xx = bot avisado.
+3. Qualquer falha (bot sem rotina configurada, resposta de erro, mais de 20 s, rede fora) **não** desfaz o pedido. A tela diz "O Carrossel Twitter vai ver na próxima consulta".
 4. Pedido aberto tem o botão **"Avisar o bot de novo"** na tela (ação `notify_request` da `production-room`). Serve para pedidos feitos antes das rotinas existirem (como o R10 de 04/12) ou quando o aviso falhou. Pedido já entregue não é avisado de novo (`409`).
 
 Corpo do POST (pequeno de propósito):
@@ -660,7 +660,7 @@ Quando o Victor (ou o Felipe) decide um item na tela, a `production-room` grava 
 | Qualquer uma (aprovar, ajustar, reprovar) | Showrunner | `decisao_do_victor` |
 | Aprovar um post (tudo menos roteiro) | Social Media | `aprovado_para_agendar` |
 
-Mesmas regras do aviso de pedido: um POST assinado, até 8 s, sem nova tentativa. Aviso que falha **não** desfaz a decisão: o bot vê na próxima leitura. A tela diz quem foi avisado na hora (ex.: "O Social Media foi avisado agora e vai agendar no Zernio").
+Mesmas regras do aviso de pedido: um POST assinado, até 20 s, sem nova tentativa. Aviso que falha **não** desfaz a decisão: o bot vê na próxima leitura. A tela diz quem foi avisado na hora (ex.: "O Social Media foi avisado agora e vai agendar no Zernio").
 
 Corpo para o Showrunner:
 
