@@ -187,6 +187,14 @@ describe('versão nova depois da decisão', () => {
       .toMatch(/^Versão 2 pronta: o Reels Editor refez depois que Victor reprovou a versão 1 em /);
     expect(revisionNotice(item, diff({ editedBy: 'Felipe' }), [])).toBe('Versão 2: Felipe reescreveu o texto da versão 1.');
     expect(revisionNotice(item, diff(), [])).toBe('Versão 2: o Reels Editor mandou uma versão nova.');
+    const timeline = [
+      { kind: 'andamento', version: 1, by: 'Social Media', status: 'bloqueado', text: 'Legenda fora das regras: pergunta curta antes do CTA.', at: '2026-12-09T15:40:00Z' },
+      { kind: 'andamento', version: 1, by: 'Reels Editor', status: 'em_producao', text: 'Trocando só a legenda; vídeo igual.', at: '2026-12-09T15:42:00Z' },
+      { kind: 'entregue', version: 2, by: 'Reels Editor', at: '2026-12-09T15:43:00Z' },
+    ];
+    expect(revisionNotice(item, diff(), [], timeline)).toBe(
+      'Versão 2: o Social Media pediu a mudança ("Legenda fora das regras: pergunta curta antes do CTA."). O Reels Editor respondeu: "Trocando só a legenda; vídeo igual."');
+    expect(revisionNotice(item, diff(), [], timeline.slice(1))).toBe('Versão 2: o Reels Editor mandou uma versão nova ("Trocando só a legenda; vídeo igual.").');
   });
 
   it('revisionNotice: some depois que alguém decide sobre a versão atual, e não existe na v1', () => {
@@ -309,6 +317,15 @@ describe('versões: aguardando a próxima e prévia de cada uma', () => {
       .toEqual([{ version: 2, current: true, attachments: atual }, { version: 1, current: false, attachments: velho }]);
     expect(versionMedia({ version: 1, attachments: atual }, [])).toEqual([]);
     expect(versionMedia({ version: 2, attachments: atual }, [{ version: 1, snapshot: { attachments: [] } }])).toEqual([]);
+  });
+});
+
+describe('decisionToast: vídeo aprovado de novo com material', () => {
+  it('diz que o material continua e quem foi avisado', () => {
+    const item = { code: 'R19', content_kind: RECORDING_KIND, origin_bot: 'Reels Editor' };
+    const t = decisionToast('approve', item, new Date('2026-12-09T15:00:00Z'), { Showrunner: true, 'Social Media': true });
+    expect(t).toMatch(/O material continua o mesmo, e o Social Media foi avisado para montar a DM no Gaio e agendar\./);
+    expect(decisionToast('approve', item, new Date(), { 'Social Media': false })).toMatch(/Social Media não respondeu agora/);
   });
 });
 

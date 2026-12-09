@@ -1011,9 +1011,9 @@ function TextEditor({ item, fields, draft, setDraft, saving, notice, onCancel, o
 
 // Roteiro e legenda aparecem sempre (Reels também), cada um com o seu "Editar"
 // no cabeçalho. Carrossel e post tweet só têm legenda.
-function TextBlocks({ item, currentUser, draft, setDraft, saving, notice, onStart, onCancel, onSave }) {
+function TextBlocks({ item, currentUser, draft, setDraft, saving, notice, onStart, onCancel, onSave, captionOnly = false }) {
   const blocked = editBlock(item, currentUser);
-  const noScript = NO_SCRIPT_KINDS.includes(item.content_kind) && !item.script;
+  const noScript = captionOnly || (NO_SCRIPT_KINDS.includes(item.content_kind) && !item.script);
   const all = [
     { key: 'script', label: 'Roteiro', icon: FileText, empty: 'Sem roteiro.' },
     { key: 'caption', label: 'Legenda', icon: AlignLeft, empty: 'Sem legenda ainda.' },
@@ -1151,16 +1151,18 @@ const MATERIAL_POLL_MS = 15_000;
 const clock = (d) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const PROGRESS_TEXT = { recebido: 'recebeu o pedido', em_producao: 'começou a montar', bloqueado: 'travou' };
 
+const notReached = (e) => (e.notify_error ? `o bot não respondeu (${e.notify_error})` : 'o bot não respondeu');
+
 function materialHistory(events, progress, scheduleProgress = []) {
   const rows = [
     ...events.map((e) => {
-      if (e.kind === 'pedido') return { at: e.created_at, who: e.actor, text: 'pediu o material', extra: e.notified === false ? 'o bot não respondeu' : null };
-      if (e.kind === 'ajuste') return { at: e.created_at, who: e.actor, text: 'pediu correção', quote: e.comment, extra: e.notified === false ? 'o bot não respondeu' : null };
+      if (e.kind === 'pedido') return { at: e.created_at, who: e.actor, text: 'pediu o material', extra: e.notified === false ? notReached(e) : null };
+      if (e.kind === 'ajuste') return { at: e.created_at, who: e.actor, text: 'pediu correção', quote: e.comment, extra: e.notified === false ? notReached(e) : null };
       if (e.kind === 'entregue') return { at: e.created_at, who: e.actor, text: 'entregou', keyword: e.keyword, url: e.notion_url };
-      if (e.kind === 'agendar') return { at: e.created_at, who: e.actor, text: 'mandou o Social Media agendar', extra: e.notified === false ? 'o bot não respondeu' : null };
+      if (e.kind === 'agendar') return { at: e.created_at, who: e.actor, text: 'mandou o Social Media agendar', extra: e.notified === false ? notReached(e) : null };
       if (e.kind === 'automacao') return { at: e.created_at, who: e.actor, text: `montou a DM no Gaio (${AUTOMATION_STATUS[e.comment] || e.comment || 'sem status'})`, keyword: e.keyword };
-      if (e.kind === 'dm_aprovada') return { at: e.created_at, who: e.actor, text: 'aprovou a DM', extra: e.notified === false ? 'o bot não respondeu' : null };
-      if (e.kind === 'dm_ajuste') return { at: e.created_at, who: e.actor, text: 'pediu mudança na DM', quote: e.comment, extra: e.notified === false ? 'o bot não respondeu' : null };
+      if (e.kind === 'dm_aprovada') return { at: e.created_at, who: e.actor, text: 'aprovou a DM', extra: e.notified === false ? notReached(e) : null };
+      if (e.kind === 'dm_ajuste') return { at: e.created_at, who: e.actor, text: 'pediu mudança na DM', quote: e.comment, extra: e.notified === false ? notReached(e) : null };
       return { at: e.created_at, who: e.actor, text: 'editou o link e a palavra-chave', keyword: e.keyword, url: e.notion_url };
     }),
     ...progress.map((p) => ({ at: p.created_at, who: MATERIAL_BOT, text: PROGRESS_TEXT[p.status] || p.status, quote: p.message })),
@@ -1321,7 +1323,9 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
     setBusy(true);
     try {
       const res = await call();
-      setNote(res?.notified === false ? { tone: 'error', text: fail } : { tone: 'ok', text: ok });
+      setNote(res?.notified === false
+        ? { tone: 'error', text: res.notify_error ? `${fail} Motivo: ${res.notify_error}` : fail }
+        : { tone: 'ok', text: ok });
       after?.();
       await onChanged?.();
     } catch (err) {
@@ -1786,7 +1790,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
 
   const item = data?.item;
   const diff = useMemo(() => (data ? versionDiff(data.item, data.versions, data.reviews) : null), [data]);
-  const revision = useMemo(() => (data ? revisionNotice(data.item, diff, data.reviews) : null), [data, diff]);
+  const revision = useMemo(() => (data ? revisionNotice(data.item, diff, data.reviews, data.timeline) : null), [data, diff]);
   const diffRef = useRef(null);
   // Sem mídia (roteiro, ou entrega que ainda não subiu o arquivo), a coluna de
   // prévia ficaria vazia e espremeria o texto: o conteúdo ocupa a largura toda.
@@ -1802,6 +1806,32 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const waiting = useMemo(() => (data ? waitingNotice(data.item, data.reviews) : null), [data]);
   const byVersion = useMemo(() => (data ? versionMedia(data.item, data.versions) : []), [data]);
   const shownOld = byVersion.find((v) => !v.current && v.version === shownVersion) || null;
+  // Fase Material: a tela fica só com o material, o vídeo e a legenda. Versões,
+  // ajustes, linha do tempo e "voltar para edição" ficam recolhidos no fim.
+  const materialPhase = Boolean(item && item.content_kind === RECORDING_KIND && 'material' in item && ['Aprovado', 'Agendado'].includes(item.status));
+  const backButtons = (resetFor || reopenOn) && !resetAsking && !reopenAsking && (
+    <div className="brq-reset-row">
+      {reopenOn && (
+        <button type="button" className="ipw-secondary-action brq-reset-btn" onClick={() => setReopenAsking(true)} disabled={reopening}>
+          <Scissors size={13} /> Voltar para Edição
+        </button>
+      )}
+      {resetFor && (
+        <button type="button" className="ipw-secondary-action brq-reset-btn" onClick={() => setResetAsking(true)} disabled={resetting}>
+          <RotateCcw size={13} /> Voltar para Gravação
+        </button>
+      )}
+    </div>
+  );
+  const backForms = (
+    <>
+      {resetFor && resetAsking && (
+        <ResetRecording target={resetFor} busy={resetting} onCancel={() => setResetAsking(false)} onConfirm={resetRecording} />
+      )}
+      {reopenOn && reopenAsking && <ReopenEdit item={item} busy={reopening} onCancel={() => setReopenAsking(false)} onConfirm={reopenEdit} />}
+      {resetNotice && <Notice tone={resetNotice.tone} onClose={() => setResetNotice(null)}>{resetNotice.text}</Notice>}
+    </>
+  );
 
   return (
     <article className="ipw-inspector brq-inspector" aria-label="Detalhe do conteúdo">
@@ -1824,30 +1854,13 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
 
       {item && <BlockedBanner progress={item.progress} />}
       {item && <WaitingNote notice={waiting} />}
-      {(resetFor || reopenOn) && !resetAsking && !reopenAsking && (
-        <div className="brq-reset-row">
-          {reopenOn && (
-            <button type="button" className="ipw-secondary-action brq-reset-btn" onClick={() => setReopenAsking(true)} disabled={reopening}>
-              <Scissors size={13} /> Voltar para Edição
-            </button>
-          )}
-          {resetFor && (
-            <button type="button" className="ipw-secondary-action brq-reset-btn" onClick={() => setResetAsking(true)} disabled={resetting}>
-              <RotateCcw size={13} /> Voltar para Gravação
-            </button>
-          )}
-        </div>
-      )}
-      {resetFor && resetAsking && (
-        <ResetRecording target={resetFor} busy={resetting} onCancel={() => setResetAsking(false)} onConfirm={resetRecording} />
-      )}
-      {reopenOn && reopenAsking && <ReopenEdit item={item} busy={reopening} onCancel={() => setReopenAsking(false)} onConfirm={reopenEdit} />}
-      {resetNotice && <Notice tone={resetNotice.tone} onClose={() => setResetNotice(null)}>{resetNotice.text}</Notice>}
+      {!materialPhase && backButtons}
+      {!materialPhase && backForms}
       {recordedRow && <div className="brq-recorded"><RecordedVideo row={recordedRow} /></div>}
-      {item?.content_kind === RECORDING_KIND && 'material' in item && ['Aprovado', 'Agendado'].includes(item.status) && (
+      {materialPhase && (
         <div className="brq-mat-wrap"><MaterialBlock item={item} currentUser={currentUser} api={api} onChanged={load} /></div>
       )}
-      {item && revision && (
+      {item && revision && !materialPhase && (
         <div className="brq-revision-note" data-testid="revision-note">
           <GitCompare size={15} aria-hidden="true" />
           <span>{revision}</span>
@@ -1872,7 +1885,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
                 <strong>Prévia · Versão {shownOld ? shownOld.version : item.version}</strong>
                 <small>{shownOld ? `Você está vendo a v${shownOld.version} (anterior)` : 'Clique na imagem para ver grande'}</small>
               </div></div>
-              {byVersion.length > 0 && (
+              {byVersion.length > 0 && !materialPhase && (
                 <div className="brq-version-tabs">
                   <div role="group" aria-label="Versão da prévia">
                     {byVersion.map((v) => {
@@ -1893,21 +1906,21 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
               {shownOld
                 ? <MediaPreview attachments={shownOld.attachments} kind={item.content_kind} title={item.title} />
                 : <MediaPreview attachments={media} kind={item.content_kind} title={item.title} />}
-              {!shownOld && <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />}
+              {!shownOld && !materialPhase && <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />}
               {comparing && <VersionCompare versions={byVersion} kind={item.content_kind} title={item.title} onClose={() => setComparing(false)} />}
             </section>
           )}
           <section className="ipw-playbook-pane">
             {hasMedia && <div className="ipw-pane-label"><span>02</span><div><strong>Conteúdo</strong><small>Texto, fontes e histórico</small></div></div>}
             {!hasMedia && item.content_kind !== 'roteiro' && <Notice tone="warn">O bot ainda não enviou a mídia.</Notice>}
-            <WhatChanged diff={diff} sectionRef={diffRef} />
-            {editNotesOn && (
+            {!materialPhase && <WhatChanged diff={diff} sectionRef={diffRef} />}
+            {editNotesOn && !materialPhase && (
               <EditNotes item={item} notes={data.edit_notes || []} currentUser={currentUser} api={api} onChanged={load} />
             )}
-            {scriptParent && <ApprovedScript parent={scriptParent} onOpenItem={onOpenItem} />}
-            <ReferenceVideos items={item.inspiration} />
+            {scriptParent && !materialPhase && <ApprovedScript parent={scriptParent} onOpenItem={onOpenItem} />}
+            {!materialPhase && <ReferenceVideos items={item.inspiration} />}
             <TextBlocks item={item} currentUser={currentUser} draft={draft} setDraft={setDraft} saving={saving}
-              notice={draft ? notice : null} onStart={startEdit} onCancel={cancelEdit} onSave={saveText} />
+              notice={draft ? notice : null} onStart={startEdit} onCancel={cancelEdit} onSave={saveText} captionOnly={materialPhase} />
             {item.content_kind === 'roteiro' && (
               <DerivativeRequests derivatives={data.derivatives} currentUser={currentUser} busy={requesting}
                 notice={requestNotice} onRequest={requestDerivative} onNotify={notifyRequest} onOpenItem={onOpenItem}
@@ -1915,17 +1928,29 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
                 onRecordLink={api.requestRecordingLink ? sendRecordingLink : null} onCancelUpload={() => uploadAbort.current?.abort()}
                 upload={upload} botProgress={item?.progress} />
             )}
-            <LinkList title="Fontes" items={item.source_links} render={(l, i) => {
+            {!materialPhase && <LinkList title="Fontes" items={item.source_links} render={(l, i) => {
               const href = safeHref(l?.url);
               return <li key={i}>{href ? <a className="ipw-inline-link" href={href} target="_blank" rel="noreferrer noopener">{l.label || hostLabel(href)} <ExternalLink size={12} /></a> : <span>{l?.label || 'link inválido'}</span>}<small>{href && hostLabel(href)}</small></li>;
-            }} />
-            <Related parent={scriptParent ? null : data.parent} childItems={data.children} onOpenItem={onOpenItem} />
-            <Timeline events={data.timeline} item={item} />
+            }} />}
+            {!materialPhase && <Related parent={scriptParent ? null : data.parent} childItems={data.children} onOpenItem={onOpenItem} />}
+            {!materialPhase && <Timeline events={data.timeline} item={item} />}
           </section>
         </div>
       )}
+      {materialPhase && (
+        <details className="brq-edit-fold">
+          <summary><History size={14} /> Edição deste vídeo: versões, ajustes e voltar para a edição</summary>
+          <div className="brq-edit-fold-body">
+            {backButtons}
+            {backForms}
+            <WhatChanged diff={diff} sectionRef={diffRef} />
+            {scriptParent && <ApprovedScript parent={scriptParent} onOpenItem={onOpenItem} />}
+            <Timeline events={data.timeline} item={item} />
+          </div>
+        </details>
+      )}
 
-      {item && (
+      {item && !materialPhase && (
         <footer className="ipw-inspector-actions brq-actions">
           <DecisionPanel item={item} currentUser={currentUser} comment={comment} setComment={setComment} busy={busy || (saving && 'save')} editing={Boolean(draft)} onDecide={decide} cover={cover} notes={notesMode} />
         </footer>

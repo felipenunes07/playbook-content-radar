@@ -1408,6 +1408,34 @@ describe('Fase Material (Instagram Magnet)', () => {
     expect(await within(block).findByText(/não respondeu/)).toBeInTheDocument();
   });
 
+  it('fase Material: só material, vídeo e legenda; a edição fica recolhida no fim', async () => {
+    const api = aprovado(MAT);
+    api.reopenEdit = vi.fn(async () => ({ ok: true }));
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const det = await openCard('R03 reels');
+    const fold = det.querySelector('details.brq-edit-fold');
+    expect(fold).not.toBeNull();
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector('summary')).toHaveTextContent('Edição deste vídeo');
+    expect(within(fold).getByRole('button', { name: /Voltar para Edição/, hidden: true })).toBeInTheDocument();
+    const outside = [...det.querySelectorAll('button')].filter((b) => !fold.contains(b)).map((b) => b.textContent);
+    expect(outside.some((t) => /Voltar para Edição|Voltar para Gravação|Lado a lado|Ver o que mudou/.test(t))).toBe(false);
+    expect([...det.querySelectorAll('section')].filter((sec) => !fold.contains(sec)).some((sec) => /Linha do tempo/.test(sec.textContent))).toBe(false);    expect(within(det).queryByRole('button', { name: 'Aprovar' })).not.toBeInTheDocument();
+    expect(within(det).queryByRole('button', { name: 'Pedir ajuste' })).not.toBeInTheDocument();
+  });
+
+  it('aviso que não chegou: mostra o motivo na hora e no histórico', async () => {
+    const api = aprovado(null, {
+      material_events: [{ kind: 'pedido', actor: 'Victor', comment: null, notion_url: null, keyword: null, notified: false, notify_error: 'HTTP 409: Rotina ocupada', created_at: '2026-12-09T14:00:00Z' }],
+    });
+    api.requestMaterial = vi.fn(async () => ({ ok: true, notified: false, notify_error: 'O bot não respondeu em 20 s' }));
+    render(<BotReviewQueue api={api} currentUser="Felipe" />);
+    const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    expect(within(block).getByRole('list', { name: 'Histórico do material' })).toHaveTextContent('o bot não respondeu (HTTP 409: Rotina ocupada)');
+    fireEvent.click(within(block).getByRole('button', { name: /Mandar de novo/ }));
+    expect(await within(block).findByText(/Motivo: O bot não respondeu em 20 s/)).toBeInTheDocument();
+  });
+
   it('com material: link do Notion e palavra-chave, sem botão de pedir', async () => {
     render(<BotReviewQueue api={aprovado(MAT)} currentUser="Victor" />);
     const det = await openCard('R03 reels');

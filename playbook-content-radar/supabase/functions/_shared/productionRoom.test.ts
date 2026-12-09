@@ -453,6 +453,40 @@ describe('handleRoom', () => {
     const MAT = { notion_url: 'https://notion.so/r03', keyword: 'CURSOR', version: 1, delivered_at: '2026-12-09T15:00:00Z', delivered_by: 'Instagram Magnet' };
     const sent = (deps: any, url: string) => (deps.postWebhook as any).mock.calls.filter((c: any) => c[0] === url).map((c: any) => JSON.parse(c[1].body));
 
+    it('aprovar de novo um vídeo que já tem material acorda o Social Media, não o Instagram Magnet', async () => {
+      const add = vi.fn(async () => undefined);
+      const deps = fakeDeps({ webhooks: hooks, addMaterialEvent: add, reviewItem: vi.fn(async () => row({ status: 'Aprovado', version: 2 })), getMaterial: vi.fn(async () => MAT) });
+      const res = await call({ action: 'review', id: ID, version: 2, decision: 'approve', comment: null, reviewer: 'Victor' }, deps);
+      expect(res.body).toMatchObject({ ok: true, notified: { 'Social Media': true } });
+      expect((res.body as any).notified).not.toHaveProperty('Instagram Magnet');
+      expect(sent(deps, URL_MAG)).toEqual([]);
+      expect(sent(deps, URL_SOC)[0]).toMatchObject({ event: 'aprovado_para_agendar', notion_url: 'https://notion.so/r03', keyword: 'CURSOR' });
+      expect(add).toHaveBeenCalledWith({ item_id: ID, kind: 'agendar', actor: 'Victor', comment: null, notified: true, notify_error: null });
+    });
+
+    it('aviso que falha grava o motivo no histórico e devolve na resposta', async () => {
+      const add = vi.fn(async () => undefined);
+      const item = vi.fn(async () => row({ status: 'Aprovado' }));
+      const recusou = fakeDeps({ webhooks: hooks, addMaterialEvent: add, getItem: item, getMaterial: vi.fn(async () => MAT),
+        postWebhook: vi.fn(async () => ({ status: 409, detail: 'Rotina ocupada' })) });
+      const r1 = await call({ action: 'request_schedule', id: ID, reviewer: 'Victor' }, recusou);
+      expect(r1.body).toMatchObject({ ok: true, notified: false, notify_error: 'HTTP 409: Rotina ocupada' });
+      expect(add).toHaveBeenLastCalledWith({ item_id: ID, kind: 'agendar', actor: 'Victor', comment: null, notified: false, notify_error: 'HTTP 409: Rotina ocupada' });
+
+      const semRotina = fakeDeps({ webhooks: {}, addMaterialEvent: add, getItem: item });
+      const r2 = await call({ action: 'request_material', id: ID, reviewer: 'Victor' }, semRotina);
+      expect(r2.body).toMatchObject({ notified: false, notify_error: 'O hub não tem a rotina de webhook deste bot' });
+
+      const caiu = fakeDeps({ webhooks: hooks, addMaterialEvent: add, getItem: item, postWebhook: vi.fn(async () => { throw new TypeError('fetch failed'); }) });
+      const r3 = await call({ action: 'request_material', id: ID, reviewer: 'Victor' }, caiu);
+      expect(r3.body).toMatchObject({ notified: false, notify_error: 'Falha de rede (TypeError)' });
+
+      const ok = fakeDeps({ webhooks: hooks, addMaterialEvent: add, getItem: item });
+      const r4 = await call({ action: 'request_material', id: ID, reviewer: 'Victor' }, ok);
+      expect(r4.body).toEqual({ ok: true, notified: true });
+      expect(add).toHaveBeenLastCalledWith({ item_id: ID, kind: 'pedido', actor: 'Victor', comment: null, notified: true, notify_error: null });
+    });
+
     it('get: traz o histórico do material e o andamento só do Instagram Magnet', async () => {
       const events = [{ kind: 'pedido', actor: 'Victor', comment: null, notion_url: null, keyword: null, notified: true, created_at: '2026-12-09T14:00:00Z' }];
       const deps = fakeDeps({
@@ -473,11 +507,11 @@ describe('handleRoom', () => {
       const add = vi.fn(async () => undefined);
       const deps = fakeDeps({ webhooks: hooks, addMaterialEvent: add, getItem: vi.fn(async () => row({ status: 'Aprovado' })) });
       await call({ action: 'request_material', id: ID, reviewer: 'Felipe' }, deps);
-      expect(add).toHaveBeenCalledWith({ item_id: ID, kind: 'pedido', actor: 'Felipe', comment: null, notified: true });
+      expect(add).toHaveBeenCalledWith({ item_id: ID, kind: 'pedido', actor: 'Felipe', comment: null, notified: true, notify_error: null });
       const add2 = vi.fn(async () => undefined);
       const aprovou = fakeDeps({ webhooks: {}, addMaterialEvent: add2, reviewItem: vi.fn(async () => row({ status: 'Aprovado' })) });
       await call({ action: 'review', id: ID, version: 1, decision: 'approve', comment: null, reviewer: 'Victor' }, aprovou);
-      expect(add2).toHaveBeenCalledWith({ item_id: ID, kind: 'pedido', actor: 'Victor', comment: null, notified: false });
+      expect(add2).toHaveBeenCalledWith({ item_id: ID, kind: 'pedido', actor: 'Victor', comment: null, notified: false, notify_error: expect.any(String) });
     });
 
     it('adjust_material: manda o ajuste ao Instagram Magnet com o link atual e grava no histórico', async () => {
@@ -489,7 +523,7 @@ describe('handleRoom', () => {
         type: 'material_para_ajustar', event: 'material_para_ajustar', code: 'R03', reviewer: 'Victor',
         comment: 'Troca o prompt por um mais curto', notion_url: 'https://notion.so/r03', keyword: 'CURSOR',
       });
-      expect(add).toHaveBeenCalledWith({ item_id: ID, kind: 'ajuste', actor: 'Victor', comment: 'Troca o prompt por um mais curto', notified: true });
+      expect(add).toHaveBeenCalledWith({ item_id: ID, kind: 'ajuste', actor: 'Victor', comment: 'Troca o prompt por um mais curto', notified: true, notify_error: null });
       expect((await call({ action: 'adjust_material', id: ID, reviewer: 'Victor', comment: '  ' }, deps)).status).toBe(400);
       const emRevisao = fakeDeps({ webhooks: hooks, getItem: vi.fn(async () => row()) });
       expect((await call({ action: 'adjust_material', id: ID, reviewer: 'Victor', comment: 'x' }, emRevisao)).status).toBe(409);
@@ -501,7 +535,7 @@ describe('handleRoom', () => {
       const res = await call({ action: 'request_schedule', id: ID, reviewer: 'Felipe' }, deps);
       expect(res).toMatchObject({ status: 200, body: { ok: true, notified: true } });
       expect(sent(deps, URL_SOC)[0]).toMatchObject({ event: 'aprovado_para_agendar', item_id: ID, code: 'R03', content_kind: 'reels_editado', notion_url: 'https://notion.so/r03', keyword: 'CURSOR' });
-      expect(add).toHaveBeenCalledWith({ item_id: ID, kind: 'agendar', actor: 'Felipe', comment: null, notified: true });
+      expect(add).toHaveBeenCalledWith({ item_id: ID, kind: 'agendar', actor: 'Felipe', comment: null, notified: true, notify_error: null });
       const semMaterial = fakeDeps({ webhooks: hooks, getItem: vi.fn(async () => row({ status: 'Aprovado' })), getMaterial: vi.fn(async () => null) });
       expect(await call({ action: 'request_schedule', id: ID, reviewer: 'Felipe' }, semMaterial)).toMatchObject({ status: 409, body: { code: 'no_material' } });
       const agendado = fakeDeps({ webhooks: hooks, getItem: vi.fn(async () => row({ status: 'Agendado' })), getMaterial: vi.fn(async () => MAT) });
@@ -526,12 +560,12 @@ describe('handleRoom', () => {
       const ok = await call({ action: 'approve_dm', id: ID, reviewer: 'Victor' }, deps);
       expect(ok).toMatchObject({ status: 200, body: { ok: true, notified: true } });
       expect(sent(deps, URL_SOC)[0]).toMatchObject({ event: 'dm_aprovada', code: 'R03', workflow_id: 'wf-1', keyword: 'CURSOR', dm_text: 'Oi, {{first_name}}! Aqui está.', approved_by: 'Victor' });
-      expect(add).toHaveBeenCalledWith({ item_id: ID, kind: 'dm_aprovada', actor: 'Victor', comment: null, notified: true });
+      expect(add).toHaveBeenCalledWith({ item_id: ID, kind: 'dm_aprovada', actor: 'Victor', comment: null, notified: true, notify_error: null });
 
       const fix = await call({ action: 'adjust_dm', id: ID, reviewer: 'Victor', comment: 'Chama a pessoa pelo nome' }, deps);
       expect(fix.status).toBe(200);
       expect(sent(deps, URL_SOC)[1]).toMatchObject({ event: 'dm_para_ajustar', comment: 'Chama a pessoa pelo nome', workflow_id: 'wf-1' });
-      expect(add).toHaveBeenLastCalledWith({ item_id: ID, kind: 'dm_ajuste', actor: 'Victor', comment: 'Chama a pessoa pelo nome', notified: true });
+      expect(add).toHaveBeenLastCalledWith({ item_id: ID, kind: 'dm_ajuste', actor: 'Victor', comment: 'Chama a pessoa pelo nome', notified: true, notify_error: null });
 
       expect((await call({ action: 'adjust_dm', id: ID, reviewer: 'Victor', comment: ' ' }, deps)).status).toBe(400);
       const semRegra = fakeDeps({ webhooks: hooks, getItem: vi.fn(async () => row({ status: 'Aprovado' })), getAutomation: vi.fn(async () => null) });
