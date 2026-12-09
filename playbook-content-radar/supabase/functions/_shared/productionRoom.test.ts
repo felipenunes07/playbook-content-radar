@@ -453,6 +453,17 @@ describe('handleRoom', () => {
     const MAT = { notion_url: 'https://notion.so/r03', keyword: 'CURSOR', version: 1, delivered_at: '2026-12-09T15:00:00Z', delivered_by: 'Instagram Magnet' };
     const sent = (deps: any, url: string) => (deps.postWebhook as any).mock.calls.filter((c: any) => c[0] === url).map((c: any) => JSON.parse(c[1].body));
 
+    it('aprovar de novo um vídeo que já tem material acorda o Social Media, não o Instagram Magnet', async () => {
+      const add = vi.fn(async () => undefined);
+      const deps = fakeDeps({ webhooks: hooks, addMaterialEvent: add, reviewItem: vi.fn(async () => row({ status: 'Aprovado', version: 2 })), getMaterial: vi.fn(async () => MAT) });
+      const res = await call({ action: 'review', id: ID, version: 2, decision: 'approve', comment: null, reviewer: 'Victor' }, deps);
+      expect(res.body).toMatchObject({ ok: true, notified: { 'Social Media': true } });
+      expect((res.body as any).notified).not.toHaveProperty('Instagram Magnet');
+      expect(sent(deps, URL_MAG)).toEqual([]);
+      expect(sent(deps, URL_SOC)[0]).toMatchObject({ event: 'aprovado_para_agendar', notion_url: 'https://notion.so/r03', keyword: 'CURSOR' });
+      expect(add).toHaveBeenCalledWith({ item_id: ID, kind: 'agendar', actor: 'Victor', comment: null, notified: true, notify_error: null });
+    });
+
     it('aviso que falha grava o motivo no histórico e devolve na resposta', async () => {
       const add = vi.fn(async () => undefined);
       const item = vi.fn(async () => row({ status: 'Aprovado' }));

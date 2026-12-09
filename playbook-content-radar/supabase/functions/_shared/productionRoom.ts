@@ -1520,7 +1520,14 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
     return reviewErrorToResponse(error);
   }
   const events: Array<[string, BotEvent]> = [[DECISION_BOT, decisionPayload(saved, input)]];
-  if (input.decision === 'approve' && saved.content_kind === RECORDING_KIND) {
+  // Versão nova de um vídeo que já tem material (ex.: só a legenda mudou): o
+  // material continua valendo, então o Social Media segue para a DM e o agendamento.
+  const material = input.decision === 'approve' && saved.content_kind === RECORDING_KIND && deps.getMaterial
+    ? await deps.getMaterial(saved.id).catch(() => null)
+    : null;
+  if (material) {
+    events.push([SCHEDULING_BOT, materialReadyPayload(saved, material) as unknown as BotEvent]);
+  } else if (input.decision === 'approve' && saved.content_kind === RECORDING_KIND) {
     // Vídeo do Reels: antes de agendar, o Instagram Magnet monta o material.
     events.push([MATERIAL_BOT, await materialPayload(deps, saved, input.reviewer)]);
   } else if (input.decision === 'approve' && !NOT_POSTED_KINDS.includes(saved.content_kind ?? '')) {
@@ -1531,6 +1538,10 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
   const magnet = events.findIndex(([bot]) => bot === MATERIAL_BOT);
   if (magnet >= 0) {
     await logMaterial(deps, { item_id: saved.id, kind: 'pedido', actor: input.reviewer, comment: null, notified: results[magnet].ok, notify_error: results[magnet].reason });
+  }
+  const social = material ? events.findIndex(([bot]) => bot === SCHEDULING_BOT) : -1;
+  if (social >= 0) {
+    await logMaterial(deps, { item_id: saved.id, kind: 'agendar', actor: input.reviewer, comment: null, notified: results[social].ok, notify_error: results[social].reason });
   }
   return { status: 200, body: { ok: true, item: toCard(saved, null, 0), notified } };
 }

@@ -1011,9 +1011,9 @@ function TextEditor({ item, fields, draft, setDraft, saving, notice, onCancel, o
 
 // Roteiro e legenda aparecem sempre (Reels também), cada um com o seu "Editar"
 // no cabeçalho. Carrossel e post tweet só têm legenda.
-function TextBlocks({ item, currentUser, draft, setDraft, saving, notice, onStart, onCancel, onSave }) {
+function TextBlocks({ item, currentUser, draft, setDraft, saving, notice, onStart, onCancel, onSave, captionOnly = false }) {
   const blocked = editBlock(item, currentUser);
-  const noScript = NO_SCRIPT_KINDS.includes(item.content_kind) && !item.script;
+  const noScript = captionOnly || (NO_SCRIPT_KINDS.includes(item.content_kind) && !item.script);
   const all = [
     { key: 'script', label: 'Roteiro', icon: FileText, empty: 'Sem roteiro.' },
     { key: 'caption', label: 'Legenda', icon: AlignLeft, empty: 'Sem legenda ainda.' },
@@ -1790,7 +1790,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
 
   const item = data?.item;
   const diff = useMemo(() => (data ? versionDiff(data.item, data.versions, data.reviews) : null), [data]);
-  const revision = useMemo(() => (data ? revisionNotice(data.item, diff, data.reviews) : null), [data, diff]);
+  const revision = useMemo(() => (data ? revisionNotice(data.item, diff, data.reviews, data.timeline) : null), [data, diff]);
   const diffRef = useRef(null);
   // Sem mídia (roteiro, ou entrega que ainda não subiu o arquivo), a coluna de
   // prévia ficaria vazia e espremeria o texto: o conteúdo ocupa a largura toda.
@@ -1806,6 +1806,32 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const waiting = useMemo(() => (data ? waitingNotice(data.item, data.reviews) : null), [data]);
   const byVersion = useMemo(() => (data ? versionMedia(data.item, data.versions) : []), [data]);
   const shownOld = byVersion.find((v) => !v.current && v.version === shownVersion) || null;
+  // Fase Material: a tela fica só com o material, o vídeo e a legenda. Versões,
+  // ajustes, linha do tempo e "voltar para edição" ficam recolhidos no fim.
+  const materialPhase = Boolean(item && item.content_kind === RECORDING_KIND && 'material' in item && ['Aprovado', 'Agendado'].includes(item.status));
+  const backButtons = (resetFor || reopenOn) && !resetAsking && !reopenAsking && (
+    <div className="brq-reset-row">
+      {reopenOn && (
+        <button type="button" className="ipw-secondary-action brq-reset-btn" onClick={() => setReopenAsking(true)} disabled={reopening}>
+          <Scissors size={13} /> Voltar para Edição
+        </button>
+      )}
+      {resetFor && (
+        <button type="button" className="ipw-secondary-action brq-reset-btn" onClick={() => setResetAsking(true)} disabled={resetting}>
+          <RotateCcw size={13} /> Voltar para Gravação
+        </button>
+      )}
+    </div>
+  );
+  const backForms = (
+    <>
+      {resetFor && resetAsking && (
+        <ResetRecording target={resetFor} busy={resetting} onCancel={() => setResetAsking(false)} onConfirm={resetRecording} />
+      )}
+      {reopenOn && reopenAsking && <ReopenEdit item={item} busy={reopening} onCancel={() => setReopenAsking(false)} onConfirm={reopenEdit} />}
+      {resetNotice && <Notice tone={resetNotice.tone} onClose={() => setResetNotice(null)}>{resetNotice.text}</Notice>}
+    </>
+  );
 
   return (
     <article className="ipw-inspector brq-inspector" aria-label="Detalhe do conteúdo">
@@ -1828,30 +1854,13 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
 
       {item && <BlockedBanner progress={item.progress} />}
       {item && <WaitingNote notice={waiting} />}
-      {(resetFor || reopenOn) && !resetAsking && !reopenAsking && (
-        <div className="brq-reset-row">
-          {reopenOn && (
-            <button type="button" className="ipw-secondary-action brq-reset-btn" onClick={() => setReopenAsking(true)} disabled={reopening}>
-              <Scissors size={13} /> Voltar para Edição
-            </button>
-          )}
-          {resetFor && (
-            <button type="button" className="ipw-secondary-action brq-reset-btn" onClick={() => setResetAsking(true)} disabled={resetting}>
-              <RotateCcw size={13} /> Voltar para Gravação
-            </button>
-          )}
-        </div>
-      )}
-      {resetFor && resetAsking && (
-        <ResetRecording target={resetFor} busy={resetting} onCancel={() => setResetAsking(false)} onConfirm={resetRecording} />
-      )}
-      {reopenOn && reopenAsking && <ReopenEdit item={item} busy={reopening} onCancel={() => setReopenAsking(false)} onConfirm={reopenEdit} />}
-      {resetNotice && <Notice tone={resetNotice.tone} onClose={() => setResetNotice(null)}>{resetNotice.text}</Notice>}
+      {!materialPhase && backButtons}
+      {!materialPhase && backForms}
       {recordedRow && <div className="brq-recorded"><RecordedVideo row={recordedRow} /></div>}
-      {item?.content_kind === RECORDING_KIND && 'material' in item && ['Aprovado', 'Agendado'].includes(item.status) && (
+      {materialPhase && (
         <div className="brq-mat-wrap"><MaterialBlock item={item} currentUser={currentUser} api={api} onChanged={load} /></div>
       )}
-      {item && revision && (
+      {item && revision && !materialPhase && (
         <div className="brq-revision-note" data-testid="revision-note">
           <GitCompare size={15} aria-hidden="true" />
           <span>{revision}</span>
@@ -1876,7 +1885,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
                 <strong>Prévia · Versão {shownOld ? shownOld.version : item.version}</strong>
                 <small>{shownOld ? `Você está vendo a v${shownOld.version} (anterior)` : 'Clique na imagem para ver grande'}</small>
               </div></div>
-              {byVersion.length > 0 && (
+              {byVersion.length > 0 && !materialPhase && (
                 <div className="brq-version-tabs">
                   <div role="group" aria-label="Versão da prévia">
                     {byVersion.map((v) => {
@@ -1897,21 +1906,21 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
               {shownOld
                 ? <MediaPreview attachments={shownOld.attachments} kind={item.content_kind} title={item.title} />
                 : <MediaPreview attachments={media} kind={item.content_kind} title={item.title} />}
-              {!shownOld && <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />}
+              {!shownOld && !materialPhase && <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} />}
               {comparing && <VersionCompare versions={byVersion} kind={item.content_kind} title={item.title} onClose={() => setComparing(false)} />}
             </section>
           )}
           <section className="ipw-playbook-pane">
             {hasMedia && <div className="ipw-pane-label"><span>02</span><div><strong>Conteúdo</strong><small>Texto, fontes e histórico</small></div></div>}
             {!hasMedia && item.content_kind !== 'roteiro' && <Notice tone="warn">O bot ainda não enviou a mídia.</Notice>}
-            <WhatChanged diff={diff} sectionRef={diffRef} />
-            {editNotesOn && (
+            {!materialPhase && <WhatChanged diff={diff} sectionRef={diffRef} />}
+            {editNotesOn && !materialPhase && (
               <EditNotes item={item} notes={data.edit_notes || []} currentUser={currentUser} api={api} onChanged={load} />
             )}
-            {scriptParent && <ApprovedScript parent={scriptParent} onOpenItem={onOpenItem} />}
-            <ReferenceVideos items={item.inspiration} />
+            {scriptParent && !materialPhase && <ApprovedScript parent={scriptParent} onOpenItem={onOpenItem} />}
+            {!materialPhase && <ReferenceVideos items={item.inspiration} />}
             <TextBlocks item={item} currentUser={currentUser} draft={draft} setDraft={setDraft} saving={saving}
-              notice={draft ? notice : null} onStart={startEdit} onCancel={cancelEdit} onSave={saveText} />
+              notice={draft ? notice : null} onStart={startEdit} onCancel={cancelEdit} onSave={saveText} captionOnly={materialPhase} />
             {item.content_kind === 'roteiro' && (
               <DerivativeRequests derivatives={data.derivatives} currentUser={currentUser} busy={requesting}
                 notice={requestNotice} onRequest={requestDerivative} onNotify={notifyRequest} onOpenItem={onOpenItem}
@@ -1919,17 +1928,29 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
                 onRecordLink={api.requestRecordingLink ? sendRecordingLink : null} onCancelUpload={() => uploadAbort.current?.abort()}
                 upload={upload} botProgress={item?.progress} />
             )}
-            <LinkList title="Fontes" items={item.source_links} render={(l, i) => {
+            {!materialPhase && <LinkList title="Fontes" items={item.source_links} render={(l, i) => {
               const href = safeHref(l?.url);
               return <li key={i}>{href ? <a className="ipw-inline-link" href={href} target="_blank" rel="noreferrer noopener">{l.label || hostLabel(href)} <ExternalLink size={12} /></a> : <span>{l?.label || 'link inválido'}</span>}<small>{href && hostLabel(href)}</small></li>;
-            }} />
-            <Related parent={scriptParent ? null : data.parent} childItems={data.children} onOpenItem={onOpenItem} />
-            <Timeline events={data.timeline} item={item} />
+            }} />}
+            {!materialPhase && <Related parent={scriptParent ? null : data.parent} childItems={data.children} onOpenItem={onOpenItem} />}
+            {!materialPhase && <Timeline events={data.timeline} item={item} />}
           </section>
         </div>
       )}
+      {materialPhase && (
+        <details className="brq-edit-fold">
+          <summary><History size={14} /> Edição deste vídeo: versões, ajustes e voltar para a edição</summary>
+          <div className="brq-edit-fold-body">
+            {backButtons}
+            {backForms}
+            <WhatChanged diff={diff} sectionRef={diffRef} />
+            {scriptParent && <ApprovedScript parent={scriptParent} onOpenItem={onOpenItem} />}
+            <Timeline events={data.timeline} item={item} />
+          </div>
+        </details>
+      )}
 
-      {item && (
+      {item && !materialPhase && (
         <footer className="ipw-inspector-actions brq-actions">
           <DecisionPanel item={item} currentUser={currentUser} comment={comment} setComment={setComment} busy={busy || (saving && 'save')} editing={Boolean(draft)} onDecide={decide} cover={cover} notes={notesMode} />
         </footer>

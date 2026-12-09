@@ -482,6 +482,13 @@ export function decisionToast(decision, item, when = new Date(), notified = null
   if (decision === 'reject' && now('Showrunner')) {
     return `${code}Reprovado às ${at}. O Showrunner foi avisado agora e guarda o motivo para os próximos.`;
   }
+  if (decision === 'approve' && item.content_kind === RECORDING_KIND && notified && 'Social Media' in notified) {
+    // Versão nova de um vídeo que já tinha material: o material continua valendo.
+    const social = now('Social Media')
+      ? 'O material continua o mesmo, e o Social Media foi avisado para montar a DM no Gaio e agendar.'
+      : 'O material continua o mesmo, mas o Social Media não respondeu agora: use o bloco Material do vídeo.';
+    return `${code}Aprovado às ${at}. ${social}`;
+  }
   if (decision === 'approve' && item.content_kind === RECORDING_KIND) {
     const magnet = now('Instagram Magnet')
       ? 'O Instagram Magnet foi avisado e monta o material no Notion; depois o Social Media agenda.'
@@ -537,13 +544,23 @@ export function returnedLabel(card) {
  * Faixa no topo do item: de onde veio a versão atual. Só enquanto ninguém
  * decidiu sobre ela; depois o "O que mudou" continua mais abaixo.
  */
-export function revisionNotice(item, diff, reviews) {
+export function revisionNotice(item, diff, reviews, timeline = []) {
   if (!item || !diff || item.version <= 1) return null;
   if ((reviews || []).some((r) => r.version === item.version)) return null;
   const v = `Versão ${diff.currentVersion}`;
   if (diff.editedBy) return `${v}: ${diff.editedBy} reescreveu o texto da versão ${diff.previousVersion}.`;
   const t = diff.trigger;
-  if (!t) return `${v}: o ${item.origin_bot} mandou uma versão nova.`;
+  if (!t) {
+    // Sem pedido do Victor: outro bot pode ter travado e pedido a mudança (ex.: o
+    // Social Media recusou a legenda). O motivo vem do andamento da versão anterior.
+    const before = (timeline || []).filter((e) => e.kind === 'andamento' && e.version === diff.previousVersion && e.text);
+    const asked = before.filter((e) => e.by !== item.origin_bot && e.status === 'bloqueado').at(-1);
+    const said = before.filter((e) => e.by === item.origin_bot).at(-1);
+    if (asked) {
+      return `${v}: o ${asked.by} pediu a mudança ("${asked.text}").${said ? ` O ${item.origin_bot} respondeu: "${said.text}"` : ''}`;
+    }
+    return said ? `${v}: o ${item.origin_bot} mandou uma versão nova ("${said.text}").` : `${v}: o ${item.origin_bot} mandou uma versão nova.`;
+  }
   const when = formatDateTime(t.created_at);
   return t.decision === 'adjust'
     ? `${v} pronta: o ${item.origin_bot} refez depois do ajuste que ${t.reviewer} pediu em ${when}.`

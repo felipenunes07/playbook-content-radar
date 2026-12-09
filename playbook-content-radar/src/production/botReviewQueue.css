@@ -693,3 +693,10 @@
 .idea-production-workspace.brq .brq-dm-warnings li{display:grid;grid-template-columns:16px 1fr;gap:6px;align-items:start}
 .idea-production-workspace.brq .brq-dm-warnings svg{margin-top:3px}
 .idea-production-workspace.brq .brq-dm-side > button{justify-self:start;display:inline-flex;align-items:center;gap:8px}
+
+/* Fase Material: a edição do vídeo fica recolhida no fim. */
+.idea-production-workspace.brq .brq-edit-fold{margin:8px 20px 20px;border:1px solid #e2e8f0;border-radius:12px;background:#fff}
+.idea-production-workspace.brq .brq-edit-fold summary{cursor:pointer;padding:12px 16px;font-size:13px;font-weight:600;color:#475569;display:flex;align-items:center;gap:8px}
+.idea-production-workspace.brq .brq-edit-fold[open] summary{border-bottom:1px solid #e2e8f0}
+.idea-production-workspace.brq .brq-edit-fold-body{padding:12px 16px 16px;display:grid;gap:16px}
+.idea-production-workspace.brq .brq-edit-fold-body .brq-reset-row{padding:0;justify-content:flex-start}
