@@ -436,3 +436,12 @@
 .app-shell.theme-dark .idea-production-workspace.brq .brq-edit-fold { background: var(--cl-panel); border-color: var(--cl-line); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-edit-fold summary { color: var(--cl-text-2); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-edit-fold[open] summary { border-color: var(--cl-line); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-creator { background: var(--cl-panel-2); color: var(--cl-text); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-creator-face { box-shadow: 0 0 0 1.5px var(--cl-panel); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-composer { background: var(--cl-panel); border-color: var(--cl-line-strong); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-composer textarea { color: var(--cl-text); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-composer-bar { border-color: var(--cl-line); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-composer-minute, .app-shell.theme-dark .idea-production-workspace.brq .brq-composer-tool { border-color: var(--cl-line-strong); color: var(--cl-text-2); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-composer-minute input { color: var(--cl-text); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-composer-minute button { background: var(--cl-panel-2); color: var(--cl-text-2); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-phase-hint { color: var(--cl-text-2); }

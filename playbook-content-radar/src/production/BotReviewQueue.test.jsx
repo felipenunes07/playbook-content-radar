@@ -1274,6 +1274,18 @@ describe('Aba Edição e ajustes de edição', () => {
     expect(api.upload).toHaveBeenCalled();
   });
 
+  it('print colado em qualquer ponto da tela do vídeo entra no ajuste, sem clicar em anexar', async () => {
+    render(<BotReviewQueue api={notesApi([])} currentUser="Victor" />);
+    const det = await openCard('R03 reels');
+    const block = within(det).getByRole('region', { name: 'Ajustes da edição' });
+    const print = new File(['x'], 'print.png', { type: 'image/png' });
+    fireEvent.paste(document.body, { clipboardData: { files: [print], items: [] } });
+    expect(await within(block).findByRole('img', { name: 'Print colado' })).toBeInTheDocument();
+    // Colar texto em outro campo não mexe no print nem no ajuste.
+    fireEvent.click(within(block).getByRole('button', { name: 'Tirar o print' }));
+    expect(within(block).queryByRole('img', { name: 'Print colado' })).not.toBeInTheDocument();
+  });
+
   it('minuto inválido não grava', async () => {
     const api = notesApi([]);
     render(<BotReviewQueue api={api} currentUser="Victor" />);
@@ -1632,4 +1644,44 @@ describe('Material: enquanto prepara, a tela confere sozinha', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
     expect(api.get.mock.calls.length).toBe(before + 1);
   });
+});
+
+describe('criador de referência', () => {
+  const NICK = { handle: 'nick_saraev', nome: 'Nick Saraev', foto_url: 'https://cdn/nick.jpg' };
+  const R22 = '12121212-1212-4121-8121-121212121212';
+  const roteiro = card({ id: R22, code: 'R22', content_kind: 'roteiro', origin_bot: 'Showrunner', title: 'R22 roteiro', version: 1, media_kind: 'none', media_count: 0, excerpt: 'Agora o Claude e o ChatGPT conseguem trabalhar juntos no mesmo projeto. Resto.', creator: NICK });
+  const list = { ...LIST, items: [roteiro, { ...LIST.items[0], creator: { handle: 'outro.perfil', nome: null, foto_url: null } }] };
+  const insp = { url: 'https://www.instagram.com/reel/Dgnj4B8SVER/', platform: 'Instagram', posted_at: '2026-08-03', views: 663000, creator: 'nick_saraev', creator_nome: 'Nick Saraev', creator_foto: 'https://cdn/nick.jpg' };
+  const api = () => fakeApi({
+    list: vi.fn(async () => list),
+    get: vi.fn(async (id) => (id === R22 ? detail({ ...roteiro, inspiration: [insp] }) : DETAILS[id])),
+  });
+
+  it('grade e lista: foto pequena e nome do criador de onde veio a ideia', async () => {
+    render(<BotReviewQueue api={api()} currentUser="Victor" />);
+    const rail = await screen.findByRole('button', { name: /R22 roteiro/ });
+    expect(within(rail).getByRole('img', { name: 'Referência: Nick Saraev' })).toHaveAttribute('src', 'https://cdn/nick.jpg');
+    fireEvent.click(screen.getByRole('button', { name: 'Grade' }));
+    const grid = await screen.findByRole('list', { name: 'Conteúdos em grade' });
+    const r22 = within(grid).getByRole('button', { name: /R22 roteiro/ });
+    expect(within(r22).getByRole('img', { name: 'Referência: Nick Saraev' })).toBeInTheDocument();
+    expect(r22).toHaveTextContent('Nick Saraev');
+    // Sem foto cadastrada: a inicial e o @.
+    expect(within(within(grid).getByRole('button', { name: /R03 reels/ })).getByText('@outro.perfil')).toBeInTheDocument();
+  });
+
+  it('cartão da referência do Instagram mostra o criador com a foto, não um quadrado vazio', async () => {
+    render(<BotReviewQueue api={api()} currentUser="Victor" />);
+    const article = await openCard('R22 roteiro');
+    const ref = within(article).getByRole('region', { name: 'Vídeo de referência' });
+    expect(within(ref).getByRole('img', { name: 'Nick Saraev' })).toHaveAttribute('src', 'https://cdn/nick.jpg');
+    expect(ref).toHaveTextContent(/Nick Saraev.*Instagram.*663 mil views/);
+  });
+});
+
+it('o detalhe do vídeo diz o que tira ele da fase atual', async () => {
+  const api = fakeApi({ get: vi.fn(async (id) => ({ ...DETAILS[id], item: { ...DETAILS[id].item, journey: id === REELS ? 'video' : DETAILS[id].item.journey } })) });
+  render(<BotReviewQueue api={api} currentUser="Victor" />);
+  const article = await openCard('R03 reels');
+  expect(within(article).getByText(/Aprovar leva para o Material\. Pedir ajuste manda de volta ao Reels Editor/)).toBeInTheDocument();
 });

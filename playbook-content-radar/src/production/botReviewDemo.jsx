@@ -70,7 +70,7 @@ function seed() {
       parent_id: ids.roteiro, script: null,
       caption: 'O Cursor 3 agora edita o repositório inteiro. Testei por uma semana: o que melhorou, onde ainda erra e como usar amanhã.\n\nComente CURSOR que eu te mando o passo a passo.',
       source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }],
-      inspiration: [{ url: 'https://www.instagram.com/reel/DfeW3F8PIsk/', platform: 'Instagram', posted_at: '2026-11-28', views: 182000 }],
+      inspiration: [{ url: 'https://www.instagram.com/reel/DfeW3F8PIsk/', platform: 'Instagram', posted_at: '2026-11-28', views: 182000, creator: 'nick_saraev' }],
       attachments: [
         stored('items/r03/v2/final.mp4', MP4, { kind: 'video', mime: 'video/mp4', order: 0, width: 1080, height: 1920 }),
         ...Array.from({ length: 3 }, (_, i) => stored(`items/r03/v2/capa-${i + 1}.png`, coverSvg(i), { kind: 'image', mime: 'image/png', order: i, width: 1080, height: 1350, role: 'cover_option' })),
@@ -83,7 +83,7 @@ function seed() {
       caption: 'Cursor 3: o que mudou de verdade (e onde ainda erra).',
       source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }, { url: 'https://github.com/getcursor/cursor', label: 'GitHub' }],
       inspiration: [
-        { url: 'https://www.instagram.com/reel/DfeW3F8PIsk/', platform: 'Instagram', posted_at: '2026-11-28', views: 182000 },
+        { url: 'https://www.instagram.com/reel/DfeW3F8PIsk/', platform: 'Instagram', posted_at: '2026-11-28', views: 182000, creator: 'nick_saraev' },
         { url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', platform: 'YouTube', posted_at: '2026-11-25', views: 1240000 },
       ],
       attachments: [],
@@ -102,7 +102,7 @@ function seed() {
       status: 'Aguardando Victor', platform: 'Instagram', version: 1, publish_date: '2026-12-14', created_at: ago(4), updated_at: ago(4), parent_id: null,
       script: 'GANCHO (0-3s): "Três atalhos do Claude Code que eu uso todo dia."\n\n1. /clear entre tarefas.\n2. Esc duas vezes para voltar.\n3. # para salvar uma regra na memória.\n\nCTA: "Salva para testar amanhã."',
       caption: '3 atalhos do Claude Code que economizam meu dia.',
-      source_links: [{ url: 'https://docs.claude.com/pt-BR/docs/claude-code/overview', label: 'Documentação' }], inspiration: [],
+      source_links: [{ url: 'https://docs.claude.com/pt-BR/docs/claude-code/overview', label: 'Documentação' }], inspiration: [{ url: 'https://www.instagram.com/reel/DgfFWcCMSXX/', platform: 'Instagram', posted_at: '2026-12-01', views: 96000, creator: 'nateherkai' }],
       attachments: [],
     },
     {
@@ -196,6 +196,11 @@ function newsRows(db, since) {
 const STATUS_AFTER = { approve: 'Aprovado', adjust: 'Ajustar', reject: 'Reprovado' };
 const dbError = (code, message) => Object.assign(new Error(message), { code });
 
+// Foto falsa de criador para a demonstração (um círculo com as iniciais).
+const creatorFace = (initials, color) => `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="${color}"/><text x="32" y="41" font-family="Arial" font-size="24" font-weight="700" fill="#fff" text-anchor="middle">${initials}</text></svg>`,
+)}`;
+
 export function createDemoRoomApi() {
   const db = seed();
   // O carrossel C12 simula o conflito: na primeira decisão o bot "acaba de
@@ -242,6 +247,13 @@ export function createDemoRoomApi() {
       return { item, comment, review_id: review.id };
     },
     async materialItemIds() { return Object.keys(db.materials); },
+    async creatorsByHandle(handles) {
+      const all = [
+        { handle: 'nick_saraev', nome: 'Nick Saraev', foto_url: creatorFace('NS', '#2563eb') },
+        { handle: 'nateherkai', nome: 'Nate Herk', foto_url: creatorFace('NH', '#059669') },
+      ];
+      return all.filter((c) => handles.includes(c.handle));
+    },
     async getMaterial(id) { return db.materials[id] ?? null; },
     async getMaterialEvents(id) { return db.materialEvents.filter((e) => e.item_id === id); },
     async getAutomation(id) { return db.automations[id] ?? null; },

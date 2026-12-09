@@ -693,9 +693,9 @@ export type FacetRow = { id?: string; status: string; content_kind: string | nul
 
 /** Colunas da lista: sem links; script e caption só viram o trecho do cartão. */
 export const LIST_COLUMNS =
-  'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, created_at, updated_at, parent_id, attachments, cover_path, script, caption';
+  'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, created_at, updated_at, parent_id, attachments, cover_path, script, caption, inspiration';
 export const DETAIL_COLUMNS =
-  `${LIST_COLUMNS}, source_links, inspiration, scheduled_at, published_url, status_changed_at, caption_options`;
+  `${LIST_COLUMNS}, source_links, scheduled_at, published_url, status_changed_at, caption_options`;
 
 const EXCERPT_MAX = 240;
 
@@ -1122,6 +1122,8 @@ export type RoomDeps = {
   resetRecording?(input: ResetInput): Promise<ResetResult>;
   /** Vídeos que já têm material (content_materials). */
   materialItemIds?(): Promise<string[]>;
+  /** Nome e foto dos criadores de referência (reference_creators) por @. */
+  creatorsByHandle?(handles: string[]): Promise<CreatorRow[]>;
   getMaterial?(itemId: string): Promise<MaterialRow | null>;
   /** Histórico do material (content_material_events), do mais antigo ao mais novo. */
   getMaterialEvents?(itemId: string): Promise<MaterialEventRow[]>;
@@ -1207,6 +1209,22 @@ export function reviewErrorToResponse(error: unknown, fallback = 'Erro interno a
   }
 }
 
+export type CreatorRow = { handle: string; nome: string | null; foto_url: string | null };
+
+// O @ de quem postou cada referência, na ordem, como o Showrunner mandou.
+const handlesOf = (inspiration: unknown): string[] => (Array.isArray(inspiration) ? inspiration : [])
+  .map((e) => (isObj(e) && typeof e.creator === 'string' ? e.creator.trim().replace(/^@/, '').toLowerCase() : ''));
+
+async function creatorsFor(deps: RoomDeps, handles: string[]) {
+  const wanted = [...new Set(handles.filter(Boolean))];
+  const rows = wanted.length && deps.creatorsByHandle ? await deps.creatorsByHandle(wanted) : [];
+  return (handle: string): CreatorRow | null => {
+    if (!handle) return null;
+    const r = rows.find((c) => c.handle.toLowerCase() === handle);
+    return { handle, nome: r?.nome ?? null, foto_url: r?.foto_url ?? null };
+  };
+}
+
 async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse> {
   const { queue, ...plain } = filters;
   const { status: _status, ...anyStatus } = plain;
@@ -1234,7 +1252,11 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
 
   const covers = items.map(coverSource);
   const paths = covers.flatMap((c) => (c && 'path' in c ? [c.path] : []));
-  const signed = paths.length ? await deps.signUrls([...new Set(paths)], SIGNED_URL_TTL_SECONDS) : {};
+  const mainHandle = (item: ItemRow) => handlesOf(item.inspiration).find(Boolean) ?? '';
+  const [signed, creatorOf] = await Promise.all([
+    paths.length ? deps.signUrls([...new Set(paths)], SIGNED_URL_TTL_SECONDS) : Promise.resolve({} as Record<string, string>),
+    creatorsFor(deps, items.map(mainHandle)),
+  ]);
 
   return {
     status: 200,
@@ -1249,6 +1271,7 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
           ...(queueOf(item, recorded) === MATERIAL_QUEUE ? { material_ready: withMaterial.has(item.id) } : {}),
           progress: currentProgress(item, of(progress, item.id), of(reviews, item.id)),
           returned: returnedFrom(item, of(reviews, item.id)),
+          creator: creatorOf(mainHandle(item)),
         };
       }),
       facets: summarizeFacets(facets, recorded, view.hidden),
@@ -1324,7 +1347,17 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
   versions.forEach((v) => collect(v.snapshot?.attachments));
   requests.forEach((r) => r.recording_path && paths.add(r.recording_path));
   notes.forEach((n) => n.image_path && paths.add(n.image_path));
-  const signed = paths.size ? await deps.signUrls([...paths], SIGNED_URL_TTL_SECONDS) : {};
+  // O Reels editado herda a referência do roteiro de onde veio.
+  const ownHandles = handlesOf(item.inspiration);
+  const handles = ownHandles.some(Boolean) ? ownHandles : handlesOf(parent?.inspiration);
+  const [signed, creatorOf] = await Promise.all([
+    paths.size ? deps.signUrls([...paths], SIGNED_URL_TTL_SECONDS) : Promise.resolve({} as Record<string, string>),
+    creatorsFor(deps, handles),
+  ]);
+  const inspiration = (Array.isArray(item.inspiration) ? item.inspiration : []).map((e, i) => {
+    const c = creatorOf(ownHandles[i] ?? '');
+    return isObj(e) && c ? { ...e, creator: c.handle, creator_nome: c.nome, creator_foto: c.foto_url } : e;
+  });
 
   const reviewCount = reviews.length;
   return {
@@ -1337,7 +1370,8 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
         caption: item.caption ?? null,
         caption_options: Array.isArray(item.caption_options) ? item.caption_options : [],
         source_links: Array.isArray(item.source_links) ? item.source_links : [],
-        inspiration: Array.isArray(item.inspiration) ? item.inspiration : [],
+        inspiration,
+        creator: creatorOf(handles.find(Boolean) ?? ''),
         scheduled_at: item.scheduled_at ?? null,
         published_url: item.published_url ?? null,
         attachments: withSignedUrls(item.attachments, signed),

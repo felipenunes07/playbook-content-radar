@@ -86,7 +86,7 @@ Erro:
 | `caption` | não | 5.000 |
 | `caption_options` | não | de 2 a 5 textos de até 5.000 cada; `[]` apaga |
 | `source_links` | não | até 20 itens `{url, label}` |
-| `inspiration` | não | até 20 itens `{url, platform, posted_at, views}` |
+| `inspiration` | não | até 20 itens `{url, platform, posted_at, views, creator}`. `creator` é o @ de quem postou (ex.: `nick_saraev`); o hub mostra a foto do criador no cartão |
 | `publish_date` | não | `AAAA-MM-DD` |
 
 Toda URL precisa começar com `http://` ou `https://`.
@@ -103,7 +103,7 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
     "script": "Gancho: ...\nCorpo: ...\nCTA: ...",
     "caption": "Legenda sugerida",
     "source_links": [{ "url": "https://cursor.com/blog/3-0", "label": "Anúncio oficial" }],
-    "inspiration": [{ "url": "https://www.instagram.com/reel/ABC123/", "platform": "Instagram", "posted_at": "2026-11-28", "views": 182000 }],
+    "inspiration": [{ "url": "https://www.instagram.com/reel/ABC123/", "platform": "Instagram", "posted_at": "2026-11-28", "views": 182000, "creator": "nick_saraev" }],
     "publish_date": "2026-12-10"
   }
 }'

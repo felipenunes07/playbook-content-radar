@@ -300,6 +300,8 @@ describe('productionInbox: upsert_item', () => {
     rejects({ action: 'upsert_item', item: { ...base, source_links: Array(21).fill({ url: 'https://x.com' }) } }, /no máximo 20/);
     rejects({ action: 'upsert_item', item: { ...base, inspiration: [{ url: 'https://x.com', views: -1 }] } }, /views deve ser/);
     rejects({ action: 'upsert_item', item: { ...base, inspiration: [{ url: 'https://x.com', posted_at: 'ontem' }] } }, /posted_at/);
+    rejects({ action: 'upsert_item', item: { ...base, inspiration: [{ url: 'https://x.com', creator: 'nick saraev!' }] } }, /creator/);
+    expect((parseInboxRequest({ action: 'upsert_item', item: { ...base, inspiration: [{ url: 'https://x.com', creator: '@Nick_Saraev' }] } }) as any).item.inspiration[0].creator).toBe('nick_saraev');
   });
 
   it('URL que não é http(s) é recusada', () => {
