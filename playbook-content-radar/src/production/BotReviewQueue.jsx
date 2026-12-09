@@ -1110,20 +1110,41 @@ function resetTarget(item, parent) {
   if (item.journey === 'video' && parent?.content_kind === 'roteiro' && !LOCKED_VIDEO.includes(item.status)) return parent;
   return null;
 }
-function ResetRecording({ target, busy, asking, onAsk, onCancel, onConfirm }) {
-  if (!asking) {
-    return (
-      <div className="brq-reset-row">
-        <button type="button" className="ipw-secondary-action brq-reset-btn" onClick={onAsk} disabled={busy}>
-          <RotateCcw size={13} /> Voltar para Gravação
-        </button>
-      </div>
-    );
-  }
+function ResetRecording({ target, busy, onCancel, onConfirm }) {
   return (
     <Notice tone="warn" onClose={onCancel}
       action={{ label: busy ? 'Voltando…' : 'Sim, voltar para Gravação', disabled: busy, onClick: onConfirm }}>
       O {target.code} volta para a Gravação para gravar de novo. O vídeo gravado sai do Reels Editor, e o vídeo editado que já chegou fica guardado até o novo chegar.
+    </Notice>
+  );
+}
+
+// O vídeo que o Victor gravou, no topo do roteiro que está na Edição: é o que o
+// Reels Editor está editando agora.
+function RecordedVideo({ row }) {
+  const rec = row.recording;
+  return (
+    <Block title="Vídeo gravado" icon={Clapperboard} label="Vídeo gravado">
+      {rec.drive ? (
+        <a className="ipw-inline-link" href={rec.url} target="_blank" rel="noreferrer noopener">Ver o vídeo no Drive <ExternalLink size={12} /></a>
+      ) : rec.url ? (
+        <video className="brq-recorded-video" src={rec.url} controls preload="metadata" />
+      ) : (
+        <p className="brq-notes-empty">O vídeo está guardado, mas o link não abriu. Recarregue a página.</p>
+      )}
+      {!row.delivered && (
+        <p className="brq-recorded-note">O Reels Editor está editando este vídeo. O vídeo editado aparece neste mesmo card quando chegar, para vocês mandarem os ajustes.</p>
+      )}
+    </Block>
+  );
+}
+
+// Voltar para Edição: o vídeo aprovado volta para a revisão para receber ajustes.
+function ReopenEdit({ item, busy, onCancel, onConfirm }) {
+  return (
+    <Notice tone="warn" onClose={onCancel}
+      action={{ label: busy ? 'Voltando…' : 'Sim, voltar para Edição', disabled: busy, onClick: onConfirm }}>
+      O {item.code} sai de Aprovado e volta para a Edição, para vocês mandarem mais ajustes. O Social Media é avisado para não agendar.
     </Notice>
   );
 }
@@ -1150,6 +1171,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const [saving, setSaving] = useState(false);
   const [resetAsking, setResetAsking] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [reopenAsking, setReopenAsking] = useState(false);
+  const [reopening, setReopening] = useState(false);
   const [resetNotice, setResetNotice] = useState(null);
   useEffect(() => { setResetAsking(false); setResetNotice(null); }, [id]);
   const latest = useRef(0);
@@ -1310,6 +1333,23 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     }
   };
 
+  const reopenEdit = async () => {
+    if (!data?.item || reopening) return;
+    setReopening(true);
+    try {
+      const res = await api.reopenEdit({ id: data.item.id, reviewer: currentUser });
+      const social = res?.notified ? ' O Social Media foi avisado para não agendar.' : '';
+      setReopenAsking(false);
+      setResetNotice({ tone: 'ok', text: `${data.item.code} voltou para a Edição. Anote os ajustes e mande quando terminar.${social}` });
+      onChanged();
+      await load();
+    } catch (err) {
+      setResetNotice({ tone: 'error', text: err?.message || 'Não consegui voltar para a Edição. Tente de novo.' });
+    } finally {
+      setReopening(false);
+    }
+  };
+
   // Vídeo acima do limite do Storage: o link do arquivo no Drive vira o pedido.
   const sendRecordingLink = async (raw, note) => {
     if (!data?.item || requesting) return false;
@@ -1403,6 +1443,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const hasMedia = Boolean(item?.attachments?.length);
   const scriptParent = data?.parent?.content_kind === 'roteiro' && data.parent.script ? data.parent : null;
   const resetFor = api.resetRecording && canReview(currentUser) ? resetTarget(item, data?.parent) : null;
+  const reopenOn = Boolean(api.reopenEdit && canReview(currentUser) && item?.content_kind === RECORDING_KIND && item.status === 'Aprovado');
+  const recordedRow = item?.content_kind === 'roteiro' ? data?.derivatives?.find((d) => d.target_kind === RECORDING_KIND && d.recording) : null;
   const editNotesOn = Boolean(item && item.content_kind === RECORDING_KIND && api.addEditNote && (item.status === 'Aguardando Victor' || data?.edit_notes?.length));
   const notesMode = editNotesOn && api.sendEditNotes ? { count: data?.edit_notes?.length || 0, onSend: () => sendNotes() } : null;
   const options = item ? coverOptions(item.attachments) : [];
@@ -1432,11 +1474,26 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
 
       {item && <BlockedBanner progress={item.progress} />}
       {item && <WaitingNote notice={waiting} />}
-      {resetFor && (
-        <ResetRecording target={resetFor} busy={resetting} asking={resetAsking}
-          onAsk={() => setResetAsking(true)} onCancel={() => setResetAsking(false)} onConfirm={resetRecording} />
+      {(resetFor || reopenOn) && !resetAsking && !reopenAsking && (
+        <div className="brq-reset-row">
+          {reopenOn && (
+            <button type="button" className="ipw-secondary-action brq-reset-btn" onClick={() => setReopenAsking(true)} disabled={reopening}>
+              <Scissors size={13} /> Voltar para Edição
+            </button>
+          )}
+          {resetFor && (
+            <button type="button" className="ipw-secondary-action brq-reset-btn" onClick={() => setResetAsking(true)} disabled={resetting}>
+              <RotateCcw size={13} /> Voltar para Gravação
+            </button>
+          )}
+        </div>
       )}
+      {resetFor && resetAsking && (
+        <ResetRecording target={resetFor} busy={resetting} onCancel={() => setResetAsking(false)} onConfirm={resetRecording} />
+      )}
+      {reopenOn && reopenAsking && <ReopenEdit item={item} busy={reopening} onCancel={() => setReopenAsking(false)} onConfirm={reopenEdit} />}
       {resetNotice && <Notice tone={resetNotice.tone} onClose={() => setResetNotice(null)}>{resetNotice.text}</Notice>}
+      {recordedRow && <div className="brq-recorded"><RecordedVideo row={recordedRow} /></div>}
       {item && revision && (
         <div className="brq-revision-note" data-testid="revision-note">
           <GitCompare size={15} aria-hidden="true" />

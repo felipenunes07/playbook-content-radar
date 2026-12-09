@@ -414,6 +414,36 @@ describe('handleRoom', () => {
     });
   });
 
+  describe('voltar para Edição', () => {
+    const social = { 'Social Media': { url: 'https://hooks.test/social', secret: 'whsec_' + btoa('segredo-do-social-media-123') } };
+
+    it('reopen_edit: volta o vídeo aprovado para a revisão e avisa o Social Media para não agendar', async () => {
+      const deps = fakeDeps({
+        reopenEdit: vi.fn(async () => row({ id: ID, status: 'Aguardando Victor', code: 'R19', title: 'R19 Claude Wrapped', version: 1 })),
+        webhooks: social,
+      });
+      const res = await call({ action: 'reopen_edit', id: ID, reviewer: 'Felipe' }, deps);
+      expect(res.status).toBe(200);
+      expect(deps.reopenEdit).toHaveBeenCalledWith({ id: ID, reviewer: 'Felipe' });
+      expect(res.body).toMatchObject({ ok: true, notified: true, item: { id: ID, status: 'Aguardando Victor' } });
+      const [url, init] = (deps.postWebhook as any).mock.calls[0];
+      expect(url).toBe('https://hooks.test/social');
+      expect(JSON.parse(init.body)).toMatchObject({
+        type: 'voltou_para_edicao', event: 'voltou_para_edicao', item_id: ID, code: 'R19', title: 'R19 Claude Wrapped', version: 1, reopened_by: 'Felipe',
+      });
+    });
+
+    it('reopen_edit: erro do banco vira 409 e só quem revisa pode voltar', async () => {
+      const travado = fakeDeps({ reopenEdit: vi.fn(async () => { throw { code: '55000', message: 'só vídeo aprovado volta para a Edição (este está Agendado)' }; }) });
+      const res = await call({ action: 'reopen_edit', id: ID, reviewer: 'Victor' }, travado);
+      expect(res.status).toBe(409);
+      expect(res.body.error).toMatch(/Agendado/);
+      expect(travado.postWebhook).not.toHaveBeenCalled();
+      await expect(call({ action: 'reopen_edit', id: ID, reviewer: 'Junior' }, travado)).resolves.toMatchObject({ status: 403 });
+      await expect(call({ action: 'reopen_edit', id: 'x', reviewer: 'Victor' }, travado)).resolves.toMatchObject({ status: 400 });
+    });
+  });
+
   describe('aba Edição e ajustes de edição', () => {
     const GRAVADO = '55555555-5555-4555-8555-555555555555';
     const NOVO = '66666666-6666-4666-8666-666666666666';

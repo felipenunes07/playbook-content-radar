@@ -1305,3 +1305,60 @@ describe('Aba Edição e ajustes de edição', () => {
     expect(within(det).getByRole('button', { name: /Mandar 0 ajustes|Mandar ajustes/ })).toBeDisabled();
   });
 });
+
+describe('Edição: vídeo gravado no topo e Voltar para Edição', () => {
+  const ROT = '11111111-1111-4111-8111-111111111111';
+  const gravado = card({ id: ROT, code: 'R10', content_kind: 'roteiro', origin_bot: 'Showrunner', title: 'R10 roteiro', status: 'Aprovado', journey: 'edicao', parent_id: null });
+  const recRow = (recording) => ({
+    target_kind: 'reels_editado', target_bot: 'Reels Editor', delivered: null, recording,
+    request: { id: 'req-1', requested_by: 'Victor', created_at: '2026-12-09T03:58:00Z', recording_path: recording?.path ?? null, recording_url: recording?.drive ? recording.url : null },
+  });
+  const apiWith = (recording, over = {}) => fakeApi({
+    list: vi.fn(async () => ({ ...LIST, items: [gravado, card({ id: REELS, status: 'Aprovado', journey: 'video' })] })),
+    get: vi.fn(async (id) => (id === ROT
+      ? detail(gravado, { derivatives: [recRow(recording)] })
+      : { ...DETAILS[REELS], item: { ...DETAILS[REELS].item, status: 'Aprovado', journey: 'video' } })),
+    reopenEdit: vi.fn(async () => ({ ok: true, notified: true, item: { id: REELS, status: 'Aguardando Victor' } })),
+    ...over,
+  });
+
+  it('roteiro gravado mostra o vídeo do Victor no topo e diz que está com o Reels Editor', async () => {
+    render(<BotReviewQueue api={apiWith({ path: 'recordings/r10.mp4', url: 'https://signed/r10.mp4' })} currentUser="Victor" />);
+    const det = await openCard('R10 roteiro');
+    const block = within(det).getByRole('region', { name: 'Vídeo gravado' });
+    expect(block.querySelector('video')).toHaveAttribute('src', 'https://signed/r10.mp4');
+    expect(block).toHaveTextContent(/Reels Editor está editando/);
+    // Vem antes do roteiro.
+    const regions = within(det).getAllByRole('region').map((r) => r.getAttribute('aria-label'));
+    expect(regions.indexOf('Vídeo gravado')).toBe(0);
+  });
+
+  it('gravação pelo Drive: mostra o link', async () => {
+    render(<BotReviewQueue api={apiWith({ url: 'https://drive.google.com/file/d/x/view', drive: true })} currentUser="Victor" />);
+    const det = await openCard('R10 roteiro');
+    const block = within(det).getByRole('region', { name: 'Vídeo gravado' });
+    expect(within(block).getByRole('link', { name: /Drive/ })).toHaveAttribute('href', 'https://drive.google.com/file/d/x/view');
+  });
+
+  it('vídeo aprovado: pede confirmação e volta para a Edição', async () => {
+    const api = apiWith(null);
+    render(<BotReviewQueue api={api} currentUser="Felipe" />);
+    const det = await openCard('R03 reels');
+    fireEvent.click(within(det).getByRole('button', { name: 'Voltar para Edição' }));
+    expect(api.reopenEdit).not.toHaveBeenCalled();
+    fireEvent.click(within(det).getByRole('button', { name: 'Sim, voltar para Edição' }));
+    await waitFor(() => expect(api.reopenEdit).toHaveBeenCalledWith({ id: REELS, reviewer: 'Felipe' }));
+    expect(await screen.findByText(/R03 voltou para a Edição/)).toHaveTextContent(/Social Media foi avisado/);
+  });
+
+  it('vídeo em revisão ou agendado e quem não revisa não veem Voltar para Edição', async () => {
+    const emRevisao = apiWith(null, { get: vi.fn(async () => DETAILS[REELS]) });
+    const { unmount } = render(<BotReviewQueue api={emRevisao} currentUser="Victor" />);
+    let det = await openCard('R03 reels');
+    expect(within(det).queryByRole('button', { name: 'Voltar para Edição' })).not.toBeInTheDocument();
+    unmount();
+    render(<BotReviewQueue api={apiWith(null)} currentUser="Junior" />);
+    det = await openCard('R03 reels');
+    expect(within(det).queryByRole('button', { name: 'Voltar para Edição' })).not.toBeInTheDocument();
+  });
+});

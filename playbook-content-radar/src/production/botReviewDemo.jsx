@@ -241,6 +241,14 @@ export function createDemoRoomApi() {
       pending.forEach((n) => { n.sent_at = review.created_at; n.review_id = review.id; });
       return { item, comment, review_id: review.id };
     },
+    async reopenEdit({ id }) {
+      const item = db.items.find((i) => i.id === id);
+      if (!item) throw dbError('P0002', 'item não existe');
+      if (item.content_kind !== 'reels_editado') throw dbError('22023', 'só o vídeo editado volta para a Edição');
+      if (item.status !== 'Aprovado') throw dbError('55000', `só vídeo aprovado volta para a Edição (este está ${item.status})`);
+      item.status = 'Aguardando Victor';
+      return item;
+    },
     async sentEditNotes(reviewIds) { return db.notes.filter((n) => reviewIds.includes(n.review_id)); },
     async resetRecording({ item_id: itemId, reviewer }) {
       const src = db.items.find((i) => i.id === itemId);
@@ -365,6 +373,7 @@ export function createDemoRoomApi() {
     editNoteUpload: (payload) => call({ action: 'edit_note_upload', ...payload }),
     deleteEditNote: (payload) => call({ action: 'delete_edit_note', ...payload }),
     sendEditNotes: (payload) => call({ action: 'send_edit_notes', ...payload }),
+    reopenEdit: (payload) => call({ action: 'reopen_edit', ...payload }),
     // Upload falso: ~3 s de progresso, cancelável; o vídeo fica num link local.
     upload: (link, file, onProgress, signal) => new Promise((resolve, reject) => {
       let pct = 0;

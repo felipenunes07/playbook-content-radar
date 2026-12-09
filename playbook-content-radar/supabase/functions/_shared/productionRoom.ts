@@ -213,6 +213,18 @@ export type ResetWebhookPayload = {
   title: string | null;
   reset_by: string;
 };
+/** Aviso ao Social Media: o vídeo aprovado voltou para a Edição, não agende. */
+export const REOPEN_EVENT = 'voltou_para_edicao';
+export type ReopenWebhookPayload = {
+  type: typeof REOPEN_EVENT;
+  event: typeof REOPEN_EVENT;
+  timestamp: string;
+  item_id: string;
+  code: string | null;
+  title: string;
+  version: number;
+  reopened_by: string;
+};
 export type EditInput = {
   id: string;
   version: number;
@@ -231,6 +243,7 @@ export type RoomRequest =
   | ({ action: 'request_recording' } & RecordingInput)
   | ({ action: 'request_recording_link' } & RecordingLinkInput)
   | ({ action: 'reset_recording' } & ResetInput)
+  | { action: 'reopen_edit'; id: string; reviewer: string }
   | { action: 'add_edit_note'; item_id: string; version: number; at_seconds: number | null; comment: string; image_path: string | null; reviewer: string }
   | { action: 'edit_note_upload'; item_id: string; mime: string; size: number; reviewer: string }
   | { action: 'delete_edit_note'; note_id: string; reviewer: string }
@@ -238,7 +251,7 @@ export type RoomRequest =
   | { action: 'news'; since: string }
   | ({ action: 'edit' } & EditInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue'],
   get: ['id'],
@@ -249,6 +262,7 @@ const FIELDS: Record<string, string[]> = {
   request_recording: ['item_id', 'recording_path', 'comment', 'reviewer'],
   request_recording_link: ['item_id', 'recording_url', 'comment', 'reviewer'],
   reset_recording: ['item_id', 'reviewer'],
+  reopen_edit: ['id', 'reviewer'],
   add_edit_note: ['item_id', 'version', 'at_seconds', 'comment', 'image_path', 'reviewer'],
   edit_note_upload: ['item_id', 'mime', 'size', 'reviewer'],
   delete_edit_note: ['note_id', 'reviewer'],
@@ -415,6 +429,10 @@ export function parseRoomRequest(body: unknown): RoomRequest {
 
   if (action === 'send_edit_notes') {
     return { action, id: uuid(body.id), version: currentVersion(body.version), reviewer: reviewerOf(body) };
+  }
+
+  if (action === 'reopen_edit') {
+    return { action, id: uuid(body.id), reviewer: reviewerOf(body) };
   }
 
   if (action === 'reset_recording') {
@@ -925,7 +943,7 @@ export function webhookPayload(request: RequestRow, roteiro: Pick<ItemRow, 'code
  * resposta de erro, rede fora ou mais de 8 s: false, e o bot vê o pedido na
  * próxima consulta de `requests`. Nunca lança.
  */
-export async function notifyBot(deps: RoomDeps, bot: string, payload: BotEvent | IdeaWebhookPayload | ReferenceWebhookPayload | ResetWebhookPayload): Promise<boolean> {
+export async function notifyBot(deps: RoomDeps, bot: string, payload: BotEvent | IdeaWebhookPayload | ReferenceWebhookPayload | ResetWebhookPayload | ReopenWebhookPayload): Promise<boolean> {
   const hook = deps.webhooks[bot];
   if (!hook) {
     deps.warn(`production-room: sem rotina de webhook para "${bot}" no BOT_WEBHOOKS; o bot vê na próxima consulta`);
@@ -985,6 +1003,8 @@ export type RoomDeps = {
   recordingResets?(): Promise<ResetRow[]>;
   /** reset_recording: guarda o pedido de edição no histórico e apaga o pedido. */
   resetRecording?(input: ResetInput): Promise<ResetResult>;
+  /** reopen_edit: vídeo editado Aprovado volta para Aguardando Victor. */
+  reopenEdit?(input: { id: string; reviewer: string }): Promise<ItemRow>;
   /** Ajustes de edição ainda não mandados da versão. */
   getEditNotes?(itemId: string, version: number): Promise<EditNoteRow[]>;
   addEditNote?(note: NewEditNote): Promise<EditNoteRow>;
@@ -1486,6 +1506,20 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
         })
         : false;
       return { status: 200, body: { ok: true, notified, reset } };
+    }
+    case 'reopen_edit': {
+      if (!deps.reopenEdit) return fail(501, 'Voltar para Edição ainda não está ligado');
+      let item: ItemRow;
+      try {
+        item = await deps.reopenEdit({ id: req.id, reviewer: req.reviewer });
+      } catch (error) {
+        return reviewErrorToResponse(error, 'Não consegui voltar o vídeo para a Edição');
+      }
+      const notified = await notifyBot(deps, SCHEDULING_BOT, {
+        type: REOPEN_EVENT, event: REOPEN_EVENT, timestamp: new Date().toISOString(),
+        item_id: item.id, code: item.code, title: item.title, version: item.version, reopened_by: req.reviewer,
+      });
+      return { status: 200, body: { ok: true, notified, item: toCard(item, null, 0) } };
     }
     case 'notify_request': {
       const { action: _action, ...rest } = req;
