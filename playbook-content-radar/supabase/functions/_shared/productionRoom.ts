@@ -133,16 +133,20 @@ export const MATERIAL_ADJUST_EVENT = 'material_para_ajustar';
 const MAX_KEYWORD = 60;
 /** Uma linha de content_material_events: o histórico do material. */
 export type MaterialEventRow = {
-  kind: 'pedido' | 'ajuste' | 'entregue' | 'editado' | 'agendar';
+  kind: 'pedido' | 'ajuste' | 'entregue' | 'editado' | 'agendar' | 'automacao' | 'dm_aprovada' | 'dm_ajuste';
   actor: string;
   comment: string | null;
   notion_url: string | null;
   keyword: string | null;
   notified: boolean | null;
+  /** Por que o aviso ao bot não chegou. */
+  notify_error?: string | null;
   created_at: string;
 };
 export type NewMaterialEvent = {
   item_id: string; kind: 'pedido' | 'ajuste' | 'agendar' | 'dm_aprovada' | 'dm_ajuste'; actor: string; comment: string | null; notified: boolean;
+  /** Por que o aviso ao bot não chegou (null quando chegou). */
+  notify_error: string | null;
 };
 
 /** A regra "comenta PALAVRA" do vídeo como o Social Media montou no Gaio (content_dm_automations). */
@@ -1031,11 +1035,19 @@ export function webhookPayload(request: RequestRow, roteiro: Pick<ItemRow, 'code
  * resposta de erro, rede fora ou mais de 20 s: false, e o bot vê o pedido na
  * próxima consulta de `requests`. Nunca lança.
  */
-export async function notifyBot(deps: RoomDeps, bot: string, payload: BotEvent | IdeaWebhookPayload | ReferenceWebhookPayload | ResetWebhookPayload | ReopenWebhookPayload): Promise<boolean> {
+type AnyBotPayload = BotEvent | IdeaWebhookPayload | ReferenceWebhookPayload | ResetWebhookPayload | ReopenWebhookPayload;
+
+/** Avisa o bot. false = não chegou (o motivo vai para o log). */
+export async function notifyBot(deps: RoomDeps, bot: string, payload: AnyBotPayload): Promise<boolean> {
+  return (await notifyBotWhy(deps, bot, payload)).ok;
+}
+
+/** Como notifyBot, mas diz por que o aviso não chegou (o hub grava no histórico do material). */
+export async function notifyBotWhy(deps: RoomDeps, bot: string, payload: AnyBotPayload): Promise<{ ok: boolean; reason: string | null }> {
   const hook = deps.webhooks[bot];
   if (!hook) {
     deps.warn(`production-room: sem rotina de webhook para "${bot}" no BOT_WEBHOOKS; o bot vê na próxima consulta`);
-    return false;
+    return { ok: false, reason: 'O hub não tem a rotina de webhook deste bot' };
   }
   // Assina exatamente o texto que vai no corpo.
   const body = JSON.stringify(payload);
@@ -1044,7 +1056,7 @@ export async function notifyBot(deps: RoomDeps, bot: string, payload: BotEvent |
     signature = await signWebhook(body, hook.secret, Date.now(), `msg_${crypto.randomUUID()}`);
   } catch (error) {
     deps.warn(`production-room: não consegui assinar o aviso para "${bot}" (${(error as Error)?.name || 'erro'}); o bot vê na próxima consulta`);
-    return false;
+    return { ok: false, reason: 'O segredo da rotina deste bot está errado no hub' };
   }
   // Os 20 s contam só o POST.
   const controller = new AbortController();
@@ -1065,16 +1077,19 @@ export async function notifyBot(deps: RoomDeps, bot: string, payload: BotEvent |
       }),
       timeout,
     ]);
-    if (res.status >= 200 && res.status < 300) return true;
+    if (res.status >= 200 && res.status < 300) return { ok: true, reason: null };
     // O motivo da recusa vem no corpo da resposta (texto do OpenBot, não tem o nosso segredo).
     const detail = res.detail ? `: ${res.detail.slice(0, 300)}` : '';
     deps.warn(`production-room: a rotina de "${bot}" respondeu HTTP ${res.status}${detail}; o bot vê na próxima consulta`);
-    return false;
+    return { ok: false, reason: `HTTP ${res.status}${detail}`.slice(0, 300) };
   } catch (error) {
     // Só o tipo do erro: a mensagem do fetch pode trazer a URL da rotina.
     const why = controller.signal.aborted ? `passou de ${WEBHOOK_TIMEOUT_MS / 1000} s` : `falhou (${(error as Error)?.name || 'erro'})`;
     deps.warn(`production-room: o aviso para "${bot}" ${why}; o bot vê na próxima consulta`);
-    return false;
+    return {
+      ok: false,
+      reason: controller.signal.aborted ? `O bot não respondeu em ${WEBHOOK_TIMEOUT_MS / 1000} s` : `Falha de rede (${(error as Error)?.name || 'erro'})`,
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -1417,6 +1432,11 @@ function decisionPayload(item: ItemRow, input: ReviewInput): DecisionPayload {
   };
 }
 
+/** Resposta de uma ação que avisa um bot: o motivo só vem quando o aviso não chegou. */
+function notifiedBody(sent: { ok: boolean; reason: string | null }) {
+  return sent.ok ? { ok: true, notified: true } : { ok: true, notified: false, notify_error: sent.reason };
+}
+
 /** Aviso ao Social Media: Reels aprovado com o material pronto para agendar. */
 function materialReadyPayload(item: ItemRow, material: MaterialRow): ApprovedPayload {
   return {
@@ -1506,10 +1526,11 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
   } else if (input.decision === 'approve' && !NOT_POSTED_KINDS.includes(saved.content_kind ?? '')) {
     events.push([SCHEDULING_BOT, approvedPayload(saved, input)]);
   }
-  const results = await Promise.all(events.map(([bot, payload]) => notifyBot(deps, bot, payload)));
-  const notified = Object.fromEntries(events.map(([bot], i) => [bot, results[i]]));
-  if (MATERIAL_BOT in notified) {
-    await logMaterial(deps, { item_id: saved.id, kind: 'pedido', actor: input.reviewer, comment: null, notified: notified[MATERIAL_BOT] });
+  const results = await Promise.all(events.map(([bot, payload]) => notifyBotWhy(deps, bot, payload)));
+  const notified = Object.fromEntries(events.map(([bot], i) => [bot, results[i].ok]));
+  const magnet = events.findIndex(([bot]) => bot === MATERIAL_BOT);
+  if (magnet >= 0) {
+    await logMaterial(deps, { item_id: saved.id, kind: 'pedido', actor: input.reviewer, comment: null, notified: results[magnet].ok, notify_error: results[magnet].reason });
   }
   return { status: 200, body: { ok: true, item: toCard(saved, null, 0), notified } };
 }
@@ -1692,9 +1713,9 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       const item = await deps.getItem(req.id);
       const bad = materialItemError(item, false);
       if (bad) return bad;
-      const notified = await notifyBot(deps, MATERIAL_BOT, await materialPayload(deps, item!, req.reviewer));
-      await logMaterial(deps, { item_id: item!.id, kind: 'pedido', actor: req.reviewer, comment: null, notified });
-      return { status: 200, body: { ok: true, notified } };
+      const sent = await notifyBotWhy(deps, MATERIAL_BOT, await materialPayload(deps, item!, req.reviewer));
+      await logMaterial(deps, { item_id: item!.id, kind: 'pedido', actor: req.reviewer, comment: null, notified: sent.ok, notify_error: sent.reason });
+      return { status: 200, body: notifiedBody(sent) };
     }
     case 'approve_dm':
     case 'adjust_dm': {
@@ -1706,15 +1727,15 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       const approve = req.action === 'approve_dm';
       const comment = req.action === 'adjust_dm' ? req.comment : null;
       const event = approve ? DM_APPROVED_EVENT : DM_ADJUST_EVENT;
-      const notified = await notifyBot(deps, SCHEDULING_BOT, {
+      const sent = await notifyBotWhy(deps, SCHEDULING_BOT, {
         type: event, event, timestamp: new Date().toISOString(), item_id: item!.id, code: item!.code,
         content_kind: item!.content_kind, title: item!.title, version: item!.version,
         tool: rule.tool, workflow_id: rule.workflow_id, keyword: rule.keyword, dm_text: rule.dm_text,
         button_label: rule.button_label, button_url: rule.button_url, comment_reply: rule.comment_reply, scope: rule.scope,
         ...(approve ? { approved_by: req.reviewer } : { comment, asked_by: req.reviewer }),
       } as unknown as ApprovedPayload);
-      await logMaterial(deps, { item_id: item!.id, kind: approve ? 'dm_aprovada' : 'dm_ajuste', actor: req.reviewer, comment, notified });
-      return { status: 200, body: { ok: true, notified } };
+      await logMaterial(deps, { item_id: item!.id, kind: approve ? 'dm_aprovada' : 'dm_ajuste', actor: req.reviewer, comment, notified: sent.ok, notify_error: sent.reason });
+      return { status: 200, body: notifiedBody(sent) };
     }
     case 'adjust_material': {
       const item = await deps.getItem(req.id);
@@ -1726,9 +1747,9 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
         type: MATERIAL_ADJUST_EVENT, event: MATERIAL_ADJUST_EVENT,
         comment: req.comment, notion_url: current?.notion_url ?? null, keyword: current?.keyword ?? null,
       };
-      const notified = await notifyBot(deps, MATERIAL_BOT, payload as unknown as MaterialPayload);
-      await logMaterial(deps, { item_id: item!.id, kind: 'ajuste', actor: req.reviewer, comment: req.comment, notified });
-      return { status: 200, body: { ok: true, notified } };
+      const sent = await notifyBotWhy(deps, MATERIAL_BOT, payload as unknown as MaterialPayload);
+      await logMaterial(deps, { item_id: item!.id, kind: 'ajuste', actor: req.reviewer, comment: req.comment, notified: sent.ok, notify_error: sent.reason });
+      return { status: 200, body: notifiedBody(sent) };
     }
     case 'edit_material': {
       if (!deps.editMaterial) return fail(501, 'Editar o material ainda não está ligado');
@@ -1749,9 +1770,9 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       if (bad) return bad;
       const material = deps.getMaterial ? await deps.getMaterial(item!.id) : null;
       if (!material) return fail(409, 'Este vídeo ainda não tem material: o Social Media agenda depois da entrega', 'no_material');
-      const notified = await notifyBot(deps, SCHEDULING_BOT, materialReadyPayload(item!, material));
-      await logMaterial(deps, { item_id: item!.id, kind: 'agendar', actor: req.reviewer, comment: null, notified });
-      return { status: 200, body: { ok: true, notified } };
+      const sent = await notifyBotWhy(deps, SCHEDULING_BOT, materialReadyPayload(item!, material));
+      await logMaterial(deps, { item_id: item!.id, kind: 'agendar', actor: req.reviewer, comment: null, notified: sent.ok, notify_error: sent.reason });
+      return { status: 200, body: notifiedBody(sent) };
     }
     case 'reopen_edit': {
       if (!deps.reopenEdit) return fail(501, 'Voltar para Edição ainda não está ligado');

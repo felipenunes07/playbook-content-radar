@@ -447,6 +447,8 @@ No cartão, o Victor aprova a DM ou pede mudança. A production-room acorda o So
 - `dm_para_ajustar`: o Victor quer mudar a DM. Vem com os mesmos campos, mais `comment` e `asked_by`.
 - `aprovado_para_agendar`: alguém clicou em "Mandar o Social Media montar e agendar", ou o material chegou ou mudou.
 
+Quando um aviso do material não chega ao bot, o hub grava o motivo no histórico (`notify_error`). O motivo pode ser "HTTP 409: …", "O bot não respondeu em 20 s", "Falha de rede" ou "O hub não tem a rotina de webhook deste bot". O cartão mostra o motivo no aviso vermelho e no histórico.
+
 ### Ação `list_approved`: o que está pronto para agendar
 
 Vídeo editado (`reels_editado`) só aparece aqui com o material pronto, e cada item traz `material: { notion_url, keyword }` (null nos outros tipos).

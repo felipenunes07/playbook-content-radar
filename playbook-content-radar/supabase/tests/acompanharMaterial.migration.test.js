@@ -149,3 +149,23 @@ describe('migração — resposta automática (Gaio) no hub', { timeout: 30_000 
     }
   });
 });
+
+describe('migração — motivo do aviso que falhou', { timeout: 30_000 }, () => {
+  it('o histórico guarda o motivo, até 300 caracteres', async () => {
+    const db = new PGlite();
+    try {
+      await db.exec(PAPEIS);
+      for (const sql of BASE) await db.exec(sql);
+      await db.exec(MIGRACAO);
+      await db.exec(read('../migrations/20261209230000_material_agendar.sql'));
+      await db.exec(read('../migrations/20261209240000_motivo_do_aviso.sql'));
+      await db.query(`select public.inbox_upsert_item('Reels Editor', '{"code":"R8","content_kind":"reels_editado","title":"R8"}'::jsonb)`);
+      const { rows: [v] } = await db.query(`select id from public.content_production_items where code = 'R8'`);
+      await db.query(`insert into public.content_material_events (item_id, kind, actor, notified, notify_error) values ($1, 'agendar', 'Victor', false, 'HTTP 409: Rotina ocupada')`, [v.id]);
+      expect((await db.query('select notify_error from public.content_material_events')).rows).toEqual([{ notify_error: 'HTTP 409: Rotina ocupada' }]);
+      await expect(db.query(`insert into public.content_material_events (item_id, kind, actor, notified, notify_error) values ($1, 'agendar', 'Victor', false, $2)`, [v.id, 'x'.repeat(301)])).rejects.toThrow();
+    } finally {
+      await db.close();
+    }
+  });
+});

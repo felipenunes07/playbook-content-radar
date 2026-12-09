@@ -188,7 +188,7 @@ function deps(): RoomDeps {
     },
     async getMaterialEvents(itemId) {
       const { data, error } = await client.from('content_material_events')
-        .select('kind, actor, comment, notion_url, keyword, notified, created_at').eq('item_id', itemId).order('created_at', { ascending: true });
+        .select('kind, actor, comment, notion_url, keyword, notified, notify_error, created_at').eq('item_id', itemId).order('created_at', { ascending: true });
       if (error) throw error;
       return (data ?? []) as MaterialEventRow[];
     },

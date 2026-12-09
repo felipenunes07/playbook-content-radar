@@ -1151,16 +1151,18 @@ const MATERIAL_POLL_MS = 15_000;
 const clock = (d) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const PROGRESS_TEXT = { recebido: 'recebeu o pedido', em_producao: 'começou a montar', bloqueado: 'travou' };
 
+const notReached = (e) => (e.notify_error ? `o bot não respondeu (${e.notify_error})` : 'o bot não respondeu');
+
 function materialHistory(events, progress, scheduleProgress = []) {
   const rows = [
     ...events.map((e) => {
-      if (e.kind === 'pedido') return { at: e.created_at, who: e.actor, text: 'pediu o material', extra: e.notified === false ? 'o bot não respondeu' : null };
-      if (e.kind === 'ajuste') return { at: e.created_at, who: e.actor, text: 'pediu correção', quote: e.comment, extra: e.notified === false ? 'o bot não respondeu' : null };
+      if (e.kind === 'pedido') return { at: e.created_at, who: e.actor, text: 'pediu o material', extra: e.notified === false ? notReached(e) : null };
+      if (e.kind === 'ajuste') return { at: e.created_at, who: e.actor, text: 'pediu correção', quote: e.comment, extra: e.notified === false ? notReached(e) : null };
       if (e.kind === 'entregue') return { at: e.created_at, who: e.actor, text: 'entregou', keyword: e.keyword, url: e.notion_url };
-      if (e.kind === 'agendar') return { at: e.created_at, who: e.actor, text: 'mandou o Social Media agendar', extra: e.notified === false ? 'o bot não respondeu' : null };
+      if (e.kind === 'agendar') return { at: e.created_at, who: e.actor, text: 'mandou o Social Media agendar', extra: e.notified === false ? notReached(e) : null };
       if (e.kind === 'automacao') return { at: e.created_at, who: e.actor, text: `montou a DM no Gaio (${AUTOMATION_STATUS[e.comment] || e.comment || 'sem status'})`, keyword: e.keyword };
-      if (e.kind === 'dm_aprovada') return { at: e.created_at, who: e.actor, text: 'aprovou a DM', extra: e.notified === false ? 'o bot não respondeu' : null };
-      if (e.kind === 'dm_ajuste') return { at: e.created_at, who: e.actor, text: 'pediu mudança na DM', quote: e.comment, extra: e.notified === false ? 'o bot não respondeu' : null };
+      if (e.kind === 'dm_aprovada') return { at: e.created_at, who: e.actor, text: 'aprovou a DM', extra: e.notified === false ? notReached(e) : null };
+      if (e.kind === 'dm_ajuste') return { at: e.created_at, who: e.actor, text: 'pediu mudança na DM', quote: e.comment, extra: e.notified === false ? notReached(e) : null };
       return { at: e.created_at, who: e.actor, text: 'editou o link e a palavra-chave', keyword: e.keyword, url: e.notion_url };
     }),
     ...progress.map((p) => ({ at: p.created_at, who: MATERIAL_BOT, text: PROGRESS_TEXT[p.status] || p.status, quote: p.message })),
@@ -1321,7 +1323,9 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
     setBusy(true);
     try {
       const res = await call();
-      setNote(res?.notified === false ? { tone: 'error', text: fail } : { tone: 'ok', text: ok });
+      setNote(res?.notified === false
+        ? { tone: 'error', text: res.notify_error ? `${fail} Motivo: ${res.notify_error}` : fail }
+        : { tone: 'ok', text: ok });
       after?.();
       await onChanged?.();
     } catch (err) {
