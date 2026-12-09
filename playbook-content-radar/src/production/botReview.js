@@ -122,6 +122,8 @@ export const RECORDING_KIND = 'reels_editado';
 export const RECORDING_QUEUE = 'gravacao';
 /** Aba "Edição": gravado esperando o Reels Editor e vídeo editado em revisão (igual a EDIT_QUEUE da função). */
 export const EDIT_QUEUE = 'edicao';
+/** Aba "Material": vídeo editado aprovado, com ou sem o material do Instagram Magnet (igual a MATERIAL_QUEUE da função). */
+export const MATERIAL_QUEUE = 'material';
 /** Ajuste de edição: print até 5 MB, PNG/JPG/WEBP (igual à função). */
 export const NOTE_IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp'];
 export const NOTE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
@@ -479,6 +481,12 @@ export function decisionToast(decision, item, when = new Date(), notified = null
   }
   if (decision === 'reject' && now('Showrunner')) {
     return `${code}Reprovado às ${at}. O Showrunner foi avisado agora e guarda o motivo para os próximos.`;
+  }
+  if (decision === 'approve' && item.content_kind === RECORDING_KIND) {
+    const magnet = now('Instagram Magnet')
+      ? 'O Instagram Magnet foi avisado e monta o material no Notion; depois o Social Media agenda.'
+      : 'O Instagram Magnet não respondeu agora: use "Pedir o material de novo" no vídeo.';
+    return `${code}Aprovado às ${at} e foi para a aba Material. ${magnet}`;
   }
   if (decision === 'approve' && item.content_kind !== 'roteiro' && now('Social Media')) {
     return `${code}Aprovado às ${at}. O Social Media foi avisado agora e vai agendar no Zernio.`;

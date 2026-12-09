@@ -27,6 +27,7 @@ import {
   type ProgressRow,
   type RequestRow,
   type EditNoteRow,
+  type MaterialRow,
   type ResetResult,
   type SentNoteRow,
   type RoomDeps,
@@ -171,6 +172,22 @@ function deps(): RoomDeps {
         .order('at_seconds', { ascending: true, nullsFirst: false }).order('created_at', { ascending: true });
       if (error) throw error;
       return (data ?? []) as SentNoteRow[];
+    },
+    async materialItemIds() {
+      const { data, error } = await client.from('content_materials').select('item_id');
+      if (error) throw error;
+      return (data ?? []).map((r: { item_id: string }) => r.item_id);
+    },
+    async getMaterial(itemId) {
+      const { data, error } = await client.from('content_materials')
+        .select('notion_url, keyword, version, delivered_at, delivered_by').eq('item_id', itemId).maybeSingle();
+      if (error) throw error;
+      return (data ?? null) as MaterialRow | null;
+    },
+    async reopenEdit(input) {
+      const { data, error } = await client.rpc('reopen_edit', { p_item_id: input.id, p_by: input.reviewer }).single();
+      if (error) throw error;
+      return data as ItemRow;
     },
     async resetRecording(input) {
       const { data, error } = await client.rpc('reset_recording', { p_item_id: input.item_id, p_reset_by: input.reviewer }).single();

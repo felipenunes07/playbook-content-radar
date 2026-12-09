@@ -19,10 +19,12 @@ import {
   botKeysFromEnv,
   type RequestFeedRow,
   type SentNoteRow,
+  type DeliveredMaterial,
+  type MaterialLink,
 } from '../_shared/productionInbox.ts';
 import { IDEA_BUCKET, parsePublicPost } from '../_shared/ideaInbox.ts';
 import type { IdeaVoteRow, LessonDecisionRow, RewriteRow } from '../_shared/botLessons.ts';
-import { REVIEWERS } from '../_shared/productionRoom.ts';
+import { botWebhooksFromEnv, notifyBot, REVIEWERS, type RoomDeps, SCHEDULING_BOT } from '../_shared/productionRoom.ts';
 import { IDEA_FEED_COLUMNS, type IdeaFeedRow } from '../_shared/ideaRequests.ts';
 import { REFERENCE_FEED_COLUMNS, type ReferenceFeedRow } from '../_shared/contentReferences.ts';
 import type { YoutubeVoteRow } from '../_shared/youtubeInbox.ts';
@@ -81,6 +83,35 @@ function deps(keys: Array<[string, string]>): InboxDeps {
       const { data, error } = await query;
       if (error) throw error;
       return (data ?? []) as FeedRow[];
+    },
+    async deliverMaterial(bot, code, notionUrl, keyword) {
+      const { data, error } = await client.rpc('inbox_deliver_material', { p_bot: bot, p_code: code, p_notion_url: notionUrl, p_keyword: keyword }).single();
+      if (error) throw error;
+      return data as DeliveredMaterial;
+    },
+    async materials(itemIds) {
+      if (!itemIds.length) return [];
+      const { data, error } = await client.from('content_materials').select('item_id, notion_url, keyword').in('item_id', itemIds);
+      if (error) throw error;
+      return (data ?? []) as MaterialLink[];
+    },
+    // Acorda o Social Media pela rotina de webhook dele (mesma assinatura da production-room).
+    async notifyScheduler(payload) {
+      const hooks = botWebhooksFromEnv(Deno.env.toObject(), (m) => console.warn(m));
+      const notifier = {
+        webhooks: hooks,
+        warn: (m: string) => console.warn(m),
+        async postWebhook(url: string, init: RequestInit) {
+          const res = await fetch(url, init);
+          if (res.ok) {
+            await res.body?.cancel();
+            return { status: res.status };
+          }
+          const detail = (await res.text().catch(() => '')).replace(/\s+/g, ' ').trim();
+          return { status: res.status, detail };
+        },
+      } as unknown as RoomDeps;
+      return await notifyBot(notifier, SCHEDULING_BOT, payload as unknown as Parameters<typeof notifyBot>[2]);
     },
     async editNotes(reviewIds) {
       const { data, error } = await client.from('content_edit_notes')
