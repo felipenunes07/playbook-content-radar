@@ -1142,41 +1142,62 @@ function RecordedVideo({ row }) {
   );
 }
 
-// Material do Reels: o Instagram Magnet monta no Notion o que quem comenta recebe.
-// Só com ele pronto o Social Media agenda.
+// Material do Reels: o Instagram Magnet monta no Notion o que quem comenta
+// recebe e devolve o link para o hub. Só com ele pronto o Social Media agenda.
+const MATERIAL_BOT = 'Instagram Magnet';
+const clock = (d) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 function MaterialBlock({ item, currentUser, api }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null);
   const m = item.material;
-  const again = async () => {
+  const ask = async () => {
     setBusy(true);
     try {
       const res = await api.requestMaterial({ id: item.id, reviewer: currentUser });
-      setNote({ tone: 'ok', text: res?.notified ? 'O Instagram Magnet foi acordado e vai montar o material.' : 'Pedido feito, mas o Instagram Magnet não respondeu agora. Confira a rotina dele no OpenBot.' });
+      setNote(res?.notified
+        ? { tone: 'ok', text: `Mandado às ${clock(new Date())}. Ele monta no Notion e devolve o link para cá; aí o Social Media é avisado para agendar.` }
+        : { tone: 'error', text: `O ${MATERIAL_BOT} não respondeu agora. Confira a rotina dele no OpenBot e mande de novo.` });
     } catch (err) {
-      setNote({ tone: 'error', text: err?.message || 'Não consegui acordar o Instagram Magnet.' });
+      setNote({ tone: 'error', text: err?.message || `Não consegui mandar para o ${MATERIAL_BOT}.` });
     } finally {
       setBusy(false);
     }
   };
+  const canAsk = Boolean(api.requestMaterial) && canReview(currentUser);
   return (
     <Block title="Material do Reels" icon={Gift} label="Material do Reels">
-      {m ? (
-        <div className="brq-material">
-          <a className="ipw-inline-link" href={m.notion_url} target="_blank" rel="noreferrer noopener">Abrir o material no Notion <ExternalLink size={12} /></a>
-          <p>{m.keyword ? <>Quem comentar <strong>{m.keyword}</strong> recebe o link.</> : 'Sem palavra-chave.'} O Social Media já pode agendar.</p>
+      <div className="brq-material">
+        <div className="brq-material-bot">
+          <BotAvatar name={MATERIAL_BOT} size={36} />
+          <div>
+            <strong>{MATERIAL_BOT}</strong>
+            <span>{m ? `Entregou às ${clock(new Date(m.delivered_at))}` : 'Ainda não entregou'}</span>
+          </div>
         </div>
-      ) : (
-        <div className="brq-material">
-          <p>O Instagram Magnet está montando o material no Notion. Quando ficar pronto, o link aparece aqui e o Social Media é avisado para agendar.</p>
-          {api.requestMaterial && canReview(currentUser) && (
-            <button type="button" className="ipw-secondary-action" disabled={busy} onClick={again}>
-              {busy ? <Loader2 size={13} className="brq-spin" /> : <RefreshCw size={13} />} Pedir o material de novo
-            </button>
-          )}
-        </div>
-      )}
-      {note && <p className={`brq-material-note is-${note.tone}`} role={note.tone === 'ok' ? 'status' : 'alert'}>{note.text}</p>}
+        {m ? (
+          <>
+            <a className="ipw-inline-link" href={m.notion_url} target="_blank" rel="noreferrer noopener">Abrir o material no Notion <ExternalLink size={12} /></a>
+            <p>{m.keyword ? <>Quem comentar <strong>{m.keyword}</strong> recebe o link.</> : 'Sem palavra-chave.'} O Social Media já pode agendar.</p>
+            {canAsk && (
+              <button type="button" className="ipw-secondary-action" disabled={busy} onClick={ask}>
+                {busy ? <Loader2 size={13} className="brq-spin" /> : <RefreshCw size={13} />} Pedir outro material
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <p>Ele monta no Notion o material de quem comenta no Reels (links do que aparece no vídeo e um passo a passo) e devolve o link para cá.</p>
+            {canAsk && (
+              <button type="button" className="ipw-primary-action brq-material-ask" disabled={busy} onClick={ask}
+                aria-label={`Mandar o ${MATERIAL_BOT} fazer o material`}>
+                {busy ? <Loader2 size={14} className="brq-spin" /> : <BotAvatar name={MATERIAL_BOT} size={20} />}
+                {busy ? 'Mandando…' : `Mandar o ${MATERIAL_BOT} fazer o material`}
+              </button>
+            )}
+          </>
+        )}
+        {note && <p className={`brq-material-note is-${note.tone}`} role={note.tone === 'ok' ? 'status' : 'alert'}>{note.text}</p>}
+      </div>
     </Block>
   );
 }
