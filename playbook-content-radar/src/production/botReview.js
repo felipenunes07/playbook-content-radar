@@ -485,7 +485,7 @@ export function decisionToast(decision, item, when = new Date(), notified = null
   if (decision === 'approve' && item.content_kind === RECORDING_KIND) {
     const magnet = now('Instagram Magnet')
       ? 'O Instagram Magnet foi avisado e monta o material no Notion; depois o Social Media agenda.'
-      : 'O Instagram Magnet não respondeu agora: use "Pedir o material de novo" no vídeo.';
+      : 'O Instagram Magnet não respondeu agora: use "Mandar o Instagram Magnet fazer o material" no vídeo.';
     return `${code}Aprovado às ${at} e foi para a aba Material. ${magnet}`;
   }
   if (decision === 'approve' && item.content_kind !== 'roteiro' && now('Social Media')) {

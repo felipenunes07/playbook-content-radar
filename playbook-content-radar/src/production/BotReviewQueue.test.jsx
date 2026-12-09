@@ -1380,16 +1380,26 @@ describe('Fase Material (Instagram Magnet)', () => {
     await waitFor(() => expect(api.list).toHaveBeenLastCalledWith({ queue: 'material' }));
   });
 
-  it('sem material: diz que o Instagram Magnet está montando e deixa pedir de novo', async () => {
+  it('sem material: botão com o bot manda o Instagram Magnet fazer, e diz que ele devolve para o hub', async () => {
     const api = aprovado(null);
     render(<BotReviewQueue api={api} currentUser="Felipe" />);
     const det = await openCard('R03 reels');
     const block = within(det).getByRole('region', { name: 'Material do Reels' });
-    expect(block).toHaveTextContent(/Instagram Magnet está montando/);
+    expect(within(block).getAllByTitle('Instagram Magnet').length).toBeGreaterThan(0);
+    expect(block).toHaveTextContent(/Ainda não entregou/);
     expect(within(det).getByRole('list', { name: 'Etapas do conteúdo' })).toHaveTextContent(/Material/);
-    fireEvent.click(within(block).getByRole('button', { name: 'Pedir o material de novo' }));
+    fireEvent.click(within(block).getByRole('button', { name: 'Mandar o Instagram Magnet fazer o material' }));
     await waitFor(() => expect(api.requestMaterial).toHaveBeenCalledWith({ id: REELS, reviewer: 'Felipe' }));
-    expect(await within(block).findByText(/Instagram Magnet foi acordado/)).toBeInTheDocument();
+    expect(await within(block).findByText(/Mandado às \d\d:\d\d\. Ele monta no Notion e devolve o link para cá/)).toBeInTheDocument();
+  });
+
+  it('bot que não responde: o aviso diz para conferir a rotina', async () => {
+    const api = aprovado(null);
+    api.requestMaterial = vi.fn(async () => ({ ok: true, notified: false }));
+    render(<BotReviewQueue api={api} currentUser="Felipe" />);
+    const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    fireEvent.click(within(block).getByRole('button', { name: 'Mandar o Instagram Magnet fazer o material' }));
+    expect(await within(block).findByText(/não respondeu/)).toBeInTheDocument();
   });
 
   it('com material: link do Notion e palavra-chave, sem botão de pedir', async () => {
@@ -1398,6 +1408,8 @@ describe('Fase Material (Instagram Magnet)', () => {
     const block = within(det).getByRole('region', { name: 'Material do Reels' });
     expect(within(block).getByRole('link', { name: /Abrir o material no Notion/ })).toHaveAttribute('href', 'https://playbook.notion.site/r03');
     expect(block).toHaveTextContent(/CURSOR/);
-    expect(within(block).queryByRole('button', { name: 'Pedir o material de novo' })).not.toBeInTheDocument();
+    expect(block).toHaveTextContent(/Entregou/);
+    expect(within(block).queryByRole('button', { name: 'Mandar o Instagram Magnet fazer o material' })).not.toBeInTheDocument();
+    expect(within(block).getByRole('button', { name: 'Pedir outro material' })).toBeInTheDocument();
   });
 });

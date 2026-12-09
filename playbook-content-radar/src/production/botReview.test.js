@@ -135,7 +135,7 @@ describe('andamento e novidades', () => {
     expect(decisionToast('approve', item(), at, { Showrunner: true, 'Instagram Magnet': true }))
       .toBe('R03 · Aprovado às 14:32 e foi para a aba Material. O Instagram Magnet foi avisado e monta o material no Notion; depois o Social Media agenda.');
     expect(decisionToast('approve', item(), at, { Showrunner: true, 'Instagram Magnet': false }))
-      .toBe('R03 · Aprovado às 14:32 e foi para a aba Material. O Instagram Magnet não respondeu agora: use "Pedir o material de novo" no vídeo.');
+      .toBe('R03 · Aprovado às 14:32 e foi para a aba Material. O Instagram Magnet não respondeu agora: use "Mandar o Instagram Magnet fazer o material" no vídeo.');
   });
 
   it('decisionToast diz quem já foi acordado na hora (notified da production-room)', () => {

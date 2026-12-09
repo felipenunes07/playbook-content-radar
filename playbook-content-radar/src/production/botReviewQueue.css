@@ -608,3 +608,9 @@
 .idea-production-workspace.brq .brq-material-note{margin:8px 0 0;font-size:12px}
 .idea-production-workspace.brq .brq-material-note.is-ok{color:var(--vote-green)}
 .idea-production-workspace.brq .brq-material-note.is-error{color:var(--vote-red)}
+.idea-production-workspace.brq .brq-material-bot{display:flex;align-items:center;gap:10px}
+.idea-production-workspace.brq .brq-material-bot>div{display:grid;gap:1px}
+.idea-production-workspace.brq .brq-material-bot strong{font-size:13px}
+.idea-production-workspace.brq .brq-material-bot span{font-size:12px;color:var(--linkedin-dark-gray)}
+.idea-production-workspace.brq .brq-material-ask{display:inline-flex;align-items:center;gap:8px;width:auto;justify-self:start}
+.idea-production-workspace.brq .brq-material-ask .brq-bot-avatar{border:1px solid rgba(255,255,255,.6)}
