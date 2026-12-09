@@ -1430,16 +1430,15 @@ describe('Fase Material (Instagram Magnet)', () => {
     expect(now).toHaveTextContent('Preparando');
   });
 
-  it('pedir ajuste: escreve o que mudar, manda ao bot e recarrega', async () => {
+  it('pedir correção: a caixa já está à vista; escreve, manda ao bot e recarrega', async () => {
     const api = aprovado(MAT);
     render(<BotReviewQueue api={api} currentUser="Victor" />);
     const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
-    fireEvent.click(within(block).getByRole('button', { name: 'Pedir ajuste ao bot' }));
-    const box = within(block).getByRole('textbox', { name: 'O que mudar no material?' });
-    expect(within(block).getByRole('button', { name: 'Mandar ajuste' })).toBeDisabled();
+    const box = within(block).getByRole('textbox', { name: 'O que corrigir no material?' });
+    expect(within(block).getByRole('button', { name: 'Pedir correção ao bot' })).toBeDisabled();
     fireEvent.change(box, { target: { value: 'Troca o prompt por um mais curto' } });
     const gets = api.get.mock.calls.length;
-    fireEvent.click(within(block).getByRole('button', { name: 'Mandar ajuste' }));
+    fireEvent.click(within(block).getByRole('button', { name: 'Pedir correção ao bot' }));
     await waitFor(() => expect(api.adjustMaterial).toHaveBeenCalledWith({ id: REELS, reviewer: 'Victor', comment: 'Troca o prompt por um mais curto' }));
     await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(gets));
   });
@@ -1466,7 +1465,7 @@ describe('Fase Material (Instagram Magnet)', () => {
     const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
     const hist = within(block).getByRole('list', { name: 'Histórico do material' });
     expect(within(hist).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      expect.stringMatching(/Felipe pediu ajuste.*Troca o prompt/),
+      expect.stringMatching(/Felipe pediu correção.*Troca o prompt/),
       expect.stringMatching(/Instagram Magnet entregou.*CURSOR/),
       expect.stringMatching(/Victor pediu o material/),
     ]);
