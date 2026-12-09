@@ -7,12 +7,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, AlignLeft, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  Bell, BellRing, Bot, Lightbulb, Maximize2, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, X, XCircle,
+  Bell, BellRing, Bot, Gift, Lightbulb, Maximize2, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
 import {
-  DECIDABLE_STATUSES, DECISION_LABELS, EDIT_QUEUE, NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MIMES, formatVideoTime, parseVideoTime, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
+  DECIDABLE_STATUSES, DECISION_LABELS, EDIT_QUEUE, MATERIAL_QUEUE, NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MIMES, formatVideoTime, parseVideoTime, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
@@ -68,7 +68,7 @@ function ProgressBadge({ progress }) {
 // (journey vem do servidor; o roteiro que já virou vídeo nem aparece na lista).
 // Spans com role, não <ol>: a faixa fica dentro do botão do card.
 const FINISHED_STATUSES = ['Aprovado', 'Agendado', 'Published'];
-function journeySteps(journey, status) {
+function journeySteps(journey, status, materialReady) {
   const done = (label) => ({ label, state: 'done' });
   const now = (label) => ({ label, state: 'now' });
   const todo = (label) => ({ label, state: 'todo' });
@@ -76,12 +76,15 @@ function journeySteps(journey, status) {
     case 'roteiro': return [now('Roteiro'), todo('Gravação'), todo('Edição')];
     case 'gravacao': return [done('Roteiro'), now('Gravação'), todo('Edição')];
     case 'edicao': return [done('Roteiro'), done('Gravado'), now('Edição')];
-    case 'video': return [done('Roteiro'), done('Gravado'), FINISHED_STATUSES.includes(status) ? done('Vídeo editado') : now('Vídeo editado')];
+    case 'video':
+      // Aprovado: a etapa agora é o material do Instagram Magnet.
+      if (status === 'Aprovado') return [done('Roteiro'), done('Gravado'), done('Vídeo editado'), materialReady ? done('Material') : now('Material')];
+      return [done('Roteiro'), done('Gravado'), FINISHED_STATUSES.includes(status) ? done('Vídeo editado') : now('Vídeo editado')];
     default: return null;
   }
 }
-function Journey({ journey, status }) {
-  const steps = journeySteps(journey, status);
+function Journey({ journey, status, materialReady }) {
+  const steps = journeySteps(journey, status, materialReady);
   if (!steps) return null;
   return (
     <span className="brq-journey" role="list" aria-label="Etapas do conteúdo">
@@ -141,7 +144,7 @@ function BotCard({ card, selected, onOpen, showStatus }) {
       <span className="ipw-work-copy">
         <span className="ipw-work-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)}</span>{showStatus && <StatusText status={card.status} />}</span>
         <strong>{card.title}</strong>
-        <Journey journey={card.journey} status={card.status} />
+        <Journey journey={card.journey} status={card.status} materialReady={card.material_ready} />
         <small>
           {card.origin_bot} · {card.publish_date ? `para ${formatDay(card.publish_date)}` : 'sem data'} · v{card.version} · {mediaHint(card)}
           {card.review_count > 0 && ` · ${card.review_count} ${card.review_count === 1 ? 'revisão' : 'revisões'}`}
@@ -171,7 +174,7 @@ function GridCard({ card, onOpen }) {
         <span className="brq-grid-body">
           <span className="brq-grid-meta">{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)} · v{card.version}</span>
           <strong>{card.title}</strong>
-          <Journey journey={card.journey} status={card.status} />
+          <Journey journey={card.journey} status={card.status} materialReady={card.material_ready} />
           <span className="brq-grid-foot"><span className="brq-grid-bot"><BotAvatar name={card.origin_bot} size={18} /><span>{card.origin_bot}</span></span><StatusText status={card.status} /></span>
           <ReturnedBadge card={card} />
           <ProgressBadge progress={card.progress} />
@@ -1139,6 +1142,45 @@ function RecordedVideo({ row }) {
   );
 }
 
+// Material do Reels: o Instagram Magnet monta no Notion o que quem comenta recebe.
+// Só com ele pronto o Social Media agenda.
+function MaterialBlock({ item, currentUser, api }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState(null);
+  const m = item.material;
+  const again = async () => {
+    setBusy(true);
+    try {
+      const res = await api.requestMaterial({ id: item.id, reviewer: currentUser });
+      setNote({ tone: 'ok', text: res?.notified ? 'O Instagram Magnet foi acordado e vai montar o material.' : 'Pedido feito, mas o Instagram Magnet não respondeu agora. Confira a rotina dele no OpenBot.' });
+    } catch (err) {
+      setNote({ tone: 'error', text: err?.message || 'Não consegui acordar o Instagram Magnet.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Block title="Material do Reels" icon={Gift} label="Material do Reels">
+      {m ? (
+        <div className="brq-material">
+          <a className="ipw-inline-link" href={m.notion_url} target="_blank" rel="noreferrer noopener">Abrir o material no Notion <ExternalLink size={12} /></a>
+          <p>{m.keyword ? <>Quem comentar <strong>{m.keyword}</strong> recebe o link.</> : 'Sem palavra-chave.'} O Social Media já pode agendar.</p>
+        </div>
+      ) : (
+        <div className="brq-material">
+          <p>O Instagram Magnet está montando o material no Notion. Quando ficar pronto, o link aparece aqui e o Social Media é avisado para agendar.</p>
+          {api.requestMaterial && canReview(currentUser) && (
+            <button type="button" className="ipw-secondary-action" disabled={busy} onClick={again}>
+              {busy ? <Loader2 size={13} className="brq-spin" /> : <RefreshCw size={13} />} Pedir o material de novo
+            </button>
+          )}
+        </div>
+      )}
+      {note && <p className={`brq-material-note is-${note.tone}`} role={note.tone === 'ok' ? 'status' : 'alert'}>{note.text}</p>}
+    </Block>
+  );
+}
+
 // Voltar para Edição: o vídeo aprovado volta para a revisão para receber ajustes.
 function ReopenEdit({ item, busy, onCancel, onConfirm }) {
   return (
@@ -1461,7 +1503,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             <>
               <StatusText status={item.status} />
               <h2>{item.title}</h2>
-              <Journey journey={item.journey} status={item.status} />
+              <Journey journey={item.journey} status={item.status} materialReady={Boolean(item.material)} />
               <div className="ipw-source-line">
                 <span>{item.code && <strong>{item.code}</strong>} {kindLabel(item.content_kind)} · <strong>{item.origin_bot}</strong> · versão {item.version}</span>
                 <span><CalendarDays size={12} /> {item.publish_date ? `para ${formatDay(item.publish_date)}` : 'sem data sugerida'}</span>
@@ -1494,6 +1536,9 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       {reopenOn && reopenAsking && <ReopenEdit item={item} busy={reopening} onCancel={() => setReopenAsking(false)} onConfirm={reopenEdit} />}
       {resetNotice && <Notice tone={resetNotice.tone} onClose={() => setResetNotice(null)}>{resetNotice.text}</Notice>}
       {recordedRow && <div className="brq-recorded"><RecordedVideo row={recordedRow} /></div>}
+      {item?.content_kind === RECORDING_KIND && 'material' in item && ['Aprovado', 'Agendado'].includes(item.status) && (
+        <div className="brq-recorded"><MaterialBlock item={item} currentUser={currentUser} api={api} /></div>
+      )}
       {item && revision && (
         <div className="brq-revision-note" data-testid="revision-note">
           <GitCompare size={15} aria-hidden="true" />
@@ -1689,7 +1734,7 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   };
 
   const query = useMemo(() => {
-    const base = status === RECORDING_QUEUE || status === EDIT_QUEUE ? { queue: status } : { status };
+    const base = [RECORDING_QUEUE, EDIT_QUEUE, MATERIAL_QUEUE].includes(status) ? { queue: status } : { status };
     return Object.fromEntries(Object.entries({ ...base, ...filters }).filter(([, v]) => v));
   }, [status, filters]);
   const queryKey = JSON.stringify(query);
@@ -1751,12 +1796,18 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   const recordingTab = { key: RECORDING_QUEUE, label: 'Gravação', icon: Clapperboard, count: data.facets?.to_record ?? 0 };
   const statusTabs = REVIEW_STATUSES.map((s) => ({ key: s, label: statusLabel(s), icon: STATUS_ICON[s], count: counts[s] || 0 }));
   const editTab = { key: EDIT_QUEUE, label: 'Edição', icon: Scissors, count: data.facets?.in_edit ?? 0 };
-  const tabs = [statusTabs[0], recordingTab, editTab, ...statusTabs.slice(1), { key: '', label: 'Todos', icon: Layers, count: data.facets?.total ?? 0 }];
+  const materialTab = { key: MATERIAL_QUEUE, label: 'Material', icon: Gift, count: data.facets?.in_material ?? 0 };
+  const rest = statusTabs.slice(1);
+  const afterApproved = rest.findIndex((t) => t.key === 'Aprovado') + 1;
+  const tabs = [statusTabs[0], recordingTab, editTab, ...rest.slice(0, afterApproved), materialTab, ...rest.slice(afterApproved),
+    { key: '', label: 'Todos', icon: Layers, count: data.facets?.total ?? 0 }];
   const recording = status === RECORDING_QUEUE;
   const editing = status === EDIT_QUEUE;
-  const activeLabel = recording ? 'Gravação' : editing ? 'Edição' : status ? statusLabel(status) : 'Todos os conteúdos';
+  const activeLabel = recording ? 'Gravação' : editing ? 'Edição' : status === MATERIAL_QUEUE ? 'Material' : status ? statusLabel(status) : 'Todos os conteúdos';
   const emptyList = !error && (recording ? (
     <div className="ipw-list-empty"><Clapperboard size={20} /><strong>Nada para gravar agora</strong><span>Roteiro aprovado aparece aqui até você enviar o vídeo gravado.</span></div>
+  ) : status === MATERIAL_QUEUE ? (
+    <div className="ipw-list-empty"><Gift size={20} /><strong>Nenhum vídeo esperando material</strong><span>Vídeo aprovado fica aqui enquanto o Instagram Magnet monta o material no Notion.</span></div>
   ) : editing ? (
     <div className="ipw-list-empty"><Scissors size={20} /><strong>Nada em edição agora</strong><span>Vídeo gravado fica aqui com o Reels Editor e volta aqui editado para os ajustes.</span></div>
   ) : (

@@ -401,7 +401,25 @@ Caso contrário:
 9. Diga no chat que entregou: o code LM-…, o título e que está esperando a revisão do Victor.
 ```
 
+### Ação `deliver_material`: material do Reels (bot Instagram Magnet)
+
+Vídeo editado aprovado vai para a aba **Material**. A production-room acorda o **Instagram Magnet** com o evento `material_para_criar` (`item_id`, `code`, `title`, `roteiro`, `legenda`, `links`, `reviewer`). O bot monta no Notion o material de quem comenta a palavra-chave e entrega:
+
+```bash
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
+  "action": "deliver_material", "code": "R19", "notion_url": "https://….notion.site/…", "keyword": "RETROSPECTIVA"
+}'
+```
+
+- Só a chave do Instagram Magnet entrega (403 para os outros). `notion_url` precisa ser https; `keyword` é opcional e fica em maiúsculas.
+- Só vídeo editado Aprovado ou Agendado (409 se ainda estiver em revisão, 404 se o code não existir). Entregar de novo troca o link.
+- Na entrega, a inbox acorda o **Social Media** com `aprovado_para_agendar`, já com `notion_url` e `keyword`.
+- Chave no segredo `BOT_INBOX_KEYS_INSTAGRAM_MAGNET` (arquivo `instagram-magnet.key` na pasta de chaves) e rotina no `BOT_WEBHOOKS_INSTAGRAM_MAGNET` (gravados em 09/12).
+
 ### Ação `list_approved`: o que está pronto para agendar
+
+Vídeo editado (`reels_editado`) só aparece aqui com o material pronto, e cada item traz `material: { notion_url, keyword }` (null nos outros tipos).
+
 
 Para o Social Media | Instagram. Devolve os itens com status **Aprovado**, por data sugerida (`publish_date`; sem data por último).
 

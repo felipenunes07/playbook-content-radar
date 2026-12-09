@@ -174,7 +174,7 @@ function seed() {
     { item_id: ids.avatar, version: 1, bot: 'Reels Avatar', status: 'recebido', message: null, created_at: ago(17) },
     { item_id: ids.avatar, version: 1, bot: 'Reels Avatar', status: 'bloqueado', message: 'O HeyGen só aceita velocidade 0,9 ou 1,0. Posso usar 0,9?', created_at: ago(3) },
   ];
-  return { items, versions, reviews, requests, progress, resets: [], notes: [] };
+  return { items, versions, reviews, requests, progress, resets: [], notes: [], materials: {} };
 }
 
 // Mesma regra da view v_content_news (migração 20261205130000).
@@ -241,6 +241,8 @@ export function createDemoRoomApi() {
       pending.forEach((n) => { n.sent_at = review.created_at; n.review_id = review.id; });
       return { item, comment, review_id: review.id };
     },
+    async materialItemIds() { return Object.keys(db.materials); },
+    async getMaterial(id) { return db.materials[id] ?? null; },
     async reopenEdit({ id }) {
       const item = db.items.find((i) => i.id === id);
       if (!item) throw dbError('P0002', 'item não existe');
@@ -374,6 +376,12 @@ export function createDemoRoomApi() {
     deleteEditNote: (payload) => call({ action: 'delete_edit_note', ...payload }),
     sendEditNotes: (payload) => call({ action: 'send_edit_notes', ...payload }),
     reopenEdit: (payload) => call({ action: 'reopen_edit', ...payload }),
+    // Na demonstração, pedir o material "entrega" na hora um Notion de exemplo.
+    requestMaterial: async (payload) => {
+      const res = await call({ action: 'request_material', ...payload });
+      db.materials[payload.id] = { notion_url: 'https://www.notion.so/exemplo-material', keyword: 'CURSOR', version: 2, delivered_at: new Date().toISOString(), delivered_by: 'Instagram Magnet' };
+      return res;
+    },
     // Upload falso: ~3 s de progresso, cancelável; o vídeo fica num link local.
     upload: (link, file, onProgress, signal) => new Promise((resolve, reject) => {
       let pct = 0;

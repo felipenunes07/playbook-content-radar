@@ -270,3 +270,63 @@ describe('productionInbox: mark_scheduled e mark_published', () => {
     rejects({ action: 'mark_scheduled', code: 'R03', content_kind: 'story', scheduled_at: '2026-12-10T12:00:00Z' }, /content_kind/);
   });
 });
+
+describe('productionInbox: material do Reels (Instagram Magnet)', () => {
+  const KEY_MAG = 'instagram-magnet-chave-de-teste-01';
+  const keys = parseBotKeys(JSON.stringify({ [KEY_SOCIAL]: 'Social Media', [KEY_REELS]: 'Reels Editor', [KEY_MAG]: 'Instagram Magnet' }));
+  const entregue = {
+    item_id: ITEM_ID, code: 'R03', title: 'R03 Reel', version: 2, status: 'Aprovado', publish_date: '2026-12-10', cover_path: null,
+    notion_url: 'https://playbook.notion.site/r03', keyword: 'CURSOR', delivered_at: '2026-12-09T15:00:00Z',
+  };
+  const setup = (over: Partial<InboxDeps> = {}) => {
+    const { deps } = fakeDeps();
+    const calls: unknown[] = [];
+    const avisos: unknown[] = [];
+    Object.assign(deps, {
+      keys,
+      deliverMaterial: async (...args: unknown[]) => { calls.push(args); return entregue; },
+      notifyScheduler: async (payload: unknown) => { avisos.push(payload); return true; },
+      ...over,
+    });
+    return { deps, calls, avisos };
+  };
+
+  it('deliver_material: grava o link e acorda o Social Media com tudo para agendar', async () => {
+    const { deps, calls, avisos } = setup();
+    const res = await call(deps, { action: 'deliver_material', code: 'R03', notion_url: 'https://playbook.notion.site/r03', keyword: 'cursor' }, KEY_MAG);
+    expect(res.status).toBe(200);
+    expect(calls).toEqual([['Instagram Magnet', 'R03', 'https://playbook.notion.site/r03', 'cursor']]);
+    expect(res.body).toMatchObject({ ok: true, notified: true, material: { code: 'R03', notion_url: 'https://playbook.notion.site/r03', keyword: 'CURSOR' } });
+    expect(avisos).toEqual([{
+      type: 'aprovado_para_agendar', event: 'aprovado_para_agendar', timestamp: expect.any(String), item_id: ITEM_ID, code: 'R03',
+      content_kind: 'reels_editado', title: 'R03 Reel', version: 2, publish_date: '2026-12-10', cover_path: null,
+      notion_url: 'https://playbook.notion.site/r03', keyword: 'CURSOR',
+    }]);
+  });
+
+  it('deliver_material: só o Instagram Magnet entrega; link https; erros do banco', async () => {
+    const { deps } = setup();
+    expect((await call(deps, { action: 'deliver_material', code: 'R03', notion_url: 'https://n.so/x' }, KEY_REELS)).status).toBe(403);
+    expect((await call(deps, { action: 'deliver_material', code: 'R03', notion_url: 'http://n.so/x' }, KEY_MAG)).status).toBe(400);
+    const travado = setup({ deliverMaterial: async () => { throw { code: '55000', message: 'o vídeo R03 está Aguardando Victor' }; } });
+    const r = await call(travado.deps, { action: 'deliver_material', code: 'R03', notion_url: 'https://n.so/x' }, KEY_MAG);
+    expect(r.status).toBe(409);
+    expect(travado.avisos).toEqual([]);
+    const sumido = setup({ deliverMaterial: async () => { throw { code: 'P0002', message: 'não há vídeo editado com o code R99' }; } });
+    expect((await call(sumido.deps, { action: 'deliver_material', code: 'R99', notion_url: 'https://n.so/x' }, KEY_MAG)).status).toBe(404);
+  });
+
+  it('list_approved: vídeo editado só entra com material, e leva o link e a palavra-chave', async () => {
+    const { deps } = fakeDeps({ approved: [
+      { id: ITEM_ID, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R03', platform: 'Instagram', caption: 'L', publish_date: null, version: 2, attachments: [] },
+      { id: 'sem', code: 'R04', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R04', platform: 'Instagram', caption: 'L', publish_date: null, version: 1, attachments: [] },
+      { id: 'car', code: 'C01', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C01', platform: 'Instagram', caption: 'L', publish_date: null, version: 1, attachments: [] },
+    ] });
+    deps.materials = async () => [{ item_id: ITEM_ID, notion_url: 'https://playbook.notion.site/r03', keyword: 'CURSOR' }];
+    const res = await call(deps, { action: 'list_approved' });
+    const items = res.body.items as Array<Record<string, any>>;
+    expect(items.map((i) => i.code)).toEqual(['R03', 'C01']);
+    expect(items[0].material).toEqual({ notion_url: 'https://playbook.notion.site/r03', keyword: 'CURSOR' });
+    expect(items[1].material).toBeNull();
+  });
+});

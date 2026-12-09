@@ -121,9 +121,34 @@ export function recordingView(rows: FacetRow[], requested: Iterable<string>, res
  */
 export const EDIT_QUEUE = 'edicao';
 const EDIT_STATUSES = ['Aguardando Victor', 'Ajustar'];
-type Queue = typeof RECORDING_QUEUE | typeof EDIT_QUEUE;
+/**
+ * Aba Material: vídeo editado aprovado. O Instagram Magnet monta no Notion o
+ * material de quem comenta; só com ele pronto o Social Media agenda.
+ */
+export const MATERIAL_QUEUE = 'material';
+export const MATERIAL_BOT = 'Instagram Magnet';
+export const MATERIAL_EVENT = 'material_para_criar';
+export type MaterialRow = { notion_url: string; keyword: string | null; version: number; delivered_at: string; delivered_by: string };
+export type MaterialPayload = {
+  type: typeof MATERIAL_EVENT;
+  timestamp: string;
+  event: typeof MATERIAL_EVENT;
+  item_id: string;
+  code: string | null;
+  title: string;
+  /** Roteiro aprovado (o texto do vídeo, com o CTA e a palavra-chave). */
+  roteiro: string | null;
+  legenda: string | null;
+  /** Links do roteiro e do vídeo (referência, repositórios), sem repetir. */
+  links: Array<{ url: string; label?: string }>;
+  reviewer: string;
+};
+type Queue = typeof RECORDING_QUEUE | typeof EDIT_QUEUE | typeof MATERIAL_QUEUE;
 export function queueOf(row: { id?: string; status: string; content_kind: string | null; origin_bot: string | null }, recorded: Set<string>): Queue | null {
-  if (row.content_kind === RECORDING_KIND) return EDIT_STATUSES.includes(row.status) ? EDIT_QUEUE : null;
+  if (row.content_kind === RECORDING_KIND) {
+    if (EDIT_STATUSES.includes(row.status)) return EDIT_QUEUE;
+    return row.status === 'Aprovado' ? MATERIAL_QUEUE : null;
+  }
   if (row.content_kind !== 'roteiro' || row.status !== 'Aprovado' || NOT_RECORDED_BOTS.includes(row.origin_bot ?? '')) return null;
   return row.id && recorded.has(row.id) ? EDIT_QUEUE : RECORDING_QUEUE;
 }
@@ -244,6 +269,7 @@ export type RoomRequest =
   | ({ action: 'request_recording_link' } & RecordingLinkInput)
   | ({ action: 'reset_recording' } & ResetInput)
   | { action: 'reopen_edit'; id: string; reviewer: string }
+  | { action: 'request_material'; id: string; reviewer: string }
   | { action: 'add_edit_note'; item_id: string; version: number; at_seconds: number | null; comment: string; image_path: string | null; reviewer: string }
   | { action: 'edit_note_upload'; item_id: string; mime: string; size: number; reviewer: string }
   | { action: 'delete_edit_note'; note_id: string; reviewer: string }
@@ -251,7 +277,7 @@ export type RoomRequest =
   | { action: 'news'; since: string }
   | ({ action: 'edit' } & EditInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue'],
   get: ['id'],
@@ -263,6 +289,7 @@ const FIELDS: Record<string, string[]> = {
   request_recording_link: ['item_id', 'recording_url', 'comment', 'reviewer'],
   reset_recording: ['item_id', 'reviewer'],
   reopen_edit: ['id', 'reviewer'],
+  request_material: ['id', 'reviewer'],
   add_edit_note: ['item_id', 'version', 'at_seconds', 'comment', 'image_path', 'reviewer'],
   edit_note_upload: ['item_id', 'mime', 'size', 'reviewer'],
   delete_edit_note: ['note_id', 'reviewer'],
@@ -337,7 +364,7 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     const kind = filter(body, 'content_kind', 40, CONTENT_KINDS);
     const bot = filter(body, 'origin_bot', 60);
     const platform = filter(body, 'platform', 40);
-    const queue = filter(body, 'queue', 20, [RECORDING_QUEUE, EDIT_QUEUE]);
+    const queue = filter(body, 'queue', 20, [RECORDING_QUEUE, EDIT_QUEUE, MATERIAL_QUEUE]);
     if (queue) filters.queue = queue as Queue;
     if (status) filters.status = status;
     if (kind) filters.content_kind = kind;
@@ -431,7 +458,7 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     return { action, id: uuid(body.id), version: currentVersion(body.version), reviewer: reviewerOf(body) };
   }
 
-  if (action === 'reopen_edit') {
+  if (action === 'reopen_edit' || action === 'request_material') {
     return { action, id: uuid(body.id), reviewer: reviewerOf(body) };
   }
 
@@ -761,17 +788,19 @@ export function summarizeFacets(allRows: FacetRow[], recorded: Set<string> = new
   const kinds = new Set<string>();
   let toRecord = 0;
   let inEdit = 0;
+  let inMaterial = 0;
   for (const row of rows) {
     const queue = queueOf(row, recorded);
     if (queue === RECORDING_QUEUE) toRecord += 1;
     else if (queue === EDIT_QUEUE) inEdit += 1;
+    else if (queue === MATERIAL_QUEUE) inMaterial += 1;
     else counts[row.status] = (counts[row.status] ?? 0) + 1;
     if (row.origin_bot) bots.add(row.origin_bot);
     if (row.platform) platforms.add(row.platform);
     if (row.content_kind) kinds.add(row.content_kind);
   }
   const sort = (s: Set<string>) => [...s].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  return { counts, total: rows.length, to_record: toRecord, in_edit: inEdit, origin_bots: sort(bots), platforms: sort(platforms), content_kinds: sort(kinds) };
+  return { counts, total: rows.length, to_record: toRecord, in_edit: inEdit, in_material: inMaterial, origin_bots: sort(bots), platforms: sort(platforms), content_kinds: sort(kinds) };
 }
 
 // ─── aviso ao bot (rotina de webhook) ───────────────────────────────────────
@@ -843,7 +872,7 @@ export type ApprovedPayload = {
   cover_path: string | null;
 };
 
-type BotEvent = WebhookPayload | DecisionPayload | ApprovedPayload;
+type BotEvent = WebhookPayload | DecisionPayload | ApprovedPayload | MaterialPayload;
 
 const SECRET_PREFIX = 'whsec_';
 
@@ -1003,6 +1032,9 @@ export type RoomDeps = {
   recordingResets?(): Promise<ResetRow[]>;
   /** reset_recording: guarda o pedido de edição no histórico e apaga o pedido. */
   resetRecording?(input: ResetInput): Promise<ResetResult>;
+  /** Vídeos que já têm material (content_materials). */
+  materialItemIds?(): Promise<string[]>;
+  getMaterial?(itemId: string): Promise<MaterialRow | null>;
   /** reopen_edit: vídeo editado Aprovado volta para Aguardando Victor. */
   reopenEdit?(input: { id: string; reviewer: string }): Promise<ItemRow>;
   /** Ajustes de edição ainda não mandados da versão. */
@@ -1082,10 +1114,14 @@ export function reviewErrorToResponse(error: unknown, fallback = 'Erro interno a
 async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse> {
   const { queue, ...plain } = filters;
   const { status: _status, ...anyStatus } = plain;
-  const query = queue === RECORDING_QUEUE ? { ...plain, status: 'Aprovado', content_kind: 'roteiro' } : queue === EDIT_QUEUE ? anyStatus : plain;
-  const [listed, facets, recordedIds, resets] = await Promise.all([
+  const query = queue === RECORDING_QUEUE ? { ...plain, status: 'Aprovado', content_kind: 'roteiro' }
+    : queue === MATERIAL_QUEUE ? { ...plain, status: 'Aprovado', content_kind: RECORDING_KIND }
+    : queue === EDIT_QUEUE ? anyStatus : plain;
+  const [listed, facets, recordedIds, resets, materialIds] = await Promise.all([
     deps.listItems(query, LIST_LIMIT), deps.facetRows(), deps.recordedItemIds(), deps.recordingResets ? deps.recordingResets() : [],
+    deps.materialItemIds ? deps.materialItemIds() : [],
   ]);
+  const withMaterial = new Set(materialIds);
   const view = recordingView(facets, recordedIds, resets);
   const recorded = view.recorded;
   // Fila: só quem está nela. Aba de status: sem quem está numa fila. Todos: tudo.
@@ -1114,6 +1150,7 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
         return {
           ...toCard(item, cover, reviewCount[item.id] ?? 0),
           journey: journeyOf(item, recorded),
+          ...(queueOf(item, recorded) === MATERIAL_QUEUE ? { material_ready: withMaterial.has(item.id) } : {}),
           progress: currentProgress(item, of(progress, item.id), of(reviews, item.id)),
           returned: returnedFrom(item, of(reviews, item.id)),
         };
@@ -1169,7 +1206,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
   const item = await deps.getItem(id);
   if (!item || !item.origin_bot) return fail(404, 'Conteúdo não encontrado', 'not_found');
 
-  const [versions, reviews, progress, children, parent, requests, resets, notes] = await Promise.all([
+  const [versions, reviews, progress, children, parent, requests, resets, notes, material] = await Promise.all([
     deps.getVersions(id),
     deps.getReviews(id),
     deps.getProgress([id]),
@@ -1180,6 +1217,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
       ? deps.recordingResets().then((rows) => rows.filter((r) => r.source_item_id === id))
       : Promise.resolve([] as ResetRow[]),
     item.content_kind === RECORDING_KIND && deps.getEditNotes ? deps.getEditNotes(id, item.version) : Promise.resolve([] as EditNoteRow[]),
+    item.content_kind === RECORDING_KIND && deps.getMaterial ? deps.getMaterial(id) : Promise.resolve(null),
   ]);
 
   const paths = new Set<string>();
@@ -1206,6 +1244,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
         published_url: item.published_url ?? null,
         attachments: withSignedUrls(item.attachments, signed),
         progress: currentProgress(item, progress, reviews),
+        ...(item.content_kind === RECORDING_KIND ? { material } : {}),
         journey: journeyOf(item, recordingView(
           [item, ...children],
           requests.some((r) => r.target_kind === RECORDING_KIND) ? [item.id] : [],
@@ -1297,6 +1336,33 @@ function decisionPayload(item: ItemRow, input: ReviewInput): DecisionPayload {
   };
 }
 
+async function materialPayload(deps: RoomDeps, item: ItemRow, reviewer: string): Promise<MaterialPayload> {
+  // A lista não traz links: relê o vídeo e o roteiro de onde ele veio.
+  const [full, parent] = await Promise.all([
+    deps.getItem(item.id).catch(() => null),
+    item.parent_id ? deps.getItem(item.parent_id).catch(() => null) : Promise.resolve(null),
+  ]);
+  const video = full ?? item;
+  const links: Array<{ url: string; label?: string }> = [];
+  for (const raw of [...(parent?.source_links ?? []), ...(video.source_links ?? [])]) {
+    const link = raw as { url?: unknown; label?: unknown };
+    if (typeof link?.url !== 'string' || links.some((l) => l.url === link.url)) continue;
+    links.push(typeof link.label === 'string' ? { url: link.url, label: link.label } : { url: link.url });
+  }
+  return {
+    type: MATERIAL_EVENT,
+    timestamp: new Date().toISOString(),
+    event: MATERIAL_EVENT,
+    item_id: item.id,
+    code: item.code,
+    title: item.title,
+    roteiro: parent?.script ?? video.script ?? null,
+    legenda: video.caption ?? null,
+    links,
+    reviewer,
+  };
+}
+
 function approvedPayload(item: ItemRow, input: ReviewInput): ApprovedPayload {
   return {
     type: APPROVED_EVENT,
@@ -1325,7 +1391,10 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
     return reviewErrorToResponse(error);
   }
   const events: Array<[string, BotEvent]> = [[DECISION_BOT, decisionPayload(saved, input)]];
-  if (input.decision === 'approve' && !NOT_POSTED_KINDS.includes(saved.content_kind ?? '')) {
+  if (input.decision === 'approve' && saved.content_kind === RECORDING_KIND) {
+    // Vídeo do Reels: antes de agendar, o Instagram Magnet monta o material.
+    events.push([MATERIAL_BOT, await materialPayload(deps, saved, input.reviewer)]);
+  } else if (input.decision === 'approve' && !NOT_POSTED_KINDS.includes(saved.content_kind ?? '')) {
     events.push([SCHEDULING_BOT, approvedPayload(saved, input)]);
   }
   const results = await Promise.all(events.map(([bot, payload]) => notifyBot(deps, bot, payload)));
@@ -1506,6 +1575,14 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
         })
         : false;
       return { status: 200, body: { ok: true, notified, reset } };
+    }
+    case 'request_material': {
+      const item = await deps.getItem(req.id);
+      if (!item || !item.origin_bot) return fail(404, 'Vídeo não encontrado', 'not_found');
+      if (item.content_kind !== RECORDING_KIND) return fail(400, 'Material é do vídeo editado', 'invalid');
+      if (item.status !== 'Aprovado') return fail(409, `O vídeo está ${item.status}: o material vem depois da aprovação`, 'status_locked');
+      const notified = await notifyBot(deps, MATERIAL_BOT, await materialPayload(deps, item, req.reviewer));
+      return { status: 200, body: { ok: true, notified } };
     }
     case 'reopen_edit': {
       if (!deps.reopenEdit) return fail(501, 'Voltar para Edição ainda não está ligado');

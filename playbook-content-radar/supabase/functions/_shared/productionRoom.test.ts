@@ -249,6 +249,7 @@ describe('mídia e capa', () => {
       total: 3,
       to_record: 0,
       in_edit: 0,
+      in_material: 0,
       origin_bots: ['Carrossel Twitter', 'Showrunner'],
       platforms: ['Instagram', 'YouTube'],
       content_kinds: ['carrossel', 'roteiro', 'video_longo'],
@@ -414,6 +415,34 @@ describe('handleRoom', () => {
     });
   });
 
+  describe('fase Material', () => {
+    const PRONTO = '99999999-9999-4999-8999-999999999999';
+    const COM = '77777777-7777-4777-8777-777777777777';
+    const rows = [row({ id: PRONTO, status: 'Aprovado', parent_id: null }), row({ id: COM, code: 'R04', status: 'Aprovado', parent_id: null })];
+    const deps = () => fakeDeps({
+      listItems: vi.fn(async (f: Record<string, string>) => rows.filter((r) => Object.entries(f).every(([k, v]) => (r as any)[k] === v))),
+      facetRows: vi.fn(async () => rows.map((r) => ({ id: r.id, status: r.status, content_kind: r.content_kind, origin_bot: r.origin_bot, platform: r.platform, parent_id: r.parent_id, version: r.version }))),
+      materialItemIds: vi.fn(async () => [COM]),
+      getItem: vi.fn(async (id: string) => rows.find((r) => r.id === id) ?? null),
+      getMaterial: vi.fn(async (id: string) => (id === COM ? { notion_url: 'https://notion.so/r04', keyword: 'CURSOR', version: 2, delivered_at: '2026-12-09T15:00:00Z', delivered_by: 'Instagram Magnet' } : null)),
+    });
+
+    it('aba Material: vídeo aprovado com e sem material, e a contagem', async () => {
+      const d = deps();
+      const res = await call({ action: 'list', queue: 'material' }, d);
+      expect((res.body.items as any[]).map((i) => [i.id, i.material_ready])).toEqual([[PRONTO, false], [COM, true]]);
+      const facets = await call({ action: 'list', status: 'Aprovado' }, d);
+      expect(facets.body.facets).toMatchObject({ in_material: 2 });
+      expect((facets.body.facets as any).counts.Aprovado).toBeUndefined();
+    });
+
+    it('get: o vídeo traz o material (link do Notion e palavra-chave)', async () => {
+      const res = await call({ action: 'get', id: COM }, deps());
+      expect((res.body.item as any).material).toEqual({ notion_url: 'https://notion.so/r04', keyword: 'CURSOR', version: 2, delivered_at: '2026-12-09T15:00:00Z', delivered_by: 'Instagram Magnet' });
+      expect(((await call({ action: 'get', id: PRONTO }, deps())).body.item as any).material).toBeNull();
+    });
+  });
+
   describe('voltar para Edição', () => {
     const social = { 'Social Media': { url: 'https://hooks.test/social', secret: 'whsec_' + btoa('segredo-do-social-media-123') } };
 
@@ -468,10 +497,12 @@ describe('handleRoom', () => {
       const edicao = await call({ action: 'list', queue: 'edicao' }, deps);
       expect(ids(edicao)).toEqual([GRAVADO, ID, AJUSTAR]);
       expect(ids(await call({ action: 'list', status: 'Aguardando Victor' }, deps))).toEqual([PARENT]);
-      expect(ids(await call({ action: 'list', status: 'Aprovado' }, deps))).toEqual([PRONTO]);
+      // Vídeo aprovado vai para a aba Material (esperando o Instagram Magnet), não para Aprovado.
+      expect(ids(await call({ action: 'list', status: 'Aprovado' }, deps))).toEqual([]);
+      expect(ids(await call({ action: 'list', queue: 'material' }, deps))).toEqual([PRONTO]);
       expect(ids(await call({ action: 'list', queue: 'gravacao' }, deps))).toEqual([NOVO]);
       expect(ids(await call({ action: 'list' }, deps))).toHaveLength(6);
-      expect(edicao.body.facets).toMatchObject({ counts: { 'Aguardando Victor': 1, Aprovado: 1 }, total: 6, to_record: 1, in_edit: 3 });
+      expect(edicao.body.facets).toMatchObject({ counts: { 'Aguardando Victor': 1 }, total: 6, to_record: 1, in_edit: 3, in_material: 1 });
     });
 
     const noteDeps = (over: Partial<RoomDeps> = {}) => fakeDeps({
@@ -999,16 +1030,50 @@ describe('aviso ao bot (rotina de webhook)', () => {
     });
 
     it('aprovar um post: acorda o Showrunner e o Social Media, que vai agendar', async () => {
-      const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => row({ status: 'Aprovado', cover_path: 'items/x/capa2.png' } as Partial<ItemRow>)) });
+      const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => row({ content_kind: 'carrossel', status: 'Aprovado', cover_path: 'items/x/capa2.png' } as Partial<ItemRow>)) });
       const res = await decidir(deps, { decision: 'approve', comment: null, cover_path: 'items/x/capa2.png' });
       expect(res.body.notified).toEqual({ Showrunner: true, 'Social Media': true });
       const social = posts(deps).find((p: any) => p.url === URL_SOCIAL);
       await assinado(social.init, KEY_SOCIAL);
       expect(social.body).toEqual({
         type: 'aprovado_para_agendar', timestamp: expect.any(String), event: 'aprovado_para_agendar', item_id: ID, code: 'R03',
-        content_kind: 'reels_editado', title: 'R03 reels', version: 2, publish_date: '2026-12-10', cover_path: 'items/x/capa2.png',
+        content_kind: 'carrossel', title: 'R03 reels', version: 2, publish_date: '2026-12-10', cover_path: 'items/x/capa2.png',
       });
       expect(posts(deps).find((p: any) => p.url === URL_SHOW).body).toMatchObject({ decision: 'approve', comment: null });
+    });
+
+    it('aprovar o vídeo editado: acorda o Instagram Magnet com o roteiro e os links, não o Social Media', async () => {
+      const URL_MAG = 'https://bots.example/rotinas/instagram-magnet';
+      const deps = fakeDeps({
+        webhooks: { ...HOOKS, 'Instagram Magnet': { url: URL_MAG, secret: 'segredo-do-instagram-magnet-01' } },
+        reviewItem: vi.fn(async () => row({ status: 'Aprovado', caption: 'Comenta CURSOR', source_links: [{ url: 'https://github.com/a/b', label: 'Repo' }] })),
+        getItem: vi.fn(async (id: string) => (id === PARENT
+          ? row({ id: PARENT, content_kind: 'roteiro', origin_bot: 'Showrunner', status: 'Aprovado', parent_id: null, script: 'GANCHO... Comenta CURSOR',
+            source_links: [{ url: 'https://instagram.com/p/ref', label: 'Referência' }, { url: 'https://github.com/a/b', label: 'Repo' }] })
+          : null)),
+      });
+      const res = await decidir(deps, { decision: 'approve', comment: null });
+      expect(res.body.notified).toEqual({ Showrunner: true, 'Instagram Magnet': true });
+      expect(posts(deps).map((p: any) => p.url)).not.toContain(URL_SOCIAL);
+      expect(posts(deps).find((p: any) => p.url === URL_MAG).body).toEqual({
+        type: 'material_para_criar', timestamp: expect.any(String), event: 'material_para_criar', item_id: ID, code: 'R03', title: 'R03 reels',
+        roteiro: 'GANCHO... Comenta CURSOR', legenda: 'Comenta CURSOR', reviewer: 'Victor',
+        links: [{ url: 'https://instagram.com/p/ref', label: 'Referência' }, { url: 'https://github.com/a/b', label: 'Repo' }],
+      });
+    });
+
+    it('request_material: acorda o Instagram Magnet de novo; só vídeo editado aprovado', async () => {
+      const URL_MAG = 'https://bots.example/rotinas/instagram-magnet';
+      const hooks = { 'Instagram Magnet': { url: URL_MAG, secret: 'segredo-do-instagram-magnet-01' } };
+      const ok = fakeDeps({ webhooks: hooks, getItem: vi.fn(async (id: string) => (id === ID ? row({ status: 'Aprovado' }) : null)) });
+      const res = await call({ action: 'request_material', id: ID, reviewer: 'Felipe' }, ok);
+      expect(res).toMatchObject({ status: 200, body: { ok: true, notified: true } });
+      expect(JSON.parse((ok.postWebhook as any).mock.calls[0][1].body)).toMatchObject({ event: 'material_para_criar', code: 'R03', reviewer: 'Felipe' });
+      const emRevisao = fakeDeps({ webhooks: hooks, getItem: vi.fn(async () => row()) });
+      expect((await call({ action: 'request_material', id: ID, reviewer: 'Victor' }, emRevisao)).status).toBe(409);
+      const roteiro = fakeDeps({ webhooks: hooks, getItem: vi.fn(async () => row({ content_kind: 'roteiro', status: 'Aprovado' })) });
+      expect((await call({ action: 'request_material', id: ID, reviewer: 'Victor' }, roteiro)).status).toBe(400);
+      expect((await call({ action: 'request_material', id: ID, reviewer: 'Junior' }, ok)).status).toBe(403);
     });
 
     it('aprovar um roteiro: só o Showrunner (roteiro não vai para o Instagram)', async () => {
@@ -1021,7 +1086,7 @@ describe('aviso ao bot (rotina de webhook)', () => {
     it('rotina fora do ar ou sem rotina: a decisão fica gravada (200) e notified diz quem não foi avisado', async () => {
       const semRotina = fakeDeps({ webhooks: {} });
       const res = await decidir(semRotina, { decision: 'approve', comment: null });
-      expect(res).toMatchObject({ status: 200, body: { ok: true, notified: { Showrunner: false, 'Social Media': false } } });
+      expect(res).toMatchObject({ status: 200, body: { ok: true, notified: { Showrunner: false, 'Instagram Magnet': false } } });
       expect(logged(semRotina)).toMatch(/sem rotina de webhook para "Showrunner"/);
 
       const fora = fakeDeps({ webhooks: HOOKS, postWebhook: vi.fn(async () => { throw new TypeError(`falhou ${URL_SHOW} ${KEY_SHOW}`); }) });

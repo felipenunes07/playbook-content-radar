@@ -384,3 +384,4 @@
 .app-shell.theme-dark .idea-production-workspace.brq .brq-note-form { border-top-color: var(--cl-line); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-note-remove:hover { background: rgba(248, 113, 113, 0.14); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-recorded-note { color: var(--cl-muted); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-material p { color: var(--cl-text-2); }

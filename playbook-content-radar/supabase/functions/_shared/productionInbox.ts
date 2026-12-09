@@ -300,6 +300,7 @@ export type InboxRequest =
   | { action: 'feed'; since: string; limit: number; scope: FeedScope }
   | { action: 'requests'; since: string; limit: number }
   | { action: 'list_approved'; limit: number }
+  | { action: 'deliver_material'; code: string; notion_url: string; keyword: string | null }
   | (ItemKey & { action: 'mark_scheduled'; scheduled_at: string })
   | (ItemKey & { action: 'mark_published'; published_url: string })
   | (ItemKey & { action: 'set_progress'; status: ProgressStatus; message: string | null })
@@ -309,7 +310,7 @@ export type InboxRequest =
 
 const ACTIONS = [
   'upsert_item', 'request_upload', 'attach_file', 'add_link',
-  'feed', 'list_approved', 'mark_scheduled', 'mark_published', 'requests', 'set_progress',
+  'feed', 'list_approved', 'deliver_material', 'mark_scheduled', 'mark_published', 'requests', 'set_progress',
 ];
 
 /** Andamento que o bot marca no item (content_item_progress). */
@@ -441,6 +442,13 @@ export function parseInboxRequest(body: unknown): InboxRequest {
 
   if (action === 'list_approved') {
     return { action, limit: int(body, 'limit', 1, APPROVED_MAX_LIMIT, false) ?? APPROVED_DEFAULT_LIMIT };
+  }
+
+  if (action === 'deliver_material') {
+    return {
+      action, code: code(body), notion_url: httpsUrl(body.notion_url, 'notion_url'),
+      keyword: text(body, 'keyword', MAX_KEYWORD, false) || null,
+    };
   }
 
   const key: ItemKey = { code: code(body), content_kind: contentKind(body) };
@@ -576,6 +584,21 @@ export function notesForBot(n: { at_seconds: number | null; comment: string; aut
   return { at_seconds: n.at_seconds, at: noteTime(n.at_seconds), comment: n.comment, author: n.author, image_url: n.image_path ? signed[n.image_path] ?? null : null };
 }
 
+/** Material do Reels: o Instagram Magnet entrega, o Social Media agenda com ele. */
+export const MATERIAL_BOT = 'Instagram Magnet';
+const MAX_KEYWORD = 60;
+export type DeliveredMaterial = {
+  item_id: string; code: string; title: string; version: number; status: string; publish_date: string | null;
+  cover_path: string | null; notion_url: string; keyword: string | null; delivered_at: string;
+};
+export type MaterialLink = { item_id: string; notion_url: string; keyword: string | null };
+/** Aviso ao Social Media: vídeo aprovado com material pronto (mesmo evento da aprovação de post). */
+export type MaterialReadyPayload = {
+  type: 'aprovado_para_agendar'; event: 'aprovado_para_agendar'; timestamp: string; item_id: string; code: string;
+  content_kind: 'reels_editado'; title: string; version: number; publish_date: string | null; cover_path: string | null;
+  notion_url: string; keyword: string | null;
+};
+
 export type FeedRow = {
   review_id: string;
   created_at: string;
@@ -665,6 +688,12 @@ export type InboxDeps = {
   listApproved(limit: number): Promise<ApprovedItem[]>;
   /** Links assinados de leitura. Path sem link fica fora do mapa. */
   createSignedUrls(paths: string[], expiresIn: number): Promise<Record<string, string>>;
+  /** deliver_material: grava o material do vídeo editado (inbox_deliver_material). */
+  deliverMaterial?(bot: string, code: string, notionUrl: string, keyword: string | null): Promise<DeliveredMaterial>;
+  /** Acorda o Social Media (rotina de webhook dele). false = não avisou. */
+  notifyScheduler?(payload: MaterialReadyPayload): Promise<boolean>;
+  /** Material dos vídeos aprovados (list_approved). Sem isso, o filtro de material fica desligado. */
+  materials?(itemIds: string[]): Promise<MaterialLink[]>;
   /** Ajustes de edição mandados nestas decisões (com o print). Opcional. */
   editNotes?(reviewIds: string[]): Promise<SentNoteRow[]>;
   /** public.inbox_mark_scheduled / inbox_mark_published. Erro do banco sobe com `code`. */
@@ -1002,7 +1031,11 @@ export async function handleInbox(
 
       case 'list_approved': {
         // Roteiro é só texto: aprovado, vira Reels ou carrossel, não post.
-        const items = (await deps.listApproved(req.limit)).filter((i) => i.content_kind !== 'roteiro');
+        const approved = (await deps.listApproved(req.limit)).filter((i) => i.content_kind !== 'roteiro');
+        // Vídeo do Reels só sai para agendar com o material do Instagram Magnet pronto.
+        const mats = deps.materials ? await deps.materials(approved.map((i) => i.id)) : null;
+        const matOf = (id: string) => mats?.find((m) => m.item_id === id) ?? null;
+        const items = mats ? approved.filter((i) => i.content_kind !== 'reels_editado' || matOf(i.id)) : approved;
         const paths = [...new Set(items.flatMap((i) => storagePaths(postMedia(i.attachments ?? [], i.cover_path))))];
         const signed = paths.length ? await deps.createSignedUrls(paths, SIGNED_URL_TTL_SECONDS) : {};
         return {
@@ -1022,9 +1055,30 @@ export async function handleInbox(
               publish_date: i.publish_date,
               cover_path: postMedia(i.attachments ?? [], i.cover_path)[0]?.role === 'cover' ? i.cover_path : null,
               media: mediaWithUrls(postMedia(i.attachments ?? [], i.cover_path), signed),
+              ...(mats ? { material: matOf(i.id) ? { notion_url: matOf(i.id)!.notion_url, keyword: matOf(i.id)!.keyword } : null } : {}),
             })),
           },
         };
+      }
+
+      case 'deliver_material': {
+        if (bot !== MATERIAL_BOT) return fail(403, `Só o ${MATERIAL_BOT} entrega material`);
+        if (!deps.deliverMaterial) return fail(501, 'Material ainda não está ligado');
+        let m: DeliveredMaterial;
+        try {
+          m = await deps.deliverMaterial(bot, req.code, req.notion_url, req.keyword);
+        } catch (error) {
+          return dbErrorToResponse(error);
+        }
+        const notified = deps.notifyScheduler
+          ? await deps.notifyScheduler({
+            type: 'aprovado_para_agendar', event: 'aprovado_para_agendar', timestamp: new Date().toISOString(),
+            item_id: m.item_id, code: m.code, content_kind: 'reels_editado', title: m.title, version: m.version,
+            publish_date: m.publish_date, cover_path: m.cover_path, notion_url: m.notion_url, keyword: m.keyword,
+          })
+          : false;
+        console.log(`production-inbox: ${bot} entregou o material de ${m.code}`);
+        return { status: 200, body: { ok: true, notified, material: { code: m.code, notion_url: m.notion_url, keyword: m.keyword, delivered_at: m.delivered_at } } };
       }
 
       case 'mark_scheduled':

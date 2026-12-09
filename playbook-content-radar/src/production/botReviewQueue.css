@@ -602,3 +602,9 @@
 .idea-production-workspace.brq .brq-recorded-video{display:block;width:100%;max-width:320px;max-height:420px;border-radius:var(--radius-sm);background:#000}
 .idea-production-workspace.brq .brq-recorded-note{margin:10px 0 0;font-size:13px;line-height:1.5;color:var(--linkedin-mid-gray)}
 .idea-production-workspace.brq .brq-reset-row{gap:8px}
+/* Material do Reels (Instagram Magnet). */
+.idea-production-workspace.brq .brq-material{display:grid;gap:8px;justify-items:start}
+.idea-production-workspace.brq .brq-material p{margin:0;font-size:13px;line-height:1.5;color:var(--linkedin-dark-gray)}
+.idea-production-workspace.brq .brq-material-note{margin:8px 0 0;font-size:12px}
+.idea-production-workspace.brq .brq-material-note.is-ok{color:var(--vote-green)}
+.idea-production-workspace.brq .brq-material-note.is-error{color:var(--vote-red)}

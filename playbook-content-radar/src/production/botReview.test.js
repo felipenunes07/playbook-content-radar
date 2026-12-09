@@ -130,18 +130,26 @@ describe('andamento e novidades', () => {
     expect(decisionToast('approve', item({ content_kind: 'roteiro', origin_bot: 'Lead Magnet' }), at)).toMatch(/Roteiro aprovado às 14:32\. O Lead Magnet/);
   });
 
+  it('decisionToast: vídeo editado aprovado vai para a aba Material com o Instagram Magnet', () => {
+    const at = new Date(2026, 11, 5, 14, 32);
+    expect(decisionToast('approve', item(), at, { Showrunner: true, 'Instagram Magnet': true }))
+      .toBe('R03 · Aprovado às 14:32 e foi para a aba Material. O Instagram Magnet foi avisado e monta o material no Notion; depois o Social Media agenda.');
+    expect(decisionToast('approve', item(), at, { Showrunner: true, 'Instagram Magnet': false }))
+      .toBe('R03 · Aprovado às 14:32 e foi para a aba Material. O Instagram Magnet não respondeu agora: use "Pedir o material de novo" no vídeo.');
+  });
+
   it('decisionToast diz quem já foi acordado na hora (notified da production-room)', () => {
     const at = new Date(2026, 11, 5, 14, 32);
     expect(decisionToast('adjust', item(), at, { Showrunner: true }))
       .toBe('R03 · Ajuste enviado às 14:32. O Showrunner foi avisado agora e passa para o Reels Editor refazer; a linha do tempo mostra quando ele pegar.');
     expect(decisionToast('adjust', item({ content_kind: 'roteiro', origin_bot: 'Showrunner' }), at, { Showrunner: true }))
       .toBe('R03 · Ajuste enviado às 14:32. O Showrunner foi avisado agora e já vai refazer; a linha do tempo mostra quando ele pegar.');
-    expect(decisionToast('approve', item(), at, { Showrunner: true, 'Social Media': true }))
+    expect(decisionToast('approve', item({ content_kind: 'carrossel' }), at, { Showrunner: true, 'Social Media': true }))
       .toBe('R03 · Aprovado às 14:32. O Social Media foi avisado agora e vai agendar no Zernio.');
     expect(decisionToast('reject', item(), at, { Showrunner: true }))
       .toBe('R03 · Reprovado às 14:32. O Showrunner foi avisado agora e guarda o motivo para os próximos.');
     // Aviso que falhou: volta para o texto de "na próxima leitura".
-    expect(decisionToast('approve', item(), at, { Showrunner: true, 'Social Media': false })).toMatch(/lista de aprovados do Social Media agendar/);
+    expect(decisionToast('approve', item({ content_kind: 'carrossel' }), at, { Showrunner: true, 'Social Media': false })).toMatch(/lista de aprovados do Social Media agendar/);
     expect(decisionToast('adjust', item(), at, { Showrunner: false })).toMatch(/Ele vê na próxima vez que ler as decisões/);
   });
 
