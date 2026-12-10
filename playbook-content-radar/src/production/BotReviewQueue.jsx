@@ -591,18 +591,18 @@ function CoverCompare({ options, chosen, onPick, onClose, what = 'capa' }) {
 // Capa: miniaturas embaixo da prévia (pedido do Felipe em 07/12: o conteúdo
 // vem primeiro). Um clique escolhe; a escolhida vira o card 1 do carrossel ou a
 // imagem do Reels antes do play. "Ver todas" abre as opções grandes lado a lado.
-export function CoverPicker({ options, selected, onSelect, disabled, what = 'capa' }) {
+export function CoverPicker({ options, selected, onSelect, disabled, what = 'capa', children = null }) {
   const [comparing, setComparing] = useState(false);
   const closeCompare = useCallback(() => setComparing(false), []);
   if (!options.length) return null;
   const chosen = options.findIndex((o) => o.path === selected);
   const total = options.length;
   return (
-    <section className="brq-cover" aria-label={what === 'capa' ? 'Capa do post' : 'Estilo do post'}>
+    <section className={`brq-cover${what === 'capa' ? '' : ' is-style'}`} aria-label={what === 'capa' ? 'Capa do post' : 'Estilo do post'}>
       <div className="brq-cover-head">
         <div className="brq-cover-title">
           <strong><ImageIcon size={14} /> {what === 'capa' ? 'Capa' : 'Estilo'}</strong>
-          <span>{chosen >= 0 ? `Opção ${chosen + 1} de ${total}` : `Escolha uma das ${total} opções`}</span>
+          <span className={chosen >= 0 ? 'is-chosen' : 'is-pending'}>{chosen >= 0 ? `Opção ${chosen + 1} de ${total}` : `Escolha uma das ${total} opções`}</span>
         </div>
         <div className="brq-cover-tools">
           {chosen >= 0 && <button type="button" className="brq-cover-link" onClick={() => onSelect(null)} disabled={disabled}>Desfazer escolha</button>}
@@ -622,6 +622,7 @@ export function CoverPicker({ options, selected, onSelect, disabled, what = 'cap
           );
         })}
       </div>
+      {children}
       {comparing && (
         <CoverCompare options={options} chosen={chosen} onClose={closeCompare} what={what}
           onPick={(path) => { setComparing(false); onSelect(path); }} />
@@ -1120,6 +1121,7 @@ function LinkedinFeedPost({ text, media, expanded = false, label = 'Como fica no
         <button type="button" className={`lfp-media${onPin ? ' is-pinning' : ''}`} aria-label={onPin ? 'Marcar um ponto na imagem' : 'Ver o GIF grande'}
           onClick={(e) => (onPin ? onPin(pinPoint(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY)) : setZoom(true))}>
           <img src={mediaSrc(image)} alt="GIF do post" />
+          {onPin && <span className="lfp-pin-hint" aria-hidden="true">Clique onde você quer mudar</span>}
           {pins.map((p, i) => <span key={i} className="lfp-pin" style={{ left: `${p.x}%`, top: `${p.y}%` }} aria-hidden="true">{i + 1}</span>)}
         </button>
       )}
@@ -1160,6 +1162,34 @@ function LinkedinCompare({ posts, onClose }) {
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+// O que dá para pedir ao bot a partir do estilo, como os botões do LinkedIn:
+// um principal, um de contorno e um só de texto.
+function StyleActions({ styleNumber, busy, pinning, canMakeGif, canPin, canVary, onMakeGif, onTogglePin, onVary }) {
+  if (!canMakeGif && !canPin && !canVary) return null;
+  return (
+    <div className="lsa">
+      {canMakeGif && (
+        <button type="button" className="lsa-pill is-primary" disabled={busy || !styleNumber} onClick={onMakeGif}
+          aria-label="Fazer o GIF neste estilo" title={styleNumber ? `O bot anima a opção ${styleNumber} e manda de volta` : 'Escolha uma opção primeiro'}>
+          Fazer o GIF
+        </button>
+      )}
+      {canPin && (
+        <button type="button" className={`lsa-pill is-outline${pinning ? ' is-on' : ''}`} aria-pressed={pinning} onClick={onTogglePin}
+          title="Clique num ponto da imagem e diga o que mudar">
+          {pinning ? 'Parar de marcar' : 'Marcar na imagem'}
+        </button>
+      )}
+      {canVary && (
+        <button type="button" className="lsa-pill is-text" disabled={busy} onClick={onVary}
+          aria-label="Pedir outras variações" title="Não gostou de nenhuma? O bot faz novas">
+          Outras variações
+        </button>
+      )}
     </div>
   );
 }
@@ -2284,28 +2314,17 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
               pins={shownOld ? [] : pins} onPin={!shownOld && pinning ? (point) => setPins((list) => [...list, { ...point, text: '' }]) : null} />
             {!hasMedia && <Notice tone="warn">O bot ainda não enviou o GIF.</Notice>}
             {!shownOld && <PinList pins={pins} onText={(i, text) => setPins((list) => list.map((p, n) => (n === i ? { ...p, text } : p)))} onRemove={(i) => setPins((list) => list.filter((_, n) => n !== i))} />}
-            {!shownOld && <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} what="estilo" />}
-            {!shownOld && canDecide && (
-              <div className="lfp-style-actions">
-                {options.length > 0 && !hasGif && (
-                  <button type="button" className="lft-btn is-primary" disabled={Boolean(busy) || !styleNumber} title={styleNumber ? undefined : 'Escolha um estilo primeiro'}
-                    onClick={() => decide('adjust', { comment: joinComment(gifComment(styleNumber), comment, pinnedText) })}>
-                    <Sparkles size={14} /> Fazer o GIF neste estilo
-                  </button>
-                )}
-                {media.some((a) => a.kind === 'image') && (
-                  <button type="button" className={`lft-btn${pinning ? ' is-on' : ''}`} aria-pressed={pinning} onClick={() => setPinning((v) => !v)}>
-                    <MapPin size={14} /> {pinning ? 'Parar de marcar' : 'Marcar na imagem'}
-                  </button>
-                )}
-                {options.length > 0 && (
-                  <button type="button" className="lft-btn" disabled={Boolean(busy)}
-                    onClick={() => decide('adjust', { cover: null, comment: joinComment(VARIATIONS_COMMENT, comment) })}>
-                    <RefreshCw size={14} /> Pedir outras variações
-                  </button>
-                )}
-              </div>
-            )}
+            {!shownOld && (() => {
+              const actions = canDecide ? (
+                <StyleActions styleNumber={styleNumber} busy={Boolean(busy)} pinning={pinning}
+                  canMakeGif={options.length > 0 && !hasGif} canPin={media.some((a) => a.kind === 'image')} canVary={options.length > 0}
+                  onMakeGif={() => decide('adjust', { comment: joinComment(gifComment(styleNumber), comment, pinnedText) })}
+                  onTogglePin={() => setPinning((v) => !v)}
+                  onVary={() => decide('adjust', { cover: null, comment: joinComment(VARIATIONS_COMMENT, comment) })} />
+              ) : null;
+              if (options.length) return <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} what="estilo">{actions}</CoverPicker>;
+              return actions && <section className="brq-cover is-style is-bare" aria-label="Ajuste na imagem">{actions}</section>;
+            })()}
           </div>
           <div className="lfp-side">
             <LinkedinTools item={item} media={media} canEdit={!editBlock(item, currentUser)} onEdit={() => startEdit('caption')} />

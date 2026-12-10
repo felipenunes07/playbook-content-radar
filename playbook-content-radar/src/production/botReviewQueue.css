@@ -846,8 +846,40 @@
 .idea-production-workspace.brq .lfp-pin-row input{flex:1;min-width:0;padding:8px 10px;border:1px solid #cfd8e3;border-radius:8px;font:inherit;font-size:13px}
 .idea-production-workspace.brq .lfp-pin-x{display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:#64748b;cursor:pointer}
 .idea-production-workspace.brq .lfp-pin-x:hover{background:#f1f5f9;color:#9b1c1c}
-.idea-production-workspace.brq .lfp-style-actions{display:flex;flex-wrap:wrap;gap:8px;width:100%;max-width:555px}
-.idea-production-workspace.brq .lfp-style-actions .lft-btn{flex:1 1 170px;width:auto}
-.idea-production-workspace.brq .lfp-style-actions .lft-btn.is-primary{background:#0a66c2;border-color:#0a66c2;color:#fff}
-.idea-production-workspace.brq .lfp-style-actions .lft-btn.is-primary:disabled{opacity:.5;cursor:not-allowed}
-.idea-production-workspace.brq .lfp-style-actions .lft-btn.is-on{border-color:#f59e0b;background:#fffbeb;color:#92400e}
+
+/* Transacional: estilo e pedidos ao bot, no desenho do LinkedIn (cartão liso, botões em pílula) */
+.idea-production-workspace.brq .lfp-col .brq-cover.is-style{width:100%;max-width:520px;margin:0;padding:14px 16px 16px;border:1px solid #e0dfdc;border-radius:10px;background:#fff;color:rgba(0,0,0,.9);font-family:-apple-system,system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.idea-production-workspace.brq .brq-cover.is-style .brq-cover-head{margin-bottom:10px}
+.idea-production-workspace.brq .brq-cover.is-style .brq-cover-title strong{color:rgba(0,0,0,.9);font-size:16px;font-weight:600}
+.idea-production-workspace.brq .brq-cover.is-style .brq-cover-title strong svg{display:none}
+.idea-production-workspace.brq .brq-cover.is-style .brq-cover-title span{color:rgba(0,0,0,.6);font-size:13px}
+.idea-production-workspace.brq .brq-cover.is-style .brq-cover-link{min-height:28px;padding:0 8px;border-radius:4px;color:#0a66c2;font-size:14px;font-weight:600}
+.idea-production-workspace.brq .brq-cover.is-style .brq-cover-link svg{display:none}
+.idea-production-workspace.brq .brq-cover.is-style .brq-cover-link:hover:not(:disabled){background:rgba(10,102,194,.08);text-decoration:underline}
+.idea-production-workspace.brq .brq-cover.is-style .brq-cover-thumbs{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.idea-production-workspace.brq .brq-cover.is-style .brq-cover-thumb{border:1px solid #e0dfdc;border-radius:8px;background:#f3f2ef;transition:none}
+.idea-production-workspace.brq .brq-cover.is-style .brq-cover-thumb:hover:not(:disabled){transform:none;border-color:rgba(0,0,0,.6)}
+.idea-production-workspace.brq .brq-cover.is-style .brq-cover-thumb.is-chosen{border-color:#0a66c2;box-shadow:0 0 0 1px #0a66c2}
+.idea-production-workspace.brq .brq-cover.is-style .brq-cover-num{background:rgba(0,0,0,.6)}
+.idea-production-workspace.brq .brq-cover.is-style .brq-cover-thumb.is-chosen .brq-cover-num{background:#0a66c2}
+.idea-production-workspace.brq .lsa{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid #e8e8e8}
+.idea-production-workspace.brq .brq-cover.is-bare .lsa{margin-top:0;padding-top:0;border-top:0}
+.idea-production-workspace.brq .lsa-pill{min-height:32px;margin:0;padding:0 16px;border:0;border-radius:999px;background:transparent;font:inherit;font-size:14px;font-weight:600;line-height:1;white-space:nowrap;cursor:pointer;transition:background .15s ease,box-shadow .15s ease}
+.idea-production-workspace.brq .lsa-pill:focus-visible{outline:2px solid #0a66c2;outline-offset:2px}
+.idea-production-workspace.brq .lsa-pill.is-primary{background:#0a66c2;color:#fff}
+.idea-production-workspace.brq .lsa-pill.is-primary:hover:not(:disabled){background:#004182}
+.idea-production-workspace.brq .lsa-pill.is-primary:disabled{background:rgba(0,0,0,.08);color:rgba(0,0,0,.3);cursor:not-allowed}
+.idea-production-workspace.brq .lsa-pill.is-outline{color:#0a66c2;box-shadow:inset 0 0 0 1px #0a66c2}
+.idea-production-workspace.brq .lsa-pill.is-outline:hover{background:rgba(112,181,249,.2);box-shadow:inset 0 0 0 2px #004182;color:#004182}
+.idea-production-workspace.brq .lsa-pill.is-outline.is-on{background:#01754f;color:#fff;box-shadow:none}
+.idea-production-workspace.brq .lsa-pill.is-text{padding:0 10px;color:rgba(0,0,0,.6)}
+.idea-production-workspace.brq .lsa-pill.is-text:hover:not(:disabled){background:rgba(0,0,0,.08);color:rgba(0,0,0,.9)}
+.idea-production-workspace.brq .lsa-pill.is-text:disabled{opacity:.5;cursor:not-allowed}
+.idea-production-workspace.brq .lfp-pin-hint{position:absolute;top:10px;left:50%;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:rgba(0,0,0,.75);color:#fff;font-size:12px;font-weight:600;white-space:nowrap;pointer-events:none}
+.idea-production-workspace.brq .lfp-media.is-pinning{outline:2px solid #0a66c2;outline-offset:-2px}
+.idea-production-workspace.brq .lfp-pin{background:#0a66c2;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.idea-production-workspace.brq .lfp-pins{max-width:520px;padding:14px 16px;border-color:#e0dfdc;border-radius:10px;font-family:-apple-system,system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+.idea-production-workspace.brq .lfp-pins>strong{font-size:16px;font-weight:600;color:rgba(0,0,0,.9)}
+.idea-production-workspace.brq .lfp-pins>small{color:rgba(0,0,0,.6);font-size:12px}
+.idea-production-workspace.brq .lfp-pin-row input{border-color:rgba(0,0,0,.6);border-radius:4px;font-size:14px}
+.idea-production-workspace.brq .lfp-pin-row input:focus{outline:2px solid #0a66c2;outline-offset:-1px;border-color:#0a66c2}
