@@ -943,6 +943,9 @@ export type DecisionPayload = {
   reviewer: string;
   /** Ajustes de edição mandados juntos: minuto, comentário e print (link assinado por 1 h). */
   notes?: EditNoteForBot[];
+  /** Post do LinkedIn: estilo que o Victor escolheu (path da opção) e o número dela, ou null. */
+  cover_path?: string | null;
+  style_option?: number | null;
 };
 
 export type ApprovedPayload = {
@@ -1552,6 +1555,13 @@ async function materialPayload(deps: RoomDeps, item: ItemRow, reviewer: string):
   };
 }
 
+/** Estilo escolhido num post do LinkedIn: o path da opção e a posição dela (1, 2, 3…) na ordem em que o bot mandou. */
+function chosenStyle(item: ItemRow): { cover_path: string | null; style_option: number | null } {
+  const path = chosenCoverPath(item);
+  const index = path ? sortedAttachments(item.attachments).filter(isCoverOption).findIndex((a) => a.path === path) : -1;
+  return { cover_path: path, style_option: index < 0 ? null : index + 1 };
+}
+
 function approvedPayload(item: ItemRow, input: ReviewInput): ApprovedPayload {
   return {
     type: APPROVED_EVENT,
@@ -1581,7 +1591,7 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
   }
   if (isLinkedinPost(saved)) {
     const owner = saved.origin_bot;
-    const notified = owner ? { [owner]: await notifyBot(deps, owner, decisionPayload(saved, input)) } : {};
+    const notified = owner ? { [owner]: await notifyBot(deps, owner, { ...decisionPayload(saved, input), ...chosenStyle(saved) }) } : {};
     return { status: 200, body: { ok: true, item: toCard(saved, null, 0), notified } };
   }
   const events: Array<[string, BotEvent]> = [[DECISION_BOT, decisionPayload(saved, input)]];

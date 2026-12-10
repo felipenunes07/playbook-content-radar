@@ -16,7 +16,7 @@ import {
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
-  returnedLabel, revisionNotice, LINKEDIN_KIND, downloadHref, feedFold,
+  returnedLabel, revisionNotice, LINKEDIN_KIND, downloadHref, feedFold, versionPosts, linkedinMedia,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
@@ -416,19 +416,58 @@ function DiffValue({ field, value }) {
 // Texto da versão atual com as mudanças marcadas no lugar: o que ficou igual
 // sem marca, o que saiu riscado em vermelho e o que entrou em verde.
 const TEXT_FIELDS = ['title', 'script', 'caption'];
-function TextDiff({ before, after }) {
+// O mesmo texto em duas colunas: a versão anterior inteira com o que saiu
+// marcado, e a atual inteira com o que entrou marcado. Para ler cada uma de
+// ponta a ponta, sem o riscado no meio.
+function TextSideBySide({ label, parts, previousVersion, currentVersion, onClose }) {
+  useOverlayKeys(onClose);
+  const before = `Antes · v${previousVersion}`;
+  const after = `Agora · v${currentVersion}`;
+  return (
+    <div className="brq-overlay" role="dialog" aria-modal="true" aria-label={`${label} lado a lado`}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="brq-overlay-panel is-wide">
+        <header className="brq-overlay-head">
+          <div><strong>{label} lado a lado</strong><small>v{previousVersion} × v{currentVersion}</small></div>
+          <button type="button" className="brq-overlay-close" onClick={onClose} aria-label="Fechar"><X size={18} /></button>
+        </header>
+        <div className="brq-sidebyside">
+          <section className="is-before" aria-label={before}>
+            <small>{before}</small>
+            <p className="brq-pre">{parts.filter((p) => p.type !== 'add').map((p, i) => (p.type === 'del' ? <del key={i}>{p.text}</del> : <span key={i}>{p.text}</span>))}</p>
+          </section>
+          <section className="is-after" aria-label={after}>
+            <small>{after}</small>
+            <p className="brq-pre">{parts.filter((p) => p.type !== 'del').map((p, i) => (p.type === 'add' ? <ins key={i}>{p.text}</ins> : <span key={i}>{p.text}</span>))}</p>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TextDiff({ before, after, label = 'Texto', previousVersion, currentVersion }) {
+  const [side, setSide] = useState(false);
   const parts = wordDiff(before, after);
   const changes = parts.filter((p, i) => p.type !== 'same' && !(p.type === 'add' && parts[i - 1]?.type === 'del')).length;
   return (
+    <>
     <div className="brq-textdiff">
       <div className="brq-textdiff-head">
         <span>{changes === 1 ? '1 trecho mudou' : `${changes} trechos mudaram`}</span>
         <span className="brq-textdiff-legend"><del>saiu</del><ins>entrou</ins></span>
+        {previousVersion != null && (
+          <button type="button" className="brq-textdiff-side" onClick={() => setSide(true)} aria-label={`Ver ${label} lado a lado`}>
+            <GitCompare size={12} /> Lado a lado
+          </button>
+        )}
       </div>
       <p className="brq-pre">
         {parts.map((p, i) => (p.type === 'same' ? <span key={i}>{p.text}</span> : p.type === 'add' ? <ins key={i}>{p.text}</ins> : <del key={i}>{p.text}</del>))}
       </p>
     </div>
+    {side && <TextSideBySide label={label} parts={parts} previousVersion={previousVersion} currentVersion={currentVersion} onClose={() => setSide(false)} />}
+    </>
   );
 }
 
@@ -447,7 +486,7 @@ function WhatChanged({ diff, sectionRef }) {
       {diff.fields.length ? diff.fields.map((f) => (
         <div className="brq-diff-row" key={f.key}>
           <h4>{f.label}</h4>
-          {TEXT_FIELDS.includes(f.key) ? <TextDiff before={f.before} after={f.after} /> : (
+          {TEXT_FIELDS.includes(f.key) ? <TextDiff before={f.before} after={f.after} label={f.label} previousVersion={diff.previousVersion} currentVersion={diff.currentVersion} /> : (
             <div className="brq-diff-cols">
               <div className="is-before"><small>Antes · v{diff.previousVersion}</small><DiffValue field={f.key} value={f.before} /></div>
               <div className="is-after"><small>Agora · v{diff.currentVersion}</small><DiffValue field={f.key} value={f.after} /></div>
@@ -518,14 +557,14 @@ function VersionCompare({ versions, kind, title, onClose }) {
 
 // Todas as opções grandes, lado a lado, para comparar a frase e a imagem de
 // cada uma sem rolar a prévia. Um clique escolhe e fecha.
-function CoverCompare({ options, chosen, onPick, onClose }) {
+function CoverCompare({ options, chosen, onPick, onClose, what = 'capa' }) {
   useOverlayKeys(onClose);
   return (
-    <div className="brq-overlay" role="dialog" aria-modal="true" aria-label="Comparar capas"
+    <div className="brq-overlay" role="dialog" aria-modal="true" aria-label={what === 'capa' ? 'Comparar capas' : 'Comparar estilos'}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="brq-overlay-panel is-wide">
         <header className="brq-overlay-head">
-          <div><strong>Escolha a capa</strong><small>{options.length} opções · clique na que você mais gostou</small></div>
+          <div><strong>{what === 'capa' ? 'Escolha a capa' : 'Escolha o estilo'}</strong><small>{options.length} opções · clique na que você mais gostou</small></div>
           <button type="button" className="brq-overlay-close" onClick={onClose} aria-label="Fechar comparação"><X size={18} /></button>
         </header>
         <div className="brq-compare-grid">
@@ -534,7 +573,7 @@ function CoverCompare({ options, chosen, onPick, onClose }) {
             const isOn = i === chosen;
             return (
               <button type="button" key={opt.path || i} className={`brq-compare-card ${isOn ? 'is-selected' : ''}`}
-                onClick={() => onPick(opt.path)} aria-label={`Usar a opção ${i + 1} como capa`} aria-pressed={isOn}>
+                onClick={() => onPick(opt.path)} aria-label={`Usar a opção ${i + 1} como ${what}`} aria-pressed={isOn}>
                 <span className="brq-compare-img">{src ? <img src={src} alt="" /> : <Missing label="Imagem indisponível" />}</span>
                 <span className="brq-compare-foot">
                   <span>Opção {i + 1}</span>
@@ -552,17 +591,17 @@ function CoverCompare({ options, chosen, onPick, onClose }) {
 // Capa: miniaturas embaixo da prévia (pedido do Felipe em 07/12: o conteúdo
 // vem primeiro). Um clique escolhe; a escolhida vira o card 1 do carrossel ou a
 // imagem do Reels antes do play. "Ver todas" abre as opções grandes lado a lado.
-export function CoverPicker({ options, selected, onSelect, disabled }) {
+export function CoverPicker({ options, selected, onSelect, disabled, what = 'capa' }) {
   const [comparing, setComparing] = useState(false);
   const closeCompare = useCallback(() => setComparing(false), []);
   if (!options.length) return null;
   const chosen = options.findIndex((o) => o.path === selected);
   const total = options.length;
   return (
-    <section className="brq-cover" aria-label="Capa do post">
+    <section className="brq-cover" aria-label={what === 'capa' ? 'Capa do post' : 'Estilo do post'}>
       <div className="brq-cover-head">
         <div className="brq-cover-title">
-          <strong><ImageIcon size={14} /> Capa</strong>
+          <strong><ImageIcon size={14} /> {what === 'capa' ? 'Capa' : 'Estilo'}</strong>
           <span>{chosen >= 0 ? `Opção ${chosen + 1} de ${total}` : `Escolha uma das ${total} opções`}</span>
         </div>
         <div className="brq-cover-tools">
@@ -576,7 +615,7 @@ export function CoverPicker({ options, selected, onSelect, disabled }) {
           const on = i === chosen;
           return (
             <button type="button" key={o.path || i} className={`brq-cover-thumb ${on ? 'is-chosen' : ''}`} aria-pressed={on}
-              aria-label={`Usar a opção ${i + 1} como capa`} onClick={() => onSelect(o.path)} disabled={disabled}>
+              aria-label={`Usar a opção ${i + 1} como ${what}`} onClick={() => onSelect(o.path)} disabled={disabled}>
               {src ? <img src={src} alt="" loading="lazy" /> : <Missing label="Sem imagem" />}
               <span className="brq-cover-num" aria-hidden="true">{on ? <Check size={12} /> : i + 1}</span>
             </button>
@@ -584,7 +623,7 @@ export function CoverPicker({ options, selected, onSelect, disabled }) {
         })}
       </div>
       {comparing && (
-        <CoverCompare options={options} chosen={chosen} onClose={closeCompare}
+        <CoverCompare options={options} chosen={chosen} onClose={closeCompare} what={what}
           onPick={(path) => { setComparing(false); onSelect(path); }} />
       )}
     </section>
@@ -1054,14 +1093,14 @@ const NO_SCRIPT_KINDS = ['carrossel', 'post_tweet', LINKEDIN_KIND];
 // Post do LinkedIn: a prévia como o post aparece no feed (foto, nome, a copy
 // cortada no "…mais" do LinkedIn e o GIF), para o Victor julgar o gancho como
 // quem rola o feed.
-function LinkedinFeedPost({ text, media }) {
-  const [open, setOpen] = useState(false);
+function LinkedinFeedPost({ text, media, expanded = false, label = 'Como fica no LinkedIn' }) {
+  const [open, setOpen] = useState(expanded);
   const { head, folded } = feedFold(text);
   const image = media.find((a) => a.kind === 'image');
   const video = !image && media.find((a) => a.kind === 'video');
   const [zoom, setZoom] = useState(false);
   return (
-    <section className="lfp" aria-label="Como fica no LinkedIn">
+    <section className="lfp" aria-label={label}>
       <header className="lfp-head">
         <img src={victorPhoto} alt="" />
         <div>
@@ -1074,7 +1113,7 @@ function LinkedinFeedPost({ text, media }) {
         <p className="lfp-text">
           {open || !folded ? text : head}
           {folded && !open && <>{' '}<button type="button" onClick={() => setOpen(true)}>…mais</button></>}
-          {folded && open && <><br /><button type="button" onClick={() => setOpen(false)}>ver menos</button></>}
+          {folded && open && !expanded && <><br /><button type="button" onClick={() => setOpen(false)}>ver menos</button></>}
         </p>
       ) : <p className="lfp-text is-empty">O bot não mandou a copy.</p>}
       {image && (
@@ -1095,6 +1134,31 @@ function LinkedinFeedPost({ text, media }) {
         </GridModal>
       )}
     </section>
+  );
+}
+
+// Versões do post lado a lado: cada coluna é o post inteiro daquela versão
+// (legenda aberta e o GIF), para comparar sem ler o texto riscado.
+function LinkedinCompare({ posts, onClose }) {
+  useOverlayKeys(onClose);
+  return (
+    <div className="brq-overlay" role="dialog" aria-modal="true" aria-label="Comparar versões"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="brq-overlay-panel is-wide">
+        <header className="brq-overlay-head">
+          <div><strong>Comparar versões</strong><small>{posts.map((v) => `v${v.version}`).join(' × ')}</small></div>
+          <button type="button" className="brq-overlay-close" onClick={onClose} aria-label="Fechar"><X size={18} /></button>
+        </header>
+        <div className="lfp-compare">
+          {posts.map((v) => (
+            <div key={v.version} className={`lfp-compare-col${v.current ? ' is-current' : ''}`}>
+              <strong>Versão {v.version}{v.current ? ' · atual' : ' · anterior'}</strong>
+              <LinkedinFeedPost text={v.caption} media={postMedia(v.attachments)} expanded label={`Versão ${v.version}`} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1265,7 +1329,7 @@ function DecisionPanel({ item, currentUser, comment, setComment, busy, editing, 
       <div className="brq-decision-label">
         <label htmlFor="brq-comment">Comentário para o bot</label>
         <small>{editing ? 'Salve ou cancele a edição do texto antes de decidir' : <>Decidindo como <strong>{currentUser}</strong> · versão {item.version}</>}</small>
-        {needsCover && <p className="brq-cover-hint" data-testid="cover-hint"><ImageIcon size={13} /> Escolha a capa para aprovar.</p>}
+        {needsCover && <p className="brq-cover-hint" data-testid="cover-hint"><ImageIcon size={13} /> {item.content_kind === LINKEDIN_KIND ? 'Escolha o estilo para aprovar. Para o bot fazer o GIF num deles, escolha e peça o ajuste.' : 'Escolha a capa para aprovar.'}</p>}
       </div>
       <textarea id="brq-comment" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={5000}
         placeholder={notes ? 'Comentário para reprovar ou aprovar. Os ajustes vão na lista de ajustes da edição.' : 'O que o bot precisa mudar? Obrigatório para pedir ajuste ou reprovar.'} />
@@ -2073,15 +2137,15 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const recordedRow = item?.content_kind === 'roteiro' ? data?.derivatives?.find((d) => d.target_kind === RECORDING_KIND && d.recording) : null;
   const editNotesOn = Boolean(item && item.content_kind === RECORDING_KIND && api.addEditNote && (item.status === 'Aguardando Victor' || data?.edit_notes?.length));
   const notesMode = editNotesOn && api.sendEditNotes ? { count: data?.edit_notes?.length || 0, onSend: () => sendNotes() } : null;
+  const isLinkedin = item?.content_kind === LINKEDIN_KIND;
   const options = item ? coverOptions(item.attachments) : [];
-  const media = item ? postMedia(item.attachments, cover, options[0]?.path) : [];
+  const media = !item ? [] : isLinkedin ? linkedinMedia(item.attachments, cover) : postMedia(item.attachments, cover, options[0]?.path);
   const waiting = useMemo(() => (data ? waitingNotice(data.item, data.reviews) : null), [data]);
   const byVersion = useMemo(() => (data ? versionMedia(data.item, data.versions) : []), [data]);
   const shownOld = byVersion.find((v) => !v.current && v.version === shownVersion) || null;
   // Fase Material: a tela fica só com o material, o vídeo e a legenda. Versões,
   // ajustes, linha do tempo e "voltar para edição" ficam recolhidos no fim.
   const materialPhase = Boolean(item && item.content_kind === RECORDING_KIND && 'material' in item && ['Aprovado', 'Agendado'].includes(item.status));
-  const isLinkedin = item?.content_kind === LINKEDIN_KIND;
   const backButtons = (resetFor || reopenOn) && !resetAsking && !reopenAsking && (
     <div className="brq-reset-row">
       {reopenOn && (
@@ -2126,6 +2190,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       )}
     </div>
   );
+  const posts = useMemo(() => (isLinkedin && data ? versionPosts(data.item, data.versions) : []), [isLinkedin, data]);
   const shownCaption = shownOld ? (data?.versions?.find((v) => v.version === shownOld.version)?.snapshot?.caption ?? item?.caption) : item?.caption;
 
   return (
@@ -2186,9 +2251,16 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             {versionTabs}
             <LinkedinFeedPost key={shownOld ? shownOld.version : 'atual'} text={shownCaption} media={shownOld ? shownOld.attachments : media} />
             {!hasMedia && <Notice tone="warn">O bot ainda não enviou o GIF.</Notice>}
+            {!shownOld && <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} what="estilo" />}
           </div>
           <div className="lfp-side">
             <LinkedinTools item={item} media={media} canEdit={!editBlock(item, currentUser)} onEdit={() => startEdit('caption')} />
+            {posts.length > 1 && (
+              <button type="button" className="lft-btn lft-compare-btn" onClick={() => setComparing(true)}>
+                <GitCompare size={14} /> Lado a lado: {posts.map((v) => `V${v.version}`).join(' e ')}
+              </button>
+            )}
+            {comparing && posts.length > 1 && <LinkedinCompare posts={posts} onClose={() => setComparing(false)} />}
             <WhatChanged diff={diff} sectionRef={diffRef} />
             <Timeline events={data.timeline} item={item} />
             <TextBlocks item={item} currentUser={currentUser} draft={draft} setDraft={setDraft} saving={saving}

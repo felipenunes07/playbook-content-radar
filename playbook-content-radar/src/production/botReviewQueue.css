@@ -807,3 +807,29 @@
   .idea-production-workspace.brq .lfp-col{padding:12px}
   .idea-production-workspace.brq .lfp-bar span{font-size:0;gap:0}
 }
+
+/* Transacional: versões do post lado a lado */
+.idea-production-workspace.brq .lfp-compare,.brq-overlay .lfp-compare{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(300px,1fr);gap:20px;align-items:start;padding:20px;overflow:auto;background:#f4f2ee}
+.brq-overlay .lfp-compare-col{display:grid;gap:10px;justify-items:center;min-width:0}
+.brq-overlay .lfp-compare-col>strong{justify-self:start;padding:4px 10px;border-radius:999px;background:#e3e8ef;color:#42526a;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+.brq-overlay .lfp-compare-col.is-current>strong{background:#0a66c2;color:#fff}
+.idea-production-workspace.brq .lft-compare-btn{width:100%}
+@media(max-width:760px){
+  .brq-overlay .lfp-compare{grid-auto-flow:row;grid-auto-columns:auto;padding:12px}
+}
+
+/* Texto de duas versões lado a lado */
+.idea-production-workspace.brq .brq-textdiff-head{flex-wrap:wrap}
+.idea-production-workspace.brq .brq-textdiff-side{display:inline-flex;align-items:center;gap:5px;margin-left:auto;padding:4px 9px;border:1px solid #cfd8e3;border-radius:7px;background:#fff;color:#0a66c2;font:inherit;font-size:11.5px;font-weight:750;cursor:pointer}
+.idea-production-workspace.brq .brq-textdiff-side:hover{border-color:#0a66c2}
+.brq-overlay .brq-sidebyside{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:20px;overflow:auto;background:#f6f8fb}
+.brq-overlay .brq-sidebyside>section{min-width:0;padding:16px 18px;border:1px solid #e2e8f0;border-radius:12px;background:#fff}
+.brq-overlay .brq-sidebyside>section.is-after{border-color:#b7e0c7}
+.brq-overlay .brq-sidebyside small{display:block;margin-bottom:10px;font-size:10.5px;font-weight:850;letter-spacing:.05em;text-transform:uppercase;color:#9b1c1c}
+.brq-overlay .brq-sidebyside .is-after small{color:#0f7a43}
+.brq-overlay .brq-sidebyside p{margin:0;font-size:14.5px;line-height:1.7;color:#1e293b;white-space:pre-wrap;overflow-wrap:anywhere}
+.brq-overlay .brq-sidebyside del{background:#fde8e8;color:#9b1c1c;text-decoration:none;border-radius:3px;padding:1px 2px}
+.brq-overlay .brq-sidebyside ins{background:#dcf5e6;color:#0b5f35;text-decoration:none;border-radius:3px;padding:1px 2px}
+@media(max-width:760px){
+  .brq-overlay .brq-sidebyside{grid-template-columns:1fr;padding:12px}
+}

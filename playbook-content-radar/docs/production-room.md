@@ -66,6 +66,8 @@ Item próprio no menu lateral, abaixo de Lead Magnet. É a mesma tela da revisã
 - A `list` com `content_kind: "post_linkedin"` traz e conta só esses posts; sem esse filtro (a Revisão dos bots), eles ficam de fora da lista e das contagens.
 - Só as abas de status (sem Gravação, Edição e Material, nem Agendado e Publicado) e sem os filtros de tipo, bot e plataforma.
 - O detalhe mostra o post como fica no feed do LinkedIn (foto, nome, a copy cortada no "…mais" e o GIF), com **Copiar a copy**, **Baixar o GIF** e **Editar a copy** ao lado (o link assinado ganha `download=`, e o navegador salva em vez de abrir).
+- **Estilo**: se o bot mandou opções de estilo (`role: "cover_option"`), elas aparecem embaixo do post. O escolhido vai na decisão (`cover_path`) e no aviso ao bot (`cover_path` e `style_option`). Sem GIF, a prévia mostra o estilo escolhido.
+- **Lado a lado**: com versão anterior, o botão "Lado a lado: V1 e V2" abre cada versão inteira (legenda e GIF) numa coluna. No bloco "O que mudou", o botão "Lado a lado" da legenda abre o texto antigo e o novo em duas colunas, com o que saiu e o que entrou marcado.
 - Decisão: acorda só o bot dono do post (`decisao_do_victor`), nunca o Showrunner nem o Social Media.
 - **Referências do LinkedIn** (botão no topo): links de perfis e posts para o bot ler toda semana, na tabela `linkedin_references`, gravados direto pela chave pública como a `reference_creators`. Regras em production-inbox.md, "Post transacional do LinkedIn".
 
