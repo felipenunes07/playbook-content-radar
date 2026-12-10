@@ -2646,32 +2646,34 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
           )}
         </div>
         <div className="brq-header-side">
-          {linkedin && linkedinRefsApi && (
-            <button type="button" className="brq-reference-btn" onClick={() => setLinkedinRefsOpen(true)}>
-              <Bookmark size={15} /> Referências do LinkedIn
-            </button>
-          )}
           {!linkedin && referenceApi && canReview(currentUser) && (
             <button type="button" className="brq-reference-btn" onClick={() => setReferenceOpen(true)}>
               <Lightbulb size={15} /> Mandar referência
             </button>
           )}
           {!linkedin && <NewsBell api={api} currentUser={currentUser} onOpenItem={openFromNews} refreshKey={newsKey} />}
-          <div className="brq-layout-toggle" role="group" aria-label="Visualização">
+{!linkedinRefsOpen && (
+                    <div className="brq-layout-toggle" role="group" aria-label="Visualização">
             <button type="button" aria-pressed={layout === 'lista'} className={layout === 'lista' ? 'active' : ''} onClick={() => setLayout('lista')}><List size={15} /> Lista</button>
             <button type="button" aria-pressed={layout === 'grade'} className={layout === 'grade' ? 'active' : ''} onClick={() => setLayout('grade')}><LayoutGrid size={15} /> Grade</button>
           </div>
+          )}
           <div className="ipw-user-mode"><span>{canReview(currentUser) ? 'Revisando como' : 'Vendo como'}</span><strong>{currentUser}</strong></div>
         </div>
       </header>
 
       <nav className="ipw-stage-nav brq-stage-nav" aria-label="Status">
         {tabs.map(({ key, label, icon: Icon, count }) => (
-          <button type="button" key={key || 'todos'} aria-pressed={status === key} className={status === key ? 'active' : ''}
-            onClick={() => { setStatus(key); setSelectedId(null); }}>
+          <button type="button" key={key || 'todos'} aria-pressed={!linkedinRefsOpen && status === key} className={!linkedinRefsOpen && status === key ? 'active' : ''}
+            onClick={() => { setStatus(key); setSelectedId(null); setLinkedinRefsOpen(false); }}>
             <Icon size={15} /><span>{label}</span><strong className={count ? '' : 'is-zero'}>{count}</strong>
           </button>
         ))}
+        {linkedin && linkedinRefsApi && (
+          <button type="button" aria-pressed={linkedinRefsOpen} className={`brq-refs-tab${linkedinRefsOpen ? ' active' : ''}`} onClick={() => setLinkedinRefsOpen(true)}>
+            <Bookmark size={15} /><span>Referências</span>
+          </button>
+        )}
       </nav>
 
       {toast && (
@@ -2682,11 +2684,6 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
       )}
       {error && <Notice tone="error" onRetry={load}>Não consegui carregar os conteúdos dos bots: {error}</Notice>}
 
-      {linkedinRefsOpen && (
-        <GridModal title="Referências do LinkedIn" onClose={() => setLinkedinRefsOpen(false)}>
-          <LinkedinReferences api={linkedinRefsApi} currentUser={currentUser} />
-        </GridModal>
-      )}
 
       {referenceOpen && (
         <GridModal title="Mandar referência" onClose={closeReference}>
@@ -2698,7 +2695,9 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
         </GridModal>
       )}
 
-      {layout === 'grade' ? (
+      {linkedinRefsOpen ? (
+        <LinkedinReferences api={linkedinRefsApi} currentUser={currentUser} />
+      ) : layout === 'grade' ? (
         <div className="brq-grid-view">
           <div className="brq-grid-toolbar">
             <div className="ipw-rail-header"><div><span>Fila</span><strong>{activeLabel}</strong></div><span>{data.items.length}</span></div>

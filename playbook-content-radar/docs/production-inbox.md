@@ -1121,7 +1121,7 @@ Aprovar com estilo escolhido e sem GIF: o bot faz o GIF nesse estilo e reenvia. 
 
 ### Referências do LinkedIn (leitura semanal)
 
-Na página Transacional, o botão **Referências do LinkedIn** guarda links de perfis (pessoa ou empresa) e de posts que valem acompanhar, com o que olhar em cada um. Tabela `public.linkedin_references`: `url`, `tipo` (`perfil` ou `post`), `nome`, `observacao`, `ativo`, `adicionado_por`, `created_at`. Pausar é `ativo = false`; nada se apaga.
+Na página Transacional, a aba **Referências** (a última) guarda links de perfis (pessoa ou empresa) e de posts que valem acompanhar, com o que olhar em cada um. Tabela `public.linkedin_references`: `url`, `tipo` (`perfil` ou `post`), `nome`, `observacao`, `ativo`, `adicionado_por`, `created_at`. Pausar é `ativo = false`; nada se apaga.
 
 O bot lê as ativas pela API REST do Supabase com a chave pública do app (a mesma da leitura de `reference_creators`):
 

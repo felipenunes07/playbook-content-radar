@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, FileText, Loader2, Pause, Play, Plus, User } from 'lucide-react';
-import { referenceLabel, sortReferences } from './linkedinReferences.js';
+import { ExternalLink, FileText, Loader2 } from 'lucide-react';
+import { referenceInitials, referenceLabel, sortReferences } from './linkedinReferences.js';
 import './linkedinReferences.css';
 
 // Referências do LinkedIn da página Transacional: links de perfis e posts que o
@@ -13,10 +13,9 @@ const day = (value) => {
 
 function ReferenceRow({ item, onToggle, busy }) {
   const name = item.nome || referenceLabel(item);
-  const Icon = item.tipo === 'post' ? FileText : User;
   return (
     <li className={`lir-row${item.ativo ? '' : ' is-paused'}`}>
-      <span className="lir-icon" aria-hidden="true"><Icon size={15} /></span>
+      <span className="lir-avatar" aria-hidden="true">{item.tipo === 'post' ? <FileText size={18} /> : referenceInitials(item)}</span>
       <div className="lir-body">
         <strong>{name}</strong>
         <a href={item.url} target="_blank" rel="noreferrer">{item.nome ? referenceLabel(item) : 'Abrir no LinkedIn'} <ExternalLink size={11} /></a>
@@ -25,8 +24,8 @@ function ReferenceRow({ item, onToggle, busy }) {
       </div>
       <div className="lir-side">
         {!item.ativo && <span className="lir-tag">pausada</span>}
-        <button type="button" className="lir-toggle" disabled={busy} onClick={() => onToggle(item)} aria-label={`${item.ativo ? 'Pausar' : 'Ativar'} ${name}`}>
-          {item.ativo ? <><Pause size={13} /> Pausar</> : <><Play size={13} /> Ativar</>}
+        <button type="button" className={`lir-toggle${item.ativo ? '' : ' is-activate'}`} disabled={busy} onClick={() => onToggle(item)} aria-label={`${item.ativo ? 'Pausar' : 'Ativar'} ${name}`}>
+          {item.ativo ? 'Pausar' : 'Ativar'}
         </button>
       </div>
     </li>
@@ -82,40 +81,44 @@ export default function LinkedinReferences({ api, currentUser }) {
   const active = (rows || []).filter((r) => r.ativo).length;
 
   return (
-    <div className="lir">
-      <h2>Referências do LinkedIn</h2>
-      <p className="lir-intro">
-        Salve aqui o perfil de quem vale acompanhar ou um post que você gostou. Toda semana o bot do post transacional lê as referências ativas e traz ideias adaptadas para a Playbook.
-      </p>
-
-      <form className="lir-form" onSubmit={save}>
-        <label className="lir-field lir-field-link"><span>Link do LinkedIn</span>
-          <input aria-label="Link do LinkedIn" placeholder="linkedin.com/in/fulano ou o link de um post" value={form.link} onChange={field('link')} />
-        </label>
-        <label className="lir-field"><span>Nome (opcional)</span>
-          <input aria-label="Nome (opcional)" placeholder="Zane Czepek" value={form.nome} onChange={field('nome')} />
-        </label>
-        <label className="lir-field lir-field-note"><span>O que o bot deve olhar (opcional)</span>
-          <input aria-label="O que o bot deve olhar (opcional)" placeholder="Listas de ferramentas, ganchos com número…" value={form.observacao} onChange={field('observacao')} />
-        </label>
-        <button type="submit" className="ipw-primary-action lir-save" disabled={saving}>
-          {saving ? <Loader2 size={14} className="brq-spin" /> : <Plus size={14} />} Salvar referência
-        </button>
-        {error && <p className="lir-error" role="alert">{error}</p>}
-      </form>
-
-      {loadError ? (
-        <p className="lir-error" role="alert">Não consegui carregar as referências: {loadError}</p>
-      ) : rows === null ? (
-        <p className="lir-muted"><Loader2 size={14} className="brq-spin" /> Carregando…</p>
-      ) : (
-        <>
-          <p className="lir-count">{rows.length ? `${active} ${active === 1 ? 'ativa' : 'ativas'} de ${rows.length}` : 'Nenhuma referência salva ainda.'}</p>
+    <section className="lir" aria-label="Referências do LinkedIn">
+      <div className="lir-main">
+        <header className="lir-head">
+          <h2>Referências do LinkedIn</h2>
+          {rows !== null && !loadError && rows.length > 0 && <p className="lir-count">{active} {active === 1 ? 'ativa' : 'ativas'} de {rows.length}</p>}
+        </header>
+        {loadError ? (
+          <p className="lir-error" role="alert">Não consegui carregar as referências: {loadError}</p>
+        ) : rows === null ? (
+          <p className="lir-muted"><Loader2 size={14} className="brq-spin" /> Carregando…</p>
+        ) : rows.length ? (
           <ul className="lir-list">
             {rows.map((item) => <ReferenceRow key={item.id} item={item} onToggle={toggle} busy={busyId === item.id} />)}
           </ul>
-        </>
-      )}
-    </div>
+        ) : (
+          <div className="lir-empty"><strong>Nenhuma referência salva ainda.</strong><span>Adicione o perfil de quem vale acompanhar ou um post de que você gostou.</span></div>
+        )}
+      </div>
+
+      <aside className="lir-rail">
+        <form className="lir-form" onSubmit={save}>
+          <h3>Adicionar referência</h3>
+          <label className="lir-field"><span>Link do LinkedIn</span>
+            <input aria-label="Link do LinkedIn" placeholder="linkedin.com/in/fulano ou o link de um post" value={form.link} onChange={field('link')} />
+          </label>
+          <label className="lir-field"><span>Nome (opcional)</span>
+            <input aria-label="Nome (opcional)" placeholder="Zane Czepek" value={form.nome} onChange={field('nome')} />
+          </label>
+          <label className="lir-field"><span>O que o bot deve olhar (opcional)</span>
+            <textarea rows={3} aria-label="O que o bot deve olhar (opcional)" placeholder="Listas de ferramentas, ganchos com número…" value={form.observacao} onChange={field('observacao')} />
+          </label>
+          {error && <p className="lir-error" role="alert">{error}</p>}
+          <button type="submit" className="lir-save" disabled={saving}>
+            {saving && <Loader2 size={14} className="brq-spin" />} Salvar referência
+          </button>
+        </form>
+        <p className="lir-intro">Toda segunda o bot do post transacional lê as referências ativas e traz ideias adaptadas para a Playbook. Pausar tira a referência da leitura sem apagar.</p>
+      </aside>
+    </section>
   );
 }

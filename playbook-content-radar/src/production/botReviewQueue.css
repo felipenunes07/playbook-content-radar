@@ -883,3 +883,6 @@
 .idea-production-workspace.brq .lfp-pins>small{color:rgba(0,0,0,.6);font-size:12px}
 .idea-production-workspace.brq .lfp-pin-row input{border-color:rgba(0,0,0,.6);border-radius:4px;font-size:14px}
 .idea-production-workspace.brq .lfp-pin-row input:focus{outline:2px solid #0a66c2;outline-offset:-1px;border-color:#0a66c2}
+
+/* Transacional: aba Referências no fim das abas de status */
+.idea-production-workspace.brq .brq-stage-nav .brq-refs-tab{margin-left:auto}

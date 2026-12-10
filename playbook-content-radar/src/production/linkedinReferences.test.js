@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createLinkedinReferencesApi, parseLinkedinLink, sortReferences } from './linkedinReferences.js';
+import { createLinkedinReferencesApi, parseLinkedinLink, sortReferences, referenceInitials } from './linkedinReferences.js';
 
 describe('parseLinkedinLink', () => {
   it('perfil de pessoa: tira query, www e barra extra', () => {
@@ -66,5 +66,15 @@ describe('createLinkedinReferencesApi', () => {
   it('link repetido vira mensagem clara', async () => {
     const c = client({ data: null, error: { code: '23505', message: 'duplicate key' } });
     await expect(createLinkedinReferencesApi(c).add({ link: 'linkedin.com/in/fulano' })).rejects.toThrow('Esse link já está salvo.');
+  });
+});
+
+describe('referenceInitials', () => {
+  it('usa o nome; sem nome, o endereço do perfil ou o autor do post', () => {
+    expect(referenceInitials({ nome: 'Victor Baggio', tipo: 'perfil', url: 'https://www.linkedin.com/in/victorzbaggio/' })).toBe('VB');
+    expect(referenceInitials({ nome: 'Ana Maria da Silva', tipo: 'perfil', url: '' })).toBe('AS');
+    expect(referenceInitials({ nome: null, tipo: 'perfil', url: 'https://www.linkedin.com/in/charlie-hills/' })).toBe('CH');
+    expect(referenceInitials({ nome: null, tipo: 'perfil', url: 'https://www.linkedin.com/company/playbooklab/' })).toBe('PL');
+    expect(referenceInitials({ nome: null, tipo: 'post', url: 'https://www.linkedin.com/posts/fulano_stack-activity-1-x' })).toBe('FU');
   });
 });

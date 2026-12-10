@@ -37,6 +37,15 @@ export function referenceLabel(ref) {
   return author ? `post de ${author[1]}` : 'post';
 }
 
+/** Iniciais para o círculo da referência: do nome, ou do endereço do perfil quando não há nome. */
+export function referenceInitials(ref) {
+  const source = String(ref.nome || '').trim() || referenceLabel(ref).replace(/^(in|company)\//, '').replace(/^post de /, '');
+  const words = source.split(/[\s\-_.]+/).filter(Boolean);
+  if (!words.length) return '?';
+  const letters = words.length === 1 ? words[0].slice(0, 2) : words[0][0] + words.at(-1)[0];
+  return letters.toUpperCase();
+}
+
 const COLUMNS = 'id, url, tipo, nome, observacao, ativo, adicionado_por, created_at';
 const blank = (value) => (String(value ?? '').trim() || null);
 
