@@ -578,6 +578,16 @@ describe('handleRoom', () => {
       expect((await call({ action: 'set_publish_slot', id: ID, reviewer: 'Felipe', publish_date: '2026-12-12', publish_time: '11:00' }, fakeDeps({ webhooks: hooks }))).status).toBe(501);
     });
 
+    it('set_publish_slot em Reels já agendado: avisa o Social Media para reagendar no dia novo', async () => {
+      const add = vi.fn(async () => undefined);
+      const antes = row({ status: 'Agendado', scheduled_at: '2026-12-11T14:00:00+00:00' });
+      const depois = row({ status: 'Aprovado', scheduled_at: null, publish_date: '2026-12-15', publish_time: '11:00' });
+      const deps = fakeDeps({ webhooks: hooks, addMaterialEvent: add, getItem: vi.fn(async () => antes), setPublishSlot: vi.fn(async () => depois), getMaterial: vi.fn(async () => MAT) });
+      const res = await call({ action: 'set_publish_slot', id: ID, reviewer: 'Felipe', publish_date: '2026-12-15', publish_time: '11:00' }, deps);
+      expect(res).toMatchObject({ status: 200, body: { ok: true, notified: true, publish_date: '2026-12-15' } });
+      expect(sent(deps, URL_SOC)[0]).toMatchObject({ event: 'aprovado_para_agendar', publish_date: '2026-12-15', publish_time: '11:00', reagendar: true, scheduled_before: '2026-12-11T14:00:00+00:00' });
+    });
+
     it('get: o vídeo traz o dia e a hora escolhidos no hub', async () => {
       const deps = fakeDeps({ webhooks: hooks, getItem: vi.fn(async () => row({ status: 'Aprovado', publish_date: '2026-12-12', publish_time: '09:30' })), getMaterial: vi.fn(async () => MAT) });
       const res = await call({ action: 'get', id: ID }, deps);

@@ -1646,6 +1646,21 @@ describe('Fase Material (Instagram Magnet)', () => {
     expect(await within(block).findByText(/Dia salvo\. Social Media avisado/)).toBeInTheDocument();
   });
 
+  it('Reels já agendado pelo bot: mostra o dia do agendamento e deixa trocar pelo hub', async () => {
+    const api = aprovado(MAT, { status: 'Agendado', scheduled_at: '2099-01-15T14:00:00Z', publish_date: null, publish_time: null, automation: { ...REGRA, status: 'ligado' } });
+    api.setPublishSlot = vi.fn(async () => ({ ok: true, notified: true }));
+    render(<BotReviewQueue api={api} currentUser="Felipe" />);
+    const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    const slot = within(block).getByRole('group', { name: 'Dia e hora do Reels' });
+    expect(slot).toHaveTextContent(/Agendado para 15 de jan de 2099 às 11:00/);
+    fireEvent.click(within(slot).getByRole('button', { name: 'Trocar' }));
+    expect(within(slot).getByLabelText('Dia')).toHaveValue('2099-01-15');
+    fireEvent.change(within(slot).getByLabelText('Dia'), { target: { value: '2099-01-20' } });
+    fireEvent.click(within(slot).getByRole('button', { name: 'Agendar' }));
+    await waitFor(() => expect(api.setPublishSlot).toHaveBeenCalledWith({ id: REELS, reviewer: 'Felipe', publish_date: '2099-01-20', publish_time: '11:00' }));
+    expect(await within(block).findByText(/tira o agendamento antigo do Zernio/)).toBeInTheDocument();
+  });
+
   it('dia já escolhido: mostra o dia e a hora, com Trocar; no histórico aparece quem marcou', async () => {
     const api = aprovado(MAT, { automation: { ...REGRA, status: 'ligado' }, publish_date: '2099-01-15', publish_time: '09:30',
       material_events: [{ kind: 'agendar', actor: 'Felipe', comment: '2099-01-15 09:30', notion_url: null, keyword: null, notified: true, created_at: new Date().toISOString() }] });
