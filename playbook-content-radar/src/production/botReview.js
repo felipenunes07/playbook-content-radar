@@ -486,6 +486,43 @@ export function formatDay(value) {
   return date.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }).replace('.', '');
 }
 
+const SP = 'America/Sao_Paulo';
+
+/** Quando o post vai ao ar: o agendamento do Zernio (em Brasília) ou, sem ele, o dia e a hora do hub. */
+export function airSlot(card) {
+  if (card?.scheduled_at) {
+    const at = new Date(card.scheduled_at);
+    if (!Number.isNaN(at.getTime())) {
+      return {
+        day: at.toLocaleDateString('en-CA', { timeZone: SP }),
+        time: at.toLocaleTimeString('pt-BR', { timeZone: SP, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+      };
+    }
+  }
+  if (card?.publish_date) return { day: card.publish_date, time: card.publish_time ? card.publish_time.slice(0, 5) : null };
+  return null;
+}
+
+/** "qui, 11/12 às 11:00" */
+export function airLabel(card) {
+  const slot = airSlot(card);
+  if (!slot) return null;
+  const date = new Date(`${slot.day}T12:00:00`);
+  const week = date.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+  const dm = `${slot.day.slice(8, 10)}/${slot.day.slice(5, 7)}`;
+  return slot.time ? `${week}, ${dm} às ${slot.time}` : `${week}, ${dm}`;
+}
+
+/** Semanas do mês (segunda a domingo); fora do mês fica null. month: 0 a 11. */
+export function monthGrid(year, month) {
+  const days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const lead = (new Date(Date.UTC(year, month, 1)).getUTCDay() + 6) % 7;
+  const cells = [...Array(lead).fill(null)];
+  for (let d = 1; d <= days; d += 1) cells.push(`${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+  while (cells.length % 7) cells.push(null);
+  return Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
+}
+
 export function formatDateTime(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value || '');
@@ -746,7 +783,10 @@ export function materialTrack({ status, scheduled_at = null, publishDate = null,
   else if (preparing && prog?.status === 'recebido') headline = { tone: 'busy', who: MAGNET, text: 'O Instagram Magnet recebeu o pedido.' };
   else if (preparing && lastAsk.notified === false) headline = { tone: 'warn', who: MAGNET, text: 'O Instagram Magnet não respondeu ao pedido. Mande de novo.' };
   else if (preparing) headline = { tone: 'busy', who: MAGNET, text: 'Esperando o Instagram Magnet pegar o pedido.' };
-  else if (delivered && scheduled) headline = { tone: 'done', who: null, text: 'Material entregue e post agendado.' };
+  else if (delivered && scheduled) {
+    const when = airLabel({ scheduled_at });
+    headline = { tone: 'done', who: null, text: when ? `Agendado no Zernio: vai ao ar ${when}.` : 'Agendado no Zernio.' };
+  }
   else if (needsSlot) headline = { tone: 'action', who: 'Victor', text: 'Sua vez: escolha o dia e a hora do Reels.' };
   else if (socialBlocked) headline = { tone: 'blocked', who: SOCIAL, text: `Social Media travou: ${socialBlocked.message || 'o bot não disse o motivo'}`, nudge: true };
   else if (delivered && dmLive) headline = social('DM ligada no Gaio. Falta o Social Media agendar.');

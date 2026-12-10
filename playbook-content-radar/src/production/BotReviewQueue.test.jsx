@@ -584,6 +584,24 @@ describe('Revisão dos bots em grade', () => {
     expect(localStorage.getItem('pb_brq_layout')).toBe('grade');
   });
 
+  it('Agendado: o cartão diz quando vai ao ar e há uma visão Calendário com o post no dia', async () => {
+    const ag = card({ id: '66666666-6666-4666-8666-666666666666', code: 'R19', content_kind: 'reels_editado', title: 'Claude Wrapped', status: 'Agendado',
+      scheduled_at: '2026-12-11T14:00:00+00:00', publish_date: '2026-12-11', publish_time: '11:00', progress: { status: 'em_producao', message: null, bot: 'Social Media' } });
+    const api = fakeApi({ list: vi.fn(async () => ({ ...LIST, items: [ag] })), get: vi.fn(async () => detail(ag)) });
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    await screen.findByText('Claude Wrapped');
+    fireEvent.click(statusTab(/Agendado/));
+    fireEvent.click(await screen.findByRole('button', { name: 'Grade' }));
+    const grid = await screen.findByRole('list', { name: 'Conteúdos em grade' });
+    expect(within(grid).getByText(/Vai ao ar sex, 11\/12 às 11:00/)).toBeInTheDocument();
+    expect(within(grid).queryByText('Em produção')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Calendário' }));
+    const cal = await screen.findByRole('grid', { name: /Calendário de dezembro de 2026/ });
+    const day = within(cal).getByRole('gridcell', { name: /11 de dezembro/ });
+    fireEvent.click(within(day).getByRole('button', { name: /R19 .*11:00/ }));
+    expect(await screen.findByRole('dialog', { name: 'Claude Wrapped' })).toBeInTheDocument();
+  });
+
   it('decidir no modal fecha e mostra o aviso', async () => {
     const api = fakeApi();
     render(<BotReviewQueue api={api} currentUser="Victor" />);
@@ -994,7 +1012,7 @@ describe('Andamento dos bots e novidades', () => {
     });
     render(<BotReviewQueue api={api} currentUser="Victor" />);
     const rail = await screen.findByRole('button', { name: /R03 reels/ });
-    expect(within(rail).getByText(/Bot travou/)).toBeInTheDocument();
+    expect(within(rail).getByText(/Reels Editor travou/)).toBeInTheDocument();
     const article = await openCard('R03 reels');
     const steps = within(article).getByText('Linha do tempo').closest('section');
     expect([...steps.querySelectorAll('li strong')].map((n) => n.textContent)).toEqual([
@@ -1463,9 +1481,9 @@ describe('Fase Material (Instagram Magnet)', () => {
     expect(block).toHaveTextContent(/CURSOR/);
     expect(within(block).getByRole('region', { name: 'Próximo passo' })).toHaveTextContent(/O Social Media está montando a DM no Gaio\./);
     expect(within(block).queryByRole('button', { name: 'Mandar o Instagram Magnet fazer o material' })).not.toBeInTheDocument();
-    const steps = within(block).getByRole('list', { name: 'Andamento do material' });
-    expect(within(steps).getAllByRole('listitem').map((li) => li.dataset.state)).toEqual(['done', 'done', 'done', 'done', 'now', 'todo']);
-    expect(within(steps).getAllByRole('listitem').map((li) => li.querySelector('strong').textContent)).toEqual(['Pedido', 'Preparando', 'Entregue', 'Dia', 'DM no Gaio', 'Agendado']);
+    const check = within(block).getByRole('list', { name: 'Antes de postar' });
+    expect(within(check).getAllByRole('listitem').map((li) => li.querySelector('strong').textContent)).toEqual(['Material no Notion', 'Dia e hora', 'DM no Gaio', 'Agendado no Zernio']);
+    expect(within(check).getAllByRole('listitem').map((li) => li.dataset.state)).toEqual(['done', 'done', 'now', 'todo']);
   });
 
   const REGRA = {
@@ -1561,8 +1579,8 @@ describe('Fase Material (Instagram Magnet)', () => {
     render(<BotReviewQueue api={api} currentUser="Victor" />);
     const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
     expect(block).toHaveTextContent(/O Instagram Magnet está montando o material\./);
-    const now = within(block).getByRole('list', { name: 'Andamento do material' }).querySelector('[aria-current="step"]');
-    expect(now).toHaveTextContent('Preparando');
+    const now = within(block).getByRole('list', { name: 'Antes de postar' }).querySelector('[aria-current="step"]');
+    expect(now).toHaveTextContent(/Material no Notion.*O Instagram Magnet está montando/);
   });
 
   it('pedir correção: fica em "Mudar o material"; escreve, manda ao bot e recarrega', async () => {
@@ -1640,9 +1658,11 @@ describe('Fase Material (Instagram Magnet)', () => {
     expect(within(slot).getByLabelText('Hora')).toHaveValue('11:00');
     const agendar = within(slot).getByRole('button', { name: 'Agendar' });
     expect(agendar).toBeDisabled();
+    expect(within(slot).getByLabelText('Hora').tagName).toBe('SELECT');
     fireEvent.change(within(slot).getByLabelText('Dia'), { target: { value: '2099-01-15' } });
+    fireEvent.change(within(slot).getByLabelText('Hora'), { target: { value: '18:30' } });
     fireEvent.click(agendar);
-    await waitFor(() => expect(api.setPublishSlot).toHaveBeenCalledWith({ id: REELS, reviewer: 'Felipe', publish_date: '2099-01-15', publish_time: '11:00' }));
+    await waitFor(() => expect(api.setPublishSlot).toHaveBeenCalledWith({ id: REELS, reviewer: 'Felipe', publish_date: '2099-01-15', publish_time: '18:30' }));
     expect(await within(block).findByText(/Dia salvo\. Social Media avisado/)).toBeInTheDocument();
   });
 
@@ -1652,13 +1672,38 @@ describe('Fase Material (Instagram Magnet)', () => {
     render(<BotReviewQueue api={api} currentUser="Felipe" />);
     const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
     const slot = within(block).getByRole('group', { name: 'Dia e hora do Reels' });
-    expect(slot).toHaveTextContent(/Agendado para 15 de jan de 2099 às 11:00/);
+    expect(slot).toHaveTextContent(/Agendado para qui, 15\/01 às 11:00/);
     fireEvent.click(within(slot).getByRole('button', { name: 'Trocar' }));
     expect(within(slot).getByLabelText('Dia')).toHaveValue('2099-01-15');
     fireEvent.change(within(slot).getByLabelText('Dia'), { target: { value: '2099-01-20' } });
     fireEvent.click(within(slot).getByRole('button', { name: 'Agendar' }));
     await waitFor(() => expect(api.setPublishSlot).toHaveBeenCalledWith({ id: REELS, reviewer: 'Felipe', publish_date: '2099-01-20', publish_time: '11:00' }));
     expect(await within(block).findByText(/tira o agendamento antigo do Zernio/)).toBeInTheDocument();
+  });
+
+  it('cancelar o agendamento: pede confirmação e manda o Social Media apagar no Zernio', async () => {
+    const api = aprovado(MAT, { status: 'Agendado', scheduled_at: '2099-01-15T14:00:00Z', publish_date: '2099-01-15', publish_time: '11:00', automation: { ...REGRA, status: 'ligado' } });
+    api.setPublishSlot = vi.fn();
+    api.cancelPublishSlot = vi.fn(async () => ({ ok: true, notified: true, publish_date: null }));
+    render(<BotReviewQueue api={api} currentUser="Felipe" />);
+    const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    const slot = within(block).getByRole('group', { name: 'Dia e hora do Reels' });
+    fireEvent.click(within(slot).getByRole('button', { name: 'Cancelar agendamento' }));
+    expect(api.cancelPublishSlot).not.toHaveBeenCalled();
+    fireEvent.click(within(slot).getByRole('button', { name: 'Sim, cancelar' }));
+    await waitFor(() => expect(api.cancelPublishSlot).toHaveBeenCalledWith({ id: REELS, reviewer: 'Felipe' }));
+    expect(await within(block).findByText(/Agendamento cancelado\. O Social Media apaga o post do Zernio/)).toBeInTheDocument();
+  });
+
+  it('Social Media travou: o motivo aparece no topo e na linha "Agendado no Zernio"', async () => {
+    const api = aprovado(MAT, { automation: { ...REGRA, status: 'ligado' }, publish_date: '2099-01-15', publish_time: '11:00',
+      schedule_progress: [{ status: 'bloqueado', message: 'O Zernio recusou o vídeo.', created_at: new Date().toISOString() }] });
+    render(<BotReviewQueue api={api} currentUser="Felipe" />);
+    const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    expect(within(block).getByRole('region', { name: 'Próximo passo' })).toHaveTextContent(/Social Media travou: O Zernio recusou o vídeo\./);
+    const row = within(within(block).getByRole('list', { name: 'Antes de postar' })).getAllByRole('listitem')[3];
+    expect(row.dataset.state).toBe('blocked');
+    expect(row).toHaveTextContent(/O Zernio recusou o vídeo\./);
   });
 
   it('dia já escolhido: mostra o dia e a hora, com Trocar; no histórico aparece quem marcou', async () => {
@@ -1668,12 +1713,20 @@ describe('Fase Material (Instagram Magnet)', () => {
     render(<BotReviewQueue api={api} currentUser="Felipe" />);
     const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
     const slot = within(block).getByRole('group', { name: 'Dia e hora do Reels' });
-    expect(slot).toHaveTextContent(/15 de jan de 2099 às 09:30/);
+    expect(slot).toHaveTextContent(/qui, 15\/01 às 09:30/);
     expect(within(slot).queryByLabelText('Dia')).not.toBeInTheDocument();
     fireEvent.click(within(slot).getByRole('button', { name: 'Trocar' }));
     expect(within(slot).getByLabelText('Dia')).toHaveValue('2099-01-15');
     openFold(block, 'Histórico do material');
     expect(within(block).getByRole('list', { name: 'Histórico do material' })).toHaveTextContent(/Felipe marcou o Reels para 15 de jan de 2099 às 09:30/);
+  });
+
+  it('histórico: cancelamento pelo hub aparece como "cancelou o agendamento"', async () => {
+    const api = aprovado(MAT, { publish_date: null, material_events: [{ kind: 'agendar', actor: 'Felipe', comment: 'cancelado', notion_url: null, keyword: null, notified: true, created_at: new Date().toISOString() }] });
+    render(<BotReviewQueue api={api} currentUser="Felipe" />);
+    const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    openFold(block, 'Histórico do material');
+    expect(within(block).getByRole('list', { name: 'Histórico do material' })).toHaveTextContent(/Felipe cancelou o agendamento/);
   });
 });
 

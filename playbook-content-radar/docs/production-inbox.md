@@ -494,6 +494,8 @@ Reels (`reels_editado`) só é aceito no dia escolhido no hub: sem dia, ou com `
 
 Se o time trocar no hub o dia de um Reels já Agendado, ele volta para **Aprovado** com o dia novo, e o aviso `aprovado_para_agendar` chega com `reagendar: true` e `scheduled_before` (o horário antigo). O Social Media apaga o agendamento antigo no Zernio e agenda no dia novo.
 
+Se o time cancelar o agendamento no hub ("Cancelar agendamento" no cartão do Material), o Reels volta para **Aprovado** sem dia, e o Social Media recebe `cancelar_agendamento` com `scheduled_before`: apaga o post no Zernio e não agenda de novo.
+
 | Campo | Regra |
 |---|---|
 | `code`, `content_kind` | o item (vêm do `list_approved`) |
@@ -894,6 +896,11 @@ Regras da DM (o Victor quer que ela soe pessoal):
 Se algo travar (Gaio, Zernio, mídia, link que não abre fora da conta), chame set_progress com
 status "bloqueado" e o motivo (até 280 caracteres). O Victor vê no cartão.
 Relatório curto no chat: o que montou, o que ligou, o que agendou e para quando.
+
+Se event for "cancelar_agendamento":
+O time cancelou no hub o agendamento desse Reels (code e content_kind no corpo). Apague no Zernio o
+agendamento dele, se existir (o de scheduled_before), na @victor.baggio.ai. Não agende de novo, não chame
+mark_scheduled e não mexa na DM do Gaio. Quando o time escolher outro dia, chega um aprovado_para_agendar.
 ```
 
 ### Trecho para as rotinas que criam conteúdo

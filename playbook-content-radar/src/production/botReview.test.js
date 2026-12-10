@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
   versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
-  materialTrack, phaseHint, wordDiff, kindLabel, downloadHref, feedFold, versionPosts, linkedinMedia, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
+  materialTrack, airSlot, airLabel, monthGrid, phaseHint, wordDiff, kindLabel, downloadHref, feedFold, versionPosts, linkedinMedia, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
 } from './botReview.js';
 
 describe('links e embeds', () => {
@@ -657,5 +657,34 @@ describe('pontos marcados na imagem', () => {
   it('os pedidos prontos dizem ao bot o que fazer', () => {
     expect(gifComment(3)).toBe('Faça o GIF animado no estilo 3.');
     expect(VARIATIONS_COMMENT).toMatch(/outras variações para este mesmo post/);
+  });
+});
+
+describe('quando vai ao ar (Agendado e calendário)', () => {
+  it('airSlot: o agendamento do Zernio vale, no horário de Brasília; sem ele, o dia e a hora do hub', () => {
+    expect(airSlot({ scheduled_at: '2026-12-11T14:00:00+00:00', publish_date: null })).toEqual({ day: '2026-12-11', time: '11:00' });
+    expect(airSlot({ scheduled_at: '2026-12-12T02:30:00Z' })).toEqual({ day: '2026-12-11', time: '23:30' });
+    expect(airSlot({ scheduled_at: null, publish_date: '2026-12-15', publish_time: '18:30' })).toEqual({ day: '2026-12-15', time: '18:30' });
+    expect(airSlot({ scheduled_at: null, publish_date: '2026-12-15', publish_time: null })).toEqual({ day: '2026-12-15', time: null });
+    expect(airSlot({ scheduled_at: null, publish_date: null })).toBeNull();
+  });
+
+  it('airLabel: dia da semana, dia/mês e hora', () => {
+    expect(airLabel({ scheduled_at: '2026-12-11T14:00:00+00:00' })).toBe('sex, 11/12 às 11:00');
+    expect(airLabel({ publish_date: '2026-12-15', publish_time: null })).toBe('ter, 15/12');
+    expect(airLabel({})).toBeNull();
+  });
+
+  it('monthGrid: semanas de segunda a domingo, com os dias do mês', () => {
+    const weeks = monthGrid(2026, 11);
+    expect(weeks[0]).toEqual([null, '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06']);
+    expect(weeks.flat().filter(Boolean)).toHaveLength(31);
+    expect(weeks.every((w) => w.length === 7)).toBe(true);
+    expect(weeks.at(-1)).toEqual(['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', null, null, null]);
+  });
+
+  it('materialTrack agendado: diz quando vai ao ar, sem "material entregue"', () => {
+    const t = materialTrack({ status: 'Agendado', scheduled_at: '2026-12-11T14:00:00+00:00', publishDate: '2026-12-11', material: { notion_url: 'https://x.notion.site/a', keyword: 'A', delivered_at: '2026-12-09T14:30:00Z' } });
+    expect(t.headline.text).toBe('Agendado no Zernio: vai ao ar sex, 11/12 às 11:00.');
   });
 });

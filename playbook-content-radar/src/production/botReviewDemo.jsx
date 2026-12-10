@@ -75,6 +75,7 @@ const ids = {
   transacional: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
   transacional2: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
   fundo: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaf1',
+  agendado: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
 };
 
 const ago = (h) => new Date(Date.now() - h * 3600_000).toISOString();
@@ -83,8 +84,23 @@ const ago = (h) => new Date(Date.now() - h * 3600_000).toISOString();
 const FILES = {};
 const stored = (path, url, extra) => { FILES[path] = url; return { provider: 'storage', path, ...extra }; };
 
+// Dia que vem daqui a n dias, às 11h de Brasília (14h UTC).
+const daysAhead = (n) => {
+  const d = new Date(Date.now() + n * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  return { day: d, at: `${d}T14:00:00.000Z` };
+};
+
 function seed() {
+  const slot = daysAhead(3);
   const items = [
+    {
+      id: ids.agendado, code: 'R19', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R19 - Claude Wrapped (Reels)',
+      status: 'Agendado', platform: 'Instagram', version: 2, publish_date: slot.day, publish_time: '11:00', scheduled_at: slot.at,
+      created_at: ago(40), updated_at: ago(2), parent_id: null, script: null,
+      caption: 'Agora dá pra ver a sua retrospectiva do ano no Claude.\n\nComente RETROSPECTIVA que eu te mando o passo a passo.',
+      source_links: [], inspiration: [],
+      attachments: [stored('items/r19/v2/final.mp4', MP4, { kind: 'video', mime: 'video/mp4', order: 0, width: 1080, height: 1920 })],
+    },
     {
       id: ids.reels, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R03 - O que muda no Cursor 3 (Reels)',
       status: 'Aguardando Victor', platform: 'Instagram', version: 2, publish_date: null, created_at: ago(30), updated_at: ago(1),
@@ -228,7 +244,10 @@ function seed() {
     { item_id: ids.avatar, version: 1, bot: 'Reels Avatar', status: 'recebido', message: null, created_at: ago(17) },
     { item_id: ids.avatar, version: 1, bot: 'Reels Avatar', status: 'bloqueado', message: 'O HeyGen só aceita velocidade 0,9 ou 1,0. Posso usar 0,9?', created_at: ago(3) },
   ];
-  return { items, versions, reviews, requests, progress, resets: [], notes: [], materials: {}, materialEvents: [], automations: {} };
+  const materials = { [ids.agendado]: { notion_url: 'https://www.notion.so/claude-wrapped', keyword: 'RETROSPECTIVA', version: 1, delivered_at: ago(30), delivered_by: 'Instagram Magnet' } };
+  const automations = { [ids.agendado]: { tool: 'Gaio', workflow_id: 'wf-r19', keyword: 'RETROSPECTIVA', dm_text: 'Oi, {{first_name}}! Aqui está o passo a passo.', button_label: 'Abrir material', button_url: 'https://www.notion.so/claude-wrapped', comment_reply: 'Te mandei no Direct!', scope: 'post', status: 'ligado', reported_by: 'Social Media', updated_at: ago(5) } };
+  const materialEvents = [{ item_id: ids.agendado, kind: 'agendar', actor: 'Felipe', comment: `${slot.day} 11:00`, notion_url: null, keyword: null, notified: true, created_at: ago(2) }];
+  return { items, versions, reviews, requests, progress, resets: [], notes: [], materials, materialEvents, automations };
 }
 
 // Mesma regra da view v_content_news (migração 20261205130000).
@@ -321,9 +340,18 @@ export function createDemoRoomApi() {
     async setPublishSlot({ id, publish_date: date, publish_time: time }) {
       const item = db.items.find((i) => i.id === id);
       if (!item) throw dbError('P0002', 'item não existe');
-      if (item.status !== 'Aprovado') throw dbError('55000', `o ${item.code} está ${item.status}; o dia já foi marcado`);
+      if (!['Aprovado', 'Agendado'].includes(item.status)) throw dbError('55000', `o ${item.code} está ${item.status}; o dia já foi marcado`);
       item.publish_date = date;
       item.publish_time = time;
+      item.status = 'Aprovado';
+      item.scheduled_at = null;
+      return item;
+    },
+    async clearPublishSlot({ id }) {
+      const item = db.items.find((i) => i.id === id);
+      if (!item) throw dbError('P0002', 'item não existe');
+      if (!['Aprovado', 'Agendado'].includes(item.status)) throw dbError('55000', `o ${item.code} está ${item.status}`);
+      Object.assign(item, { publish_date: null, publish_time: null, status: 'Aprovado', scheduled_at: null });
       return item;
     },
     async reopenEdit({ id }) {
@@ -501,6 +529,7 @@ export function createDemoRoomApi() {
       if (!db.automations[payload.id]) demoGaio(payload.id, 'rascunho', 'Oi, {{first_name}}! Tá aqui o que eu mostrei no vídeo: o link oficial, o passo a passo e o prompt pronto pra colar. Me conta se rodou aí!');
       return res;
     },
+    cancelPublishSlot: (payload) => call({ action: 'cancel_publish_slot', ...payload }),
     approveDm: async (payload) => {
       const res = await call({ action: 'approve_dm', ...payload });
       demoGaio(payload.id, 'ligado', payload.dm_text, payload.dm_text === undefined ? undefined : payload.comment_reply);
