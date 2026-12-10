@@ -130,7 +130,8 @@ function seed() {
       script: null,
       caption: 'Essas são as 10 ferramentas que mais usamos aqui na Playbook Lab.\nCom elas mantemos a agência enxuta e extremamente produtiva.\n\n↳ Claude\nÉ o cérebro da operação. Todo mundo no time usa, independente da área.\n\n↳ n8n\nUsamos pra entregar a maioria dos projetos para clientes.\n\n↳ Supabase\nQuando uma ideia precisa virar app interno, dashboard ou base de dados.\n\nTem alguma outra ferramenta que eu deveria estar usando? Comenta aí.',
       source_links: [], inspiration: [],
-      attachments: [stored('items/t01/v1/ferramentas.gif', toolsArt, { kind: 'image', mime: 'image/gif', order: 0, width: 1080, height: 1080 })],
+      // Sem GIF ainda: o bot mandou 4 estilos e espera o Victor escolher um.
+      attachments: [toolsArt, layersArt, toolsArt, layersArt].map((art, i) => stored(`items/t01/v1/estilo${i + 1}.png`, art, { kind: 'image', mime: 'image/png', order: i + 1, role: 'cover_option', width: 1080, height: 1080 })),
     },
     {
       id: ids.transacional2, code: 'T02', content_kind: 'post_linkedin', origin_bot: 'Post LinkedIn', title: 'Second Brain em 4 camadas',

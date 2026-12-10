@@ -53,7 +53,7 @@ export function decisionBlock(item, decision, comment, user, cover = chosenCover
   if (!canReview(user)) return `Só ${BOT_REVIEWERS.join(' ou ')} decidem.`;
   if (!item || !DECIDABLE_STATUSES.includes(item.status)) return `Item ${statusLabel(item?.status)} não aceita decisão.`;
   if (decision === 'approve' && item.status === 'Aprovado') return 'Já está aprovado.';
-  if (decision === 'approve' && coverOptions(item.attachments).length && !cover) return 'Escolha a capa antes de aprovar.';
+  if (decision === 'approve' && coverOptions(item.attachments).length && !cover) return `Escolha ${item.content_kind === LINKEDIN_KIND ? 'o estilo' : 'a capa'} antes de aprovar.`;
   if (decision !== 'approve' && !String(comment || '').trim()) return 'Escreva o comentário.';
   return null;
 }
@@ -418,6 +418,18 @@ export function versionMedia(item, versions) {
     .map((v) => ({ version: v.version, current: false, attachments: v.snapshot.attachments }));
   if (!older.length) return [];
   return [{ version: item.version, current: true, attachments: item.attachments || [] }, ...older];
+}
+
+/**
+ * O que a prévia do post do LinkedIn mostra: o GIF (ou outra mídia) se o bot já
+ * mandou; senão o estilo escolhido; senão o primeiro estilo.
+ */
+export function linkedinMedia(attachments, chosenPath) {
+  const cards = sortMedia(attachments).filter((a) => !isCoverOption(a));
+  if (cards.length) return cards;
+  const options = coverOptions(attachments);
+  const chosen = options.find((a) => a.path === chosenPath) ?? options[0];
+  return chosen ? [chosen] : [];
 }
 
 /**

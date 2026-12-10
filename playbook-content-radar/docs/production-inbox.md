@@ -1103,6 +1103,14 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
 
 O post chega em **Aguardando Victor**. Na decisão, a `production-room` acorda **só o bot dono do post** (pela rotina de webhook dele) com o evento `decisao_do_victor`: nem o Showrunner nem o Social Media, que agenda o Instagram. Ajuste: o bot lê o comentário e manda a versão nova com o mesmo `code` (o `upsert_item` abre a v2). Refazer sempre passa pelo `upsert_item`: trocar só o arquivo com `attach_file` deixa o post na versão antiga. Aprovado: o post fica em Aprovado, pronto para postar; o Victor copia a copy e baixa o GIF na própria página.
 
+### Estilos: o Victor escolhe um e o bot faz o GIF nele
+
+Quando o bot tem mais de uma versão visual do mesmo post (em geral 4 imagens paradas), manda todas como **opção de estilo**: `attach_file` com `kind: "image"`, `role: "cover_option"` e `order` 1, 2, 3, 4 (ver "Opções de capa"). Pode mandar sem GIF: a prévia mostra o estilo escolhido.
+
+Na página Transacional as opções aparecem em **Estilo**, embaixo do post, com "Ver todas" para comparar grande. O Victor escolhe uma e clica em **Pedir ajuste** (com o que mudar) ou em **Aprovar**. Aprovar exige um estilo escolhido.
+
+O aviso `decisao_do_victor` do post do LinkedIn traz a escolha: `cover_path` (o path da opção) e `style_option` (o número dela na ordem enviada: 1, 2, 3…), ou `null` nos dois quando ele não escolheu. A mesma escolha fica no `feed` (`cover_path`). No ajuste, o bot faz o GIF **no estilo escolhido**, aplica o comentário e reenvia com `upsert_item` no mesmo `code` e depois `attach_file` do GIF (`order` 0, sem `role`, `replace: true`). Com o GIF no post, a prévia passa a mostrar o GIF.
+
 ### Referências do LinkedIn (leitura semanal)
 
 Na página Transacional, o botão **Referências do LinkedIn** guarda links de perfis (pessoa ou empresa) e de posts que valem acompanhar, com o que olhar em cada um. Tabela `public.linkedin_references`: `url`, `tipo` (`perfil` ou `post`), `nome`, `observacao`, `ativo`, `adicionado_por`, `created_at`. Pausar é `ativo = false`; nada se apaga.

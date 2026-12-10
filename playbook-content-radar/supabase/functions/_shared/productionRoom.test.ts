@@ -1805,6 +1805,22 @@ describe('post transacional do LinkedIn', () => {
     expect(body).toMatchObject({ event: 'decisao_do_victor', code: 'T01', content_kind: 'post_linkedin', decision: 'adjust', comment: 'Gancho mais curto' });
   });
 
+  it('o aviso leva o estilo escolhido: o path e o número da opção', async () => {
+    const styles = [3, 1, 2].map((n) => ({ kind: 'image', provider: 'storage', role: 'cover_option', path: `items/t/v1/estilo${n}.png`, order: n }));
+    const saved = post({ status: 'Ajustar', attachments: styles as any, cover_path: 'items/t/v1/estilo2.png' });
+    const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => saved) });
+    await call({ action: 'review', id: LI, version: 1, decision: 'adjust', comment: 'GIF nesse estilo', reviewer: 'Victor', cover_path: 'items/t/v1/estilo2.png' }, deps);
+    const body = JSON.parse((deps.postWebhook as any).mock.calls[0][1].body);
+    expect(body).toMatchObject({ cover_path: 'items/t/v1/estilo2.png', style_option: 2 });
+  });
+
+  it('sem estilo escolhido o aviso diz null', async () => {
+    const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => post({ status: 'Ajustar' })) });
+    await call({ action: 'review', id: LI, version: 1, decision: 'adjust', comment: 'x', reviewer: 'Victor' }, deps);
+    const body = JSON.parse((deps.postWebhook as any).mock.calls[0][1].body);
+    expect(body).toMatchObject({ cover_path: null, style_option: null });
+  });
+
   it('aprovar não acorda o Social Media (ele agenda o Instagram): só avisa o bot dono', async () => {
     const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => post({ status: 'Aprovado' })) });
     const res = await call({ action: 'review', id: LI, version: 1, decision: 'approve', comment: null, reviewer: 'Victor' }, deps);

@@ -1751,6 +1751,48 @@ describe('página Transacional (post do LinkedIn)', () => {
     expect(screen.queryByRole('dialog', { name: 'Comparar versões' })).not.toBeInTheDocument();
   });
 
+  it('a legenda tem "Lado a lado": V1 inteira numa coluna e V2 na outra, com o que saiu e o que entrou marcado', async () => {
+    const get = vi.fn(async () => detail(
+      { ...post, version: 2, caption: 'A reunião acabou.\nO Claude extrai o contexto.' },
+      { versions: [{ version: 1, created_by: 'Post LinkedIn', created_at: '2026-12-10T10:00:00Z', snapshot: { caption: 'A reunião acabou.\nA IA extrai o contexto.' } }] },
+    ));
+    render(<BotReviewQueue api={api({ get })} currentUser="Victor" page="linkedin" />);
+    const article = await openCard('As 10 ferramentas da Playbook');
+    const diff = within(article).getByRole('region', { name: 'O que mudou' });
+    fireEvent.click(within(diff).getByRole('button', { name: 'Ver Legenda lado a lado' }));
+    const dialog = screen.getByRole('dialog', { name: 'Legenda lado a lado' });
+    const before = within(dialog).getByRole('region', { name: 'Antes · v1' });
+    const after = within(dialog).getByRole('region', { name: 'Agora · v2' });
+    expect(before).toHaveTextContent('A reunião acabou. A IA extrai o contexto.');
+    expect(after).toHaveTextContent('A reunião acabou. O Claude extrai o contexto.');
+    expect(within(before).getByText('A IA', { selector: 'del' })).toBeInTheDocument();
+    expect(within(before).queryByText(/Claude/)).not.toBeInTheDocument();
+    expect(within(after).getByText('O Claude', { selector: 'ins' })).toBeInTheDocument();
+    expect(within(after).queryByText('A IA', { selector: 'del' })).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    expect(screen.queryByRole('dialog', { name: 'Legenda lado a lado' })).not.toBeInTheDocument();
+  });
+
+  it('4 estilos do bot: escolhe um, a prévia troca, e o ajuste leva o estilo escolhido', async () => {
+    const styles = [1, 2, 3, 4].map((n) => ({ kind: 'image', provider: 'storage', role: 'cover_option', path: `items/t01/v1/estilo${n}.png`, order: n, signed_url: `https://signed/estilo${n}.png` }));
+    const review = vi.fn(async () => ({ ok: true, notified: { 'Post LinkedIn': true } }));
+    const get = vi.fn(async () => detail({ ...post, caption: COPY, attachments: styles }));
+    render(<BotReviewQueue api={api({ get, review })} currentUser="Victor" page="linkedin" />);
+    const article = await openCard('As 10 ferramentas da Playbook');
+    const picker = within(article).getByRole('region', { name: 'Estilo do post' });
+    expect(within(picker).getAllByRole('button', { name: /Usar a opção \d como estilo/ })).toHaveLength(4);
+    expect(within(article).getByText(/Escolha o estilo para aprovar/)).toBeInTheDocument();
+    expect(within(article).getByRole('button', { name: /Aprovar/ })).toBeDisabled();
+    fireEvent.click(within(picker).getByRole('button', { name: 'Usar a opção 3 como estilo' }));
+    const feed = within(article).getByRole('region', { name: 'Como fica no LinkedIn' });
+    expect(within(feed).getByRole('img', { name: 'GIF do post' })).toHaveAttribute('src', 'https://signed/estilo3.png');
+    fireEvent.change(within(article).getByLabelText('Comentário para o bot'), { target: { value: 'Faz o GIF nesse, com os logos maiores' } });
+    fireEvent.click(within(article).getByRole('button', { name: /Pedir ajuste/ }));
+    await waitFor(() => expect(review).toHaveBeenCalledWith(expect.objectContaining({
+      decision: 'adjust', comment: 'Faz o GIF nesse, com os logos maiores', cover_path: 'items/t01/v1/estilo3.png',
+    })));
+  });
+
   it('na primeira versão não há botão de lado a lado', async () => {
     render(<BotReviewQueue api={api()} currentUser="Victor" page="linkedin" />);
     const article = await openCard('As 10 ferramentas da Playbook');

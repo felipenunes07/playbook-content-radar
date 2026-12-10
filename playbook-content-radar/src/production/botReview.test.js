@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
   versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
-  materialTrack, phaseHint, wordDiff, kindLabel, downloadHref, feedFold, versionPosts, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
+  materialTrack, phaseHint, wordDiff, kindLabel, downloadHref, feedFold, versionPosts, linkedinMedia, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
 } from './botReview.js';
 
 describe('links e embeds', () => {
@@ -572,5 +572,22 @@ describe('versionPosts: as versões de um post para pôr lado a lado', () => {
     expect(versionPosts({ version: 1, caption: 'x' }, [])).toEqual([]);
     expect(versionPosts(item, [{ version: 3, snapshot: { caption: 'copy 3' } }])).toEqual([]);
     expect(versionPosts(null, [])).toEqual([]);
+  });
+});
+
+describe('linkedinMedia: o que a prévia do post mostra', () => {
+  const opt = (n) => ({ kind: 'image', role: 'cover_option', path: `items/t/v1/estilo${n}.png`, order: n });
+  const gif = { kind: 'image', path: 'items/t/v1/post.gif', order: 0 };
+
+  it('com GIF, mostra o GIF mesmo com estilo escolhido', () => {
+    expect(linkedinMedia([opt(1), opt(2), gif], opt(2).path)).toEqual([gif]);
+  });
+  it('sem GIF, mostra o estilo escolhido; sem escolha, o primeiro', () => {
+    expect(linkedinMedia([opt(1), opt(2)], opt(2).path)).toEqual([opt(2)]);
+    expect(linkedinMedia([opt(2), opt(1)], null)).toEqual([opt(1)]);
+  });
+  it('sem nada, vazio', () => {
+    expect(linkedinMedia([], null)).toEqual([]);
+    expect(linkedinMedia(null, null)).toEqual([]);
   });
 });
