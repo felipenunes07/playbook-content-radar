@@ -1685,3 +1685,60 @@ it('o detalhe do vídeo diz o que tira ele da fase atual', async () => {
   const article = await openCard('R03 reels');
   expect(within(article).getByText(/Aprovar leva para o Material\. Pedir ajuste manda de volta ao Reels Editor/)).toBeInTheDocument();
 });
+
+describe('página Transacional (post do LinkedIn)', () => {
+  const POST = '55555555-5555-4555-8555-555555555555';
+  const COPY = 'Essas são as 10 ferramentas que mais usamos aqui na Playbook Lab.';
+  const post = card({
+    id: POST, code: 'T01', content_kind: 'post_linkedin', origin_bot: 'Post LinkedIn', title: 'As 10 ferramentas da Playbook',
+    platform: 'LinkedIn', version: 1, media_kind: 'image', media_count: 1, cover_url: 'https://signed/t01.gif', review_count: 0,
+  });
+  const api = (over = {}) => fakeApi({
+    list: vi.fn(async () => ({ ok: true, items: [post], facets: { counts: { 'Aguardando Victor': 1 }, total: 1, origin_bots: ['Post LinkedIn'], platforms: ['LinkedIn'], content_kinds: ['post_linkedin'] } })),
+    get: vi.fn(async () => detail({ ...post, caption: COPY, attachments: [{ kind: 'image', provider: 'storage', path: 'items/t01/v1/gif.gif', order: 0, signed_url: 'https://signed/t01.gif' }] })),
+    ...over,
+  });
+
+  it('pede só os posts do LinkedIn, sem as abas do Reels e sem os filtros de tipo', async () => {
+    const a = api();
+    render(<BotReviewQueue api={a} currentUser="Victor" page="linkedin" />);
+    expect(await screen.findByRole('heading', { name: 'Transacional' })).toBeInTheDocument();
+    await waitFor(() => expect(a.list).toHaveBeenCalledWith({ status: 'Aguardando Victor', content_kind: 'post_linkedin' }));
+    const tabs = within(screen.getByRole('navigation', { name: 'Status' }));
+    expect(tabs.queryByRole('button', { name: /Gravação|Edição|Material/ })).not.toBeInTheDocument();
+    expect(tabs.getByRole('button', { name: /Aprovado/ })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Tipo')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Mandar referência/ })).not.toBeInTheDocument();
+  });
+
+  it('o detalhe mostra a copy (sem roteiro) com o botão de copiar', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.assign(navigator, { clipboard: { writeText } });
+    render(<BotReviewQueue api={api()} currentUser="Victor" page="linkedin" />);
+    const article = await openCard('As 10 ferramentas da Playbook');
+    expect(within(article).getByText('Copy do post')).toBeInTheDocument();
+    expect(within(article).queryByText('Roteiro')).not.toBeInTheDocument();
+    fireEvent.click(within(article).getByRole('button', { name: 'Copiar a copy' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(COPY));
+    expect(await within(article).findByRole('button', { name: 'Copiado' })).toBeInTheDocument();
+    expect(within(article).getByRole('link', { name: /Baixar o GIF/ })).toHaveAttribute('href', 'https://signed/t01.gif');
+  });
+});
+
+describe('página Transacional: referências do LinkedIn', () => {
+  it('o botão do topo abre o painel das referências salvas', async () => {
+    const refs = { list: vi.fn(async () => [{ id: '1', url: 'https://www.linkedin.com/in/zane-czepek/', tipo: 'perfil', nome: 'Zane Czepek', observacao: null, ativo: true, adicionado_por: 'Felipe', created_at: '2026-12-09T10:00:00Z' }]), add: vi.fn(), update: vi.fn() };
+    const api = fakeApi({ list: vi.fn(async () => ({ ok: true, items: [], facets: { counts: {}, total: 0, origin_bots: [], platforms: [], content_kinds: [] } })) });
+    render(<BotReviewQueue api={api} currentUser="Victor" page="linkedin" linkedinRefsApi={refs} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Referências do LinkedIn/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Referências do LinkedIn' });
+    expect(await within(dialog).findByText('Zane Czepek')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Link do LinkedIn')).toBeInTheDocument();
+  });
+
+  it('a Revisão dos bots não tem esse botão', async () => {
+    render(<BotReviewQueue api={fakeApi()} currentUser="Victor" linkedinRefsApi={{ list: vi.fn(async () => []) }} />);
+    await screen.findByText('R03 reels');
+    expect(screen.queryByRole('button', { name: /Referências do LinkedIn/ })).not.toBeInTheDocument();
+  });
+});

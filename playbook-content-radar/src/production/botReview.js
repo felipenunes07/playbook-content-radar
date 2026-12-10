@@ -9,7 +9,11 @@ export const KIND_LABELS = {
   carrossel: 'Carrossel',
   post_tweet: 'Post tweet',
   video_longo: 'Vídeo longo',
+  post_linkedin: 'Post LinkedIn',
 };
+
+/** Post transacional do LinkedIn: página própria (Transacional), decisão vai direto ao bot dono. */
+export const LINKEDIN_KIND = 'post_linkedin';
 
 export const kindLabel = (kind) => KIND_LABELS[kind] || kind || 'Conteúdo';
 
@@ -319,6 +323,19 @@ export function fileSizeLabel(bytes) {
 
 export const mediaSrc = (a) => a?.signed_url || safeHref(a?.url) || null;
 
+/**
+ * Link para baixar a mídia (o GIF do post do LinkedIn). O link assinado do
+ * Supabase aceita download=<nome>, que faz o navegador salvar em vez de abrir;
+ * link de fora fica como está.
+ */
+export function downloadHref(a, code = '') {
+  const src = mediaSrc(a);
+  if (!src || !a?.signed_url || !src.includes('/storage/v1/object/sign/')) return src;
+  const file = String(a.path || '').split('/').pop() || 'arquivo';
+  const name = code ? `${code}-${file}` : file;
+  return `${src}${src.includes('?') ? '&' : '?'}download=${encodeURIComponent(name)}`;
+}
+
 // ─── "o que mudou" ──────────────────────────────────────────────────────────
 
 const mediaKey = (list) => JSON.stringify(sortMedia(list).map((a) => a.path || a.url || ''));
@@ -460,7 +477,9 @@ export function nextStep(item) {
       if (progress?.status === 'em_producao') return `${bot} está fazendo a v${item.version + 1}`;
       if (progress?.status === 'recebido') return `${bot} recebeu; falta começar a v${item.version + 1}`;
       return `Esperando ${bot} ler o ajuste`;
-    case 'Aprovado': return item.content_kind === 'roteiro' ? null : 'Esperando o Social Media agendar';
+    case 'Aprovado':
+      if (item.content_kind === LINKEDIN_KIND) return 'Pronto para postar no LinkedIn';
+      return item.content_kind === 'roteiro' ? null : 'Esperando o Social Media agendar';
     case 'Agendado': return 'Esperando publicar';
     default: return null;
   }
@@ -475,6 +494,11 @@ export function decisionToast(decision, item, when = new Date(), notified = null
   const bot = item.origin_bot || 'o bot';
   const at = hourOf(when);
   const now = (who) => notified?.[who] === true;
+  if (item.content_kind === LINKEDIN_KIND) {
+    if (decision === 'approve') return `${code}Aprovado às ${at}. Pronto para postar: copie a copy e baixe o GIF aqui mesmo.`;
+    if (decision === 'adjust' && now(bot)) return `${code}Ajuste enviado às ${at}. O ${bot} foi avisado agora e vai refazer; a versão nova aparece aqui.`;
+    if (decision === 'reject' && now(bot)) return `${code}Reprovado às ${at}. O ${bot} foi avisado agora e guarda o motivo para os próximos.`;
+  }
   if (decision === 'adjust' && now('Showrunner')) {
     const who = bot === 'Showrunner' ? 'já vai refazer' : `passa para o ${bot} refazer`;
     return `${code}Ajuste enviado às ${at}. O Showrunner foi avisado agora e ${who}; a linha do tempo mostra quando ele pegar.`;

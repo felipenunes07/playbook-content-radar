@@ -419,6 +419,7 @@
 /* edição do texto no próprio bloco (06/12). Prefixo para vencer o ipw-* no build. */
 .idea-production-workspace.brq .brq-text-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .idea-production-workspace.brq .brq-text-head>span{display:inline-flex;align-items:center;gap:5px;color:#7b899b;font-size:10px;font-weight:850;letter-spacing:.07em;text-transform:uppercase}
+.idea-production-workspace.brq .brq-text-head>span{margin-right:auto}
 .idea-production-workspace.brq .brq-edit-start{display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:0 10px;border:1px solid var(--linkedin-light-gray);border-radius:8px;background:#fff;color:var(--linkedin-blue);font:inherit;font-size:12px;font-weight:800;cursor:pointer}
 .idea-production-workspace.brq .brq-edit-start:hover{border-color:var(--linkedin-blue);background:var(--linkedin-blue-light)}
 .idea-production-workspace.brq .brq-edit-start:focus-visible{outline:2px solid var(--linkedin-blue);outline-offset:2px}
@@ -761,3 +762,4 @@
 .idea-production-workspace.brq .brq-reference-play{position:absolute;right:4px;bottom:4px;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:rgba(0,0,0,.45);color:#fff}
 .idea-production-workspace.brq .brq-phase-hint{display:flex;align-items:flex-start;gap:6px;max-width:760px;margin:8px 0 4px;color:#475569;font-size:12.5px;line-height:1.45}
 .idea-production-workspace.brq .brq-phase-hint svg{flex:none;margin-top:2px;color:var(--linkedin-blue)}
+.idea-production-workspace.brq .brq-downloads{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}

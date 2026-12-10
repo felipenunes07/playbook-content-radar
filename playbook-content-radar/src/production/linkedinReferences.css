@@ -1,0 +1,111 @@
+/* Referências do LinkedIn (modal da página Transacional). Cores nas variáveis
+   --lir-*; o tema escuro troca só as variáveis (fim do arquivo). */
+
+.lir {
+  --lir-panel: #fff;
+  --lir-panel-2: #f6f8fb;
+  --lir-line: #e3e8ef;
+  --lir-ink: #142033;
+  --lir-ink-2: #3d4f66;
+  --lir-muted: #6b7b8f;
+  --lir-accent: #0a66c2;
+  --lir-accent-bg: #e8f2fc;
+  --lir-amber: #a5600a;
+  --lir-amber-bg: #fdf3e3;
+  --lir-red: #c8372b;
+  display: grid;
+  gap: 16px;
+  padding: 26px 26px 24px;
+  color: var(--lir-ink);
+}
+.lir h2 { margin: 0; padding-right: 40px; font-size: 20px; font-weight: 700; }
+.lir-intro { margin: 0; max-width: 760px; color: var(--lir-muted); font-size: 13px; line-height: 1.5; }
+
+.lir-form {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr) auto;
+  gap: 10px;
+  align-items: end;
+  padding: 14px;
+  border: 1px solid var(--lir-line);
+  border-radius: 12px;
+  background: var(--lir-panel-2);
+}
+.lir-field { display: grid; gap: 5px; min-width: 0; }
+.lir-field span { color: var(--lir-muted); font-size: 11px; font-weight: 700; }
+.lir-field input {
+  min-height: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--lir-line);
+  border-radius: 8px;
+  background: var(--lir-panel);
+  color: var(--lir-ink);
+  font: inherit;
+  font-size: 13px;
+}
+.lir-field input:focus-visible { outline: 2px solid var(--lir-accent); outline-offset: 1px; border-color: var(--lir-accent); }
+.lir-save { min-height: 38px; white-space: nowrap; }
+.lir-error { grid-column: 1 / -1; margin: 0; color: var(--lir-red); font-size: 12.5px; font-weight: 600; }
+.lir-muted, .lir-count { margin: 0; color: var(--lir-muted); font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; }
+
+.lir-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+.lir-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  padding: 14px;
+  border: 1px solid var(--lir-line);
+  border-radius: 12px;
+  background: var(--lir-panel);
+}
+.lir-row.is-paused { background: var(--lir-panel-2); }
+.lir-row.is-paused .lir-body { opacity: .7; }
+.lir-icon {
+  display: grid; place-items: center;
+  width: 32px; height: 32px;
+  border-radius: 9px;
+  background: var(--lir-accent-bg);
+  color: var(--lir-accent);
+}
+.lir-body { display: grid; gap: 3px; min-width: 0; }
+.lir-body strong { font-size: 14px; overflow-wrap: anywhere; }
+.lir-body a { display: inline-flex; align-items: center; gap: 4px; width: fit-content; max-width: 100%; color: var(--lir-accent); font-size: 12.5px; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.lir-body a:hover { text-decoration: underline; }
+.lir-body p { margin: 4px 0 0; color: var(--lir-ink-2); font-size: 13px; line-height: 1.45; }
+.lir-body small { margin-top: 4px; color: var(--lir-muted); font-size: 11.5px; }
+.lir-side { display: grid; justify-items: end; gap: 6px; }
+.lir-tag { padding: 2px 8px; border-radius: 999px; background: var(--lir-amber-bg); color: var(--lir-amber); font-size: 11px; font-weight: 700; }
+.lir-toggle {
+  display: inline-flex; align-items: center; gap: 5px;
+  min-height: 30px; padding: 0 10px;
+  border: 1px solid var(--lir-line);
+  border-radius: 8px;
+  background: var(--lir-panel);
+  color: var(--lir-ink-2);
+  font: inherit; font-size: 12px; font-weight: 700;
+  cursor: pointer;
+}
+.lir-toggle:hover { border-color: var(--lir-accent); color: var(--lir-accent); }
+.lir-toggle:disabled { opacity: .6; cursor: default; }
+
+@media (max-width: 860px) {
+  .lir { padding: 22px 16px 18px; }
+  .lir-form { grid-template-columns: 1fr; }
+  .lir-list { grid-template-columns: 1fr; }
+}
+
+/* ─── tema escuro ─── */
+.app-shell.theme-dark .lir {
+  --lir-panel: var(--cl-panel);
+  --lir-panel-2: var(--cl-panel-2);
+  --lir-line: var(--cl-line);
+  --lir-ink: var(--cl-text);
+  --lir-ink-2: var(--cl-text-2);
+  --lir-muted: var(--cl-muted);
+  --lir-accent: var(--cl-accent);
+  --lir-accent-bg: var(--cl-accent-bg);
+  --lir-amber: #fbbf24;
+  --lir-amber-bg: rgba(251, 191, 36, 0.12);
+  --lir-red: #f87171;
+}

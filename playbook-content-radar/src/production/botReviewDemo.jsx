@@ -11,6 +11,7 @@ import React from 'react';
 import { RoomApiError } from './productionRoomApi.js';
 import { DERIVATIVE_BOTS, handleRoom, RECORDING_BOT, RECORDING_KIND } from '../../supabase/functions/_shared/productionRoom.ts';
 import { TEAM_MEMBERS } from '../teamConfig.js';
+import { createLinkedinReferencesApi, parseLinkedinLink, sortReferences } from './linkedinReferences.js';
 
 // Vídeo de exemplo público (MDN, licença CC0).
 const MP4 = 'https://developer.mozilla.org/shared-assets/videos/flower.mp4';
@@ -54,6 +55,8 @@ const ids = {
   r03tweet: '77777777-7777-4777-8777-777777777777',
   roteiro05: '88888888-8888-4888-8888-888888888888',
   leadMagnet: '99999999-9999-4999-8999-999999999990',
+  transacional: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+  transacional2: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
 };
 
 const ago = (h) => new Date(Date.now() - h * 3600_000).toISOString();
@@ -104,6 +107,22 @@ function seed() {
       caption: '3 atalhos do Claude Code que economizam meu dia.',
       source_links: [{ url: 'https://docs.claude.com/pt-BR/docs/claude-code/overview', label: 'Documentação' }], inspiration: [{ url: 'https://www.instagram.com/reel/DgfFWcCMSXX/', platform: 'Instagram', posted_at: '2026-12-01', views: 96000, creator: 'nateherkai' }],
       attachments: [],
+    },
+    {
+      id: ids.transacional, code: 'T01', content_kind: 'post_linkedin', origin_bot: 'Post LinkedIn', title: 'As 10 ferramentas da Playbook Lab',
+      status: 'Aguardando Victor', platform: 'LinkedIn', version: 1, publish_date: null, created_at: ago(1), updated_at: ago(1), parent_id: null,
+      script: null,
+      caption: 'Essas são as 10 ferramentas que mais usamos aqui na Playbook Lab.\nCom elas mantemos a agência enxuta e extremamente produtiva.\n\n↳ Claude\nÉ o cérebro da operação. Todo mundo no time usa, independente da área.\n\n↳ n8n\nUsamos pra entregar a maioria dos projetos para clientes.\n\n↳ Supabase\nQuando uma ideia precisa virar app interno, dashboard ou base de dados.\n\nTem alguma outra ferramenta que eu deveria estar usando? Comenta aí.',
+      source_links: [], inspiration: [],
+      attachments: [stored('items/t01/v1/ferramentas.gif', GIF, { kind: 'image', mime: 'image/gif', order: 0, width: 1080, height: 1080 })],
+    },
+    {
+      id: ids.transacional2, code: 'T02', content_kind: 'post_linkedin', origin_bot: 'Post LinkedIn', title: 'Second Brain em 4 camadas',
+      status: 'Aprovado', platform: 'LinkedIn', version: 2, publish_date: null, created_at: ago(30), updated_at: ago(6), parent_id: null,
+      script: null,
+      caption: 'Meu maior problema com o Claude era a falta de contexto entre as sessões.\n\nHoje eu enxergo o Second Brain em 4 camadas:\n\n1. CLAUDE.md → DNA\n2. Memória → percepção\n3. Skills + rotinas → ação\n4. Conectores + MCPs → integração',
+      source_links: [], inspiration: [],
+      attachments: [stored('items/t02/v2/camadas.gif', GIF, { kind: 'image', mime: 'image/gif', order: 0, width: 1080, height: 1080 })],
     },
     {
       id: ids.carrossel, code: 'C12', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C12 - Cursor 3 em 7 slides',
@@ -360,7 +379,7 @@ export function createDemoRoomApi() {
     },
     async createSignedUploadUrl(path) { return { signedUrl: `demo://upload/${path}`, token: 'demo' }; },
     async statObject(path) { return uploaded[path] ? { size: uploaded[path].size, mime: uploaded[path].mime } : null; },
-    webhooks: Object.fromEntries([...Object.values(DERIVATIVE_BOTS), RECORDING_BOT, 'Showrunner', 'Social Media'].map((bot) => [bot, { url: 'https://demo.invalid/rotina', secret: 'demo' }])),
+    webhooks: Object.fromEntries([...Object.values(DERIVATIVE_BOTS), RECORDING_BOT, 'Showrunner', 'Social Media', 'Post LinkedIn'].map((bot) => [bot, { url: 'https://demo.invalid/rotina', secret: 'demo' }])),
     async postWebhook() { return { status: 200 }; },
     warn() {},
     // Mesmas regras de edit_content_text.
@@ -466,8 +485,33 @@ export function createDemoRoomApi() {
 }
 
 /** Abre o app completo (menu lateral, perfil) na Revisão dos bots, com a API falsa. */
+// Referências do LinkedIn da página Transacional, em memória (mesmas regras do link).
+export function createDemoLinkedinRefsApi() {
+  let rows = [
+    { id: 'lir-1', url: 'https://www.linkedin.com/in/zane-czepek/', tipo: 'perfil', nome: 'Zane Czepek', observacao: 'Listas de ferramentas com logo, ganchos com número.', ativo: true, adicionado_por: 'Felipe', created_at: ago(30) },
+    { id: 'lir-2', url: 'https://www.linkedin.com/posts/fulano_stack-de-skills-activity-7400000000000000000-AbCd', tipo: 'post', nome: null, observacao: 'Formato do stack de skills em lista.', ativo: true, adicionado_por: 'Victor', created_at: ago(50) },
+    { id: 'lir-3', url: 'https://www.linkedin.com/company/tracionei/', tipo: 'perfil', nome: 'Tracionei', observacao: null, ativo: false, adicionado_por: 'Felipe', created_at: ago(200) },
+  ];
+  const real = createLinkedinReferencesApi({});
+  return {
+    list: async () => sortReferences(rows),
+    add: async ({ link, nome, observacao, adicionadoPor }) => {
+      const parsed = parseLinkedinLink(link);
+      if (!parsed) return real.add({ link }); // mesma mensagem de erro do app
+      if (rows.some((r) => r.url === parsed.url)) throw new Error('Esse link já está salvo.');
+      const row = { id: `lir-${rows.length + 1}`, ...parsed, nome: nome?.trim() || null, observacao: observacao?.trim() || null, ativo: true, adicionado_por: adicionadoPor, created_at: new Date().toISOString() };
+      rows = [row, ...rows];
+      return row;
+    },
+    update: async (id, patch) => {
+      rows = rows.map((r) => (r.id === id ? { ...r, ...patch } : r));
+      return rows.find((r) => r.id === id);
+    },
+  };
+}
+
 export function renderBotReviewDemo(root, App) {
   const param = new URLSearchParams(window.location.search).get('user');
   const user = TEAM_MEMBERS.includes(param) ? param : 'Victor';
-  root.render(<App roomApiOverride={createDemoRoomApi()} initialUser={user} />);
+  root.render(<App roomApiOverride={createDemoRoomApi()} linkedinRefsApiOverride={createDemoLinkedinRefsApi()} initialUser={user} />);
 }

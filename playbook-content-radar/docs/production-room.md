@@ -59,6 +59,16 @@ O vídeo sai do bucket 30 dias depois de o Reels editado ficar Published ou Repr
 
 Migração: `supabase/migrations/20261207130000_gravacao_do_victor.sql` (coluna `recording_path`, função `request_recording_edit`, `video/quicktime` no bucket). Prova: `supabase/tests/sql/90_prova_gravacao.sql`.
 
+## Página Transacional (post do LinkedIn)
+
+Item próprio no menu lateral, abaixo de Lead Magnet. É a mesma tela da revisão, presa ao `content_kind` `post_linkedin` (o post transacional que o bot **Post LinkedIn** faz com copy e GIF a partir dos temas do Felipe):
+
+- A `list` com `content_kind: "post_linkedin"` traz e conta só esses posts; sem esse filtro (a Revisão dos bots), eles ficam de fora da lista e das contagens.
+- Só as abas de status (sem Gravação, Edição e Material) e sem os filtros de tipo, bot e plataforma.
+- O detalhe mostra a copy com **Copiar** e o GIF com **Baixar** (o link assinado ganha `download=`, e o navegador salva em vez de abrir).
+- Decisão: acorda só o bot dono do post (`decisao_do_victor`), nunca o Showrunner nem o Social Media.
+- **Referências do LinkedIn** (botão no topo): links de perfis e posts para o bot ler toda semana, na tabela `linkedin_references`, gravados direto pela chave pública como a `reference_creators`. Regras em production-inbox.md, "Post transacional do LinkedIn".
+
 ## Prévia na tela
 
 - mp4: player com controles (`<video controls playsInline>`).
