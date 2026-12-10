@@ -302,7 +302,7 @@ Deno.serve(async (request) => {
   try {
     const keys = botKeysFromEnv(Deno.env.toObject(), (message) => console.warn(message));
     const result = await handleInbox(
-      { method: request.method, botKey: request.headers.get('x-bot-key'), body: await request.text() },
+      { method: request.method, botKey: request.headers.get('x-bot-key'), body: new Uint8Array(await request.arrayBuffer()) },
       deps(keys),
     );
     if (result.status >= 500) console.error('production-inbox:', result.body);

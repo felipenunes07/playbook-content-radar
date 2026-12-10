@@ -21,6 +21,7 @@ x-bot-key: <chave do bot>
 - Uma chave por bot. O nome do bot (`origin_bot`) vem da chave, nunca do corpo.
 - Sem chave ou com chave errada a resposta é `401`.
 - Corpo: JSON com `action` e os campos da ação. Máximo de 512 KB.
+- Acento: mande o corpo em UTF-8. No Windows, `curl -d '{...}'` manda em Windows-1252, e o hub converte sozinho. Para texto longo, grave o JSON num arquivo UTF-8 e use `--data-binary @corpo.json`.
 - Nos exemplos abaixo, `$INBOX` é a URL e `$BOT_KEY` é a chave do bot.
 
 ## Como um item é identificado

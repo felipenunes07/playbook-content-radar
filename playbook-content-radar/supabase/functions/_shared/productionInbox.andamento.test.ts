@@ -19,7 +19,7 @@ function fakeDeps(dbError?: { code: string; message: string }) {
     },
   } as Partial<InboxDeps> as InboxDeps;
   const call = (body: unknown) => handleInbox({ method: 'POST', botKey: KEY, body: JSON.stringify(body) }, deps);
-  return { call, calls };
+  return { call, calls, deps };
 }
 
 const base = { action: 'set_progress', code: 'R07', content_kind: 'reels_editado' };
@@ -69,5 +69,24 @@ describe('set_progress', () => {
     const res = await fakeDeps({ code: 'XX000', message: 'segredo' }).call({ ...base, status: 'recebido' });
     expect(res.status).toBe(500);
     expect(JSON.stringify(res.body)).not.toMatch(/segredo/);
+  });
+});
+
+// No Windows, `curl -d '{...}'` manda o JSON na página de código do sistema
+// (Windows-1252): "ó" sai como o byte 0xF3, que não é UTF-8 e virava "�" no banco.
+describe('corpo com acento', () => {
+  const message = 'Trocando só a legenda; vídeo igual, ação ok';
+  const json = JSON.stringify({ ...base, status: 'em_producao', message });
+  const latin: Record<string, number> = { ó: 0xf3, í: 0xed, ç: 0xe7, ã: 0xe3 };
+  const cp1252 = Uint8Array.from([...json].map((ch) => latin[ch] ?? ch.charCodeAt(0)));
+
+  it.each([
+    ['UTF-8', new TextEncoder().encode(json)],
+    ['Windows-1252, como manda o curl -d no Windows', cp1252],
+  ])('grava o acento certo quando o corpo chega em %s', async (_, bytes) => {
+    const { calls, deps } = fakeDeps();
+    const res = await handleInbox({ method: 'POST', botKey: KEY, body: bytes }, deps);
+    expect(res.status).toBe(201);
+    expect(calls[0].message).toBe(message);
   });
 });
