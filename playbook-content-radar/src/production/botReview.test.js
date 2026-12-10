@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
   versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
-  materialTrack, phaseHint, wordDiff, kindLabel, downloadHref, feedFold, versionPosts, linkedinMedia, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
+  materialTrack, phaseHint, wordDiff, kindLabel, downloadHref, feedFold, versionPosts, linkedinMedia, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
 } from './botReview.js';
 
 describe('links e embeds', () => {
@@ -589,5 +589,35 @@ describe('linkedinMedia: o que a prévia do post mostra', () => {
   it('sem nada, vazio', () => {
     expect(linkedinMedia([], null)).toEqual([]);
     expect(linkedinMedia(null, null)).toEqual([]);
+  });
+});
+
+describe('pontos marcados na imagem', () => {
+  const rect = { left: 100, top: 50, width: 200, height: 400 };
+
+  it('pinPoint dá a posição em % da largura e da altura, presa entre 0 e 100', () => {
+    expect(pinPoint(rect, 150, 250)).toEqual({ x: 25, y: 50 });
+    expect(pinPoint(rect, 0, 9999)).toEqual({ x: 0, y: 100 });
+    expect(pinPoint({ left: 0, top: 0, width: 0, height: 0 }, 10, 10)).toEqual({ x: 0, y: 0 });
+  });
+
+  it('pinsComment escreve cada ponto numerado, com onde fica e o que mudar', () => {
+    const text = pinsComment([{ x: 25, y: 50, text: ' Logo maior ' }, { x: 80, y: 10, text: '' }], 'no estilo 2');
+    expect(text).toBe([
+      'Pontos marcados na imagem (no estilo 2). A posição é em % da largura (x) e da altura (y), contando do canto de cima à esquerda:',
+      '1. x 25%, y 50%: Logo maior',
+      '2. x 80%, y 10%: olhe este ponto',
+    ].join('\n'));
+    expect(pinsComment([], 'no GIF')).toBe('');
+  });
+
+  it('joinComment junta os pedaços que têm texto, com uma linha em branco entre eles', () => {
+    expect(joinComment(' a ', '', null, 'b')).toBe('a\n\nb');
+    expect(joinComment('', null)).toBe('');
+  });
+
+  it('os pedidos prontos dizem ao bot o que fazer', () => {
+    expect(gifComment(3)).toBe('Faça o GIF animado no estilo 3.');
+    expect(VARIATIONS_COMMENT).toMatch(/outras variações para este mesmo post/);
   });
 });

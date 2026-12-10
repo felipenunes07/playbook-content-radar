@@ -1793,6 +1793,67 @@ describe('página Transacional (post do LinkedIn)', () => {
     })));
   });
 
+  describe('estilos: pedidos prontos e pontos na imagem', () => {
+    const styles = [1, 2, 3, 4].map((n) => ({ kind: 'image', provider: 'storage', role: 'cover_option', path: `items/t01/v1/estilo${n}.png`, order: n, signed_url: `https://signed/estilo${n}.png` }));
+    const open = async () => {
+      const review = vi.fn(async () => ({ ok: true, notified: { 'Post LinkedIn': true } }));
+      const get = vi.fn(async () => detail({ ...post, caption: COPY, attachments: styles }));
+      render(<BotReviewQueue api={api({ get, review })} currentUser="Victor" page="linkedin" />);
+      const article = await openCard('As 10 ferramentas da Playbook');
+      return { article, review };
+    };
+
+    it('"Fazer o GIF neste estilo" só libera com estilo escolhido e manda o pedido pronto', async () => {
+      const { article, review } = await open();
+      const make = within(article).getByRole('button', { name: /Fazer o GIF neste estilo/ });
+      expect(make).toBeDisabled();
+      fireEvent.click(within(article).getByRole('button', { name: 'Usar a opção 2 como estilo' }));
+      fireEvent.click(make);
+      await waitFor(() => expect(review).toHaveBeenCalledWith(expect.objectContaining({
+        decision: 'adjust', comment: 'Faça o GIF animado no estilo 2.', cover_path: 'items/t01/v1/estilo2.png',
+      })));
+    });
+
+    it('"Pedir outras variações" manda o ajuste sem estilo, com o que foi escrito junto', async () => {
+      const { article, review } = await open();
+      fireEvent.change(within(article).getByLabelText('Comentário para o bot'), { target: { value: 'Mais claro' } });
+      fireEvent.click(within(article).getByRole('button', { name: /Pedir outras variações/ }));
+      await waitFor(() => expect(review).toHaveBeenCalled());
+      const sent = review.mock.calls[0][0];
+      expect(sent.decision).toBe('adjust');
+      expect(sent.cover_path).toBeUndefined();
+      expect(sent.comment).toMatch(/^Não gostei de nenhum estilo\. Faça outras variações para este mesmo post/);
+      expect(sent.comment).toMatch(/Mais claro$/);
+    });
+
+    it('marcar na imagem: o clique vira um ponto numerado e vai no ajuste com a posição e o comentário', async () => {
+      const { article, review } = await open();
+      fireEvent.click(within(article).getByRole('button', { name: 'Usar a opção 3 como estilo' }));
+      fireEvent.click(within(article).getByRole('button', { name: /Marcar na imagem/ }));
+      const target = within(article).getByRole('button', { name: 'Marcar um ponto na imagem' });
+      target.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 400, right: 200, bottom: 400 });
+      fireEvent.click(target, { clientX: 50, clientY: 300 });
+      const pins = within(article).getByRole('region', { name: 'Pontos marcados' });
+      fireEvent.change(within(pins).getByLabelText('O que mudar no ponto 1'), { target: { value: 'Logo maior aqui' } });
+      const adjust = within(article).getByRole('button', { name: /Pedir ajuste/ });
+      expect(adjust).not.toBeDisabled();
+      fireEvent.click(adjust);
+      await waitFor(() => expect(review).toHaveBeenCalled());
+      const sent = review.mock.calls[0][0];
+      expect(sent.cover_path).toBe('items/t01/v1/estilo3.png');
+      expect(sent.comment).toMatch(/Pontos marcados na imagem \(no estilo 3\)/);
+      expect(sent.comment).toMatch(/1\. x 25%, y 75%: Logo maior aqui/);
+    });
+
+    it('tirar o ponto some com ele', async () => {
+      const { article } = await open();
+      fireEvent.click(within(article).getByRole('button', { name: /Marcar na imagem/ }));
+      fireEvent.click(within(article).getByRole('button', { name: 'Marcar um ponto na imagem' }), { clientX: 1, clientY: 1 });
+      fireEvent.click(within(article).getByRole('button', { name: 'Tirar o ponto 1' }));
+      expect(within(article).queryByRole('region', { name: 'Pontos marcados' })).not.toBeInTheDocument();
+    });
+  });
+
   it('na primeira versão não há botão de lado a lado', async () => {
     render(<BotReviewQueue api={api()} currentUser="Victor" page="linkedin" />);
     const article = await openCard('As 10 ferramentas da Playbook');

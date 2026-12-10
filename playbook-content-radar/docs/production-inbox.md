@@ -1111,6 +1111,14 @@ Na página Transacional as opções aparecem em **Estilo**, embaixo do post, com
 
 O aviso `decisao_do_victor` do post do LinkedIn traz a escolha: `cover_path` (o path da opção) e `style_option` (o número dela na ordem enviada: 1, 2, 3…), ou `null` nos dois quando ele não escolheu. A mesma escolha fica no `feed` (`cover_path`). No ajuste, o bot faz o GIF **no estilo escolhido**, aplica o comentário e reenvia com `upsert_item` no mesmo `code` e depois `attach_file` do GIF (`order` 0, sem `role`, `replace: true`). Com o GIF no post, a prévia passa a mostrar o GIF.
 
+Pedidos prontos da tela, todos como ajuste (`decision: "adjust"`), com o texto no `comment`:
+
+- **Fazer o GIF neste estilo**: `comment` começa com "Faça o GIF animado no estilo N." e leva o estilo em `cover_path`/`style_option`.
+- **Marcar na imagem**: o Victor clica em pontos da imagem e escreve o que mudar em cada um. O `comment` ganha o bloco "Pontos marcados na imagem (no estilo N)" ou "(no GIF)", com uma linha por ponto: `1. x 25%, y 75%: Logo maior aqui`. `x` é % da largura e `y` % da altura, a partir do canto de cima à esquerda.
+- **Pedir outras variações**: `comment` começa com "Não gostei de nenhum estilo. Faça outras variações para este mesmo post…", sem estilo escolhido. O bot manda opções novas no mesmo `code`.
+
+Aprovar com estilo escolhido e sem GIF: o bot faz o GIF nesse estilo e reenvia. Como é arquivo novo, o post volta para **Aguardando Victor** para a olhada final.
+
 ### Referências do LinkedIn (leitura semanal)
 
 Na página Transacional, o botão **Referências do LinkedIn** guarda links de perfis (pessoa ou empresa) e de posts que valem acompanhar, com o que olhar em cada um. Tabela `public.linkedin_references`: `url`, `tipo` (`perfil` ou `post`), `nome`, `observacao`, `ativo`, `adicionado_por`, `created_at`. Pausar é `ativo = false`; nada se apaga.
