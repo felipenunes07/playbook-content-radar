@@ -54,6 +54,15 @@ export const DERIVATIVE_KINDS = Object.keys(DERIVATIVE_BOTS) as DerivativeKind[]
  * request_recording_edit, migração 20261207130000).
  */
 export const RECORDING_KIND = 'reels_editado';
+
+/**
+ * Post transacional do LinkedIn (Felipe, 10/12/2026): o bot recebe o tema do
+ * Felipe, escreve a copy e faz o GIF. Tem página própria no hub (Transacional),
+ * então fica fora da lista e das contagens da Revisão dos bots, e a decisão
+ * vai direto ao bot dono: nem Showrunner nem Social Media (que agenda o Instagram).
+ */
+export const LINKEDIN_KIND = 'post_linkedin';
+const isLinkedinPost = (row: { content_kind: string | null }) => row.content_kind === LINKEDIN_KIND;
 export const RECORDING_BOT = 'Reels Editor';
 /** Tipo do vídeo -> extensão do path. O bucket bot-deliveries aceita os dois. */
 /**
@@ -1231,16 +1240,19 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
   const query = queue === RECORDING_QUEUE ? { ...plain, status: 'Aprovado', content_kind: 'roteiro' }
     : queue === MATERIAL_QUEUE ? { ...plain, status: 'Aprovado', content_kind: RECORDING_KIND }
     : queue === EDIT_QUEUE ? anyStatus : plain;
-  const [listed, facets, recordedIds, resets, materialIds] = await Promise.all([
+  const [listed, allFacets, recordedIds, resets, materialIds] = await Promise.all([
     deps.listItems(query, LIST_LIMIT), deps.facetRows(), deps.recordedItemIds(), deps.recordingResets ? deps.recordingResets() : [],
     deps.materialItemIds ? deps.materialItemIds() : [],
   ]);
   const withMaterial = new Set(materialIds);
+  // Página Transacional (content_kind post_linkedin) e Revisão dos bots não se misturam.
+  const linkedinPage = plain.content_kind === LINKEDIN_KIND;
+  const facets = allFacets.filter((r) => isLinkedinPost(r) === linkedinPage);
   const view = recordingView(facets, recordedIds, resets);
   const recorded = view.recorded;
   // Fila: só quem está nela. Aba de status: sem quem está numa fila. Todos: tudo.
   const items = listed
-    .filter((item) => !view.hidden.has(item.id))
+    .filter((item) => !view.hidden.has(item.id) && isLinkedinPost(item) === linkedinPage)
     .filter((item) => (queue ? queueOf(item, recorded) === queue : !plain.status || !queueOf(item, recorded)));
   const ids = items.map((i) => i.id);
   const [reviews, progress] = ids.length
@@ -1566,6 +1578,11 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
     saved = await deps.reviewItem(input);
   } catch (error) {
     return reviewErrorToResponse(error);
+  }
+  if (isLinkedinPost(saved)) {
+    const owner = saved.origin_bot;
+    const notified = owner ? { [owner]: await notifyBot(deps, owner, decisionPayload(saved, input)) } : {};
+    return { status: 200, body: { ok: true, item: toCard(saved, null, 0), notified } };
   }
   const events: Array<[string, BotEvent]> = [[DECISION_BOT, decisionPayload(saved, input)]];
   // Versão nova de um vídeo que já tem material (ex.: só a legenda mudou): o

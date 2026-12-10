@@ -445,3 +445,23 @@
 .app-shell.theme-dark .idea-production-workspace.brq .brq-composer-minute input { color: var(--cl-text); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-composer-minute button { background: var(--cl-panel-2); color: var(--cl-text-2); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-phase-hint { color: var(--cl-text-2); }
+
+/* Transacional: prévia do feed no tema escuro do LinkedIn. */
+.app-shell.theme-dark .idea-production-workspace.brq .lfp-col { background: var(--cl-bg); }
+.app-shell.theme-dark .idea-production-workspace.brq .lfp { background: #1b1f23; border-color: #38434f; color: rgba(255,255,255,.9); }
+.app-shell.theme-dark .idea-production-workspace.brq .lfp-head strong { color: rgba(255,255,255,.9); }
+.app-shell.theme-dark .idea-production-workspace.brq .lfp-head span,
+.app-shell.theme-dark .idea-production-workspace.brq .lfp-head small,
+.app-shell.theme-dark .idea-production-workspace.brq .lfp-text button,
+.app-shell.theme-dark .idea-production-workspace.brq .lfp-bar span { color: rgba(255,255,255,.6); }
+.app-shell.theme-dark .idea-production-workspace.brq .lfp-text.is-empty { color: rgba(255,255,255,.45); }
+.app-shell.theme-dark .idea-production-workspace.brq .lfp-bar { border-top-color: #38434f; }
+.app-shell.theme-dark .idea-production-workspace.brq .lft { background: var(--cl-panel); border-color: var(--cl-line); }
+.app-shell.theme-dark .idea-production-workspace.brq .lft h3,
+.app-shell.theme-dark .idea-production-workspace.brq .lft-facts span { color: var(--cl-muted); }
+.app-shell.theme-dark .idea-production-workspace.brq .lft-facts { border-top-color: var(--cl-line); }
+.app-shell.theme-dark .idea-production-workspace.brq .lft-facts strong { color: var(--cl-text); }
+.app-shell.theme-dark .idea-production-workspace.brq .lft-btn { background: var(--cl-panel-2); border-color: var(--cl-line); color: var(--cl-text); }
+.app-shell.theme-dark .idea-production-workspace.brq .lft-btn:hover { border-color: var(--cl-accent); color: var(--cl-accent); }
+.app-shell.theme-dark .idea-production-workspace.brq .lft-btn.is-primary { background: #0a66c2; border-color: transparent; color: #fff; }
+.app-shell.theme-dark .idea-production-workspace.brq .lft-btn.is-done { background: #0f8a55; color: #fff; }

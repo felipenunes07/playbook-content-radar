@@ -24,6 +24,7 @@ import { CURATORS, TEAM_MEMBERS } from './teamConfig.js';
 import { createProductionRoomApi } from './production/productionRoomApi.js';
 import { createIdeaRequestApi } from './production/ideaRequestApi.js';
 import { createReferencesApi } from './references/referencesApi.js';
+import { createLinkedinReferencesApi } from './production/linkedinReferences.js';
 import LinkedinIcon from './LinkedinIcon.jsx';
 import { MobileNav, NavSectionHeader, SidebarNav, navSectionsFor, useCollapsedSections } from './appNav.jsx';
 import { buildScoreContext, scoreIdea, scoreLabel } from './ideaScore.js';
@@ -37,6 +38,7 @@ const productionRoomApi = createProductionRoomApi(supabase);
 // Pedido ao bot Lead Magnet a partir de uma pauta curtida (mesma Edge Function).
 const ideaRequestApi = createIdeaRequestApi(supabase);
 const referencesApi = createReferencesApi(supabase);
+const linkedinRefsApi = createLinkedinReferencesApi(supabase);
 const ContentMetricsWorkspace = React.lazy(() => import('./contentMetrics/ContentMetricsWorkspace.jsx'));
 const PipelineBoard = React.lazy(() => import('./pipeline/PipelineBoard.jsx'));
 const NotionDevelopmentBoard = React.lazy(() => import('./notionDevelopment/NotionDevelopmentBoard.jsx'));
@@ -750,7 +752,7 @@ function getSuggestedDecision(status, score) {
 // roomApiOverride/initialUser: só o modo demonstração (?demo=bots, npm run dev) passa;
 // em produção o App é sempre montado sem eles.
 // Com eles o app abre na Revisão dos bots, com dados falsos e sem ler nem gravar no Supabase.
-function App({ roomApiOverride = null, initialUser = null }) {
+function App({ roomApiOverride = null, initialUser = null, linkedinRefsApiOverride = null }) {
   const isDemo = Boolean(roomApiOverride);
   const roomApi = roomApiOverride || productionRoomApi;
   // Atalho da página Referências: abre o roteiro que o bot entregou na Revisão dos bots.
@@ -1144,7 +1146,7 @@ function App({ roomApiOverride = null, initialUser = null }) {
 
   return (
     <div className={user
-      ? `app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${theme === 'dark' ? ' theme-dark' : ''}${view === 'bot-review' ? ' on-bot-review' : ''}${view === 'production' ? ' on-lead-magnet' : ''}${view === 'youtube-radar' ? ' on-youtube-radar' : ''}${view === 'creators' ? ' on-creators' : ''}`
+      ? `app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${theme === 'dark' ? ' theme-dark' : ''}${view === 'bot-review' || view === 'transacional' ? ' on-bot-review' : ''}${view === 'production' ? ' on-lead-magnet' : ''}${view === 'youtube-radar' ? ' on-youtube-radar' : ''}${view === 'creators' ? ' on-creators' : ''}`
       : "app-shell-centered"}>
       {user && sidebarCollapsed && (
         <button
@@ -1390,6 +1392,12 @@ function App({ roomApiOverride = null, initialUser = null }) {
             <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando revisão dos bots...</div>}>
               <BotReviewQueue key={reviewFocusId || 'fila'} api={roomApi} currentUser={user}
                 referenceApi={isDemo ? null : referencesApi} focusId={reviewFocusId} />
+            </React.Suspense>
+          )}
+          {view === 'transacional' && (
+            <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando posts do LinkedIn...</div>}>
+              <BotReviewQueue key="transacional" api={roomApi} currentUser={user} page="linkedin"
+                linkedinRefsApi={linkedinRefsApiOverride || (isDemo ? null : linkedinRefsApi)} />
             </React.Suspense>
           )}
           {view === 'new' && isAdmin(user) && (

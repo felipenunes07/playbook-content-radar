@@ -1,0 +1,121 @@
+import React, { useEffect, useState } from 'react';
+import { ExternalLink, FileText, Loader2, Pause, Play, Plus, User } from 'lucide-react';
+import { referenceLabel, sortReferences } from './linkedinReferences.js';
+import './linkedinReferences.css';
+
+// Referências do LinkedIn da página Transacional: links de perfis e posts que o
+// bot do post transacional lê toda semana para trazer ideias adaptadas à Playbook.
+
+const day = (value) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }).replace('.', '');
+};
+
+function ReferenceRow({ item, onToggle, busy }) {
+  const name = item.nome || referenceLabel(item);
+  const Icon = item.tipo === 'post' ? FileText : User;
+  return (
+    <li className={`lir-row${item.ativo ? '' : ' is-paused'}`}>
+      <span className="lir-icon" aria-hidden="true"><Icon size={15} /></span>
+      <div className="lir-body">
+        <strong>{name}</strong>
+        <a href={item.url} target="_blank" rel="noreferrer">{item.nome ? referenceLabel(item) : 'Abrir no LinkedIn'} <ExternalLink size={11} /></a>
+        {item.observacao && <p>{item.observacao}</p>}
+        <small>{item.tipo === 'post' ? 'Post' : 'Perfil'} · salvo por {item.adicionado_por || '—'}{item.created_at ? ` em ${day(item.created_at)}` : ''}</small>
+      </div>
+      <div className="lir-side">
+        {!item.ativo && <span className="lir-tag">pausada</span>}
+        <button type="button" className="lir-toggle" disabled={busy} onClick={() => onToggle(item)} aria-label={`${item.ativo ? 'Pausar' : 'Ativar'} ${name}`}>
+          {item.ativo ? <><Pause size={13} /> Pausar</> : <><Play size={13} /> Ativar</>}
+        </button>
+      </div>
+    </li>
+  );
+}
+
+export default function LinkedinReferences({ api, currentUser }) {
+  const [rows, setRows] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [form, setForm] = useState({ link: '', nome: '', observacao: '' });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    api.list()
+      .then((data) => { if (alive) setRows(data); })
+      .catch((err) => { if (alive) setLoadError(err?.message || String(err)); });
+    return () => { alive = false; };
+  }, [api]);
+
+  const field = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  const save = async (e) => {
+    e.preventDefault();
+    if (!form.link.trim()) { setError('Cole o link do LinkedIn.'); return; }
+    setSaving(true);
+    setError('');
+    try {
+      const saved = await api.add({ link: form.link.trim(), nome: form.nome, observacao: form.observacao, adicionadoPor: currentUser });
+      setRows((list) => sortReferences([saved, ...(list || [])]));
+      setForm({ link: '', nome: '', observacao: '' });
+    } catch (err) {
+      setError(err?.message || String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggle = async (item) => {
+    setBusyId(item.id);
+    try {
+      const saved = await api.update(item.id, { ativo: !item.ativo });
+      setRows((list) => sortReferences(list.map((r) => (r.id === item.id ? { ...r, ...saved } : r))));
+    } catch (err) {
+      setError(err?.message || String(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const active = (rows || []).filter((r) => r.ativo).length;
+
+  return (
+    <div className="lir">
+      <h2>Referências do LinkedIn</h2>
+      <p className="lir-intro">
+        Salve aqui o perfil de quem vale acompanhar ou um post que você gostou. Toda semana o bot do post transacional lê as referências ativas e traz ideias adaptadas para a Playbook.
+      </p>
+
+      <form className="lir-form" onSubmit={save}>
+        <label className="lir-field lir-field-link"><span>Link do LinkedIn</span>
+          <input aria-label="Link do LinkedIn" placeholder="linkedin.com/in/fulano ou o link de um post" value={form.link} onChange={field('link')} />
+        </label>
+        <label className="lir-field"><span>Nome (opcional)</span>
+          <input aria-label="Nome (opcional)" placeholder="Zane Czepek" value={form.nome} onChange={field('nome')} />
+        </label>
+        <label className="lir-field lir-field-note"><span>O que o bot deve olhar (opcional)</span>
+          <input aria-label="O que o bot deve olhar (opcional)" placeholder="Listas de ferramentas, ganchos com número…" value={form.observacao} onChange={field('observacao')} />
+        </label>
+        <button type="submit" className="ipw-primary-action lir-save" disabled={saving}>
+          {saving ? <Loader2 size={14} className="brq-spin" /> : <Plus size={14} />} Salvar referência
+        </button>
+        {error && <p className="lir-error" role="alert">{error}</p>}
+      </form>
+
+      {loadError ? (
+        <p className="lir-error" role="alert">Não consegui carregar as referências: {loadError}</p>
+      ) : rows === null ? (
+        <p className="lir-muted"><Loader2 size={14} className="brq-spin" /> Carregando…</p>
+      ) : (
+        <>
+          <p className="lir-count">{rows.length ? `${active} ${active === 1 ? 'ativa' : 'ativas'} de ${rows.length}` : 'Nenhuma referência salva ainda.'}</p>
+          <ul className="lir-list">
+            {rows.map((item) => <ReferenceRow key={item.id} item={item} onToggle={toggle} busy={busyId === item.id} />)}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}

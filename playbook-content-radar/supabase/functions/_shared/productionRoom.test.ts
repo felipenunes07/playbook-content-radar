@@ -1759,3 +1759,56 @@ describe('criador de referência no cartão e no detalhe', () => {
     expect(((await call({ action: 'list' }, d)).body.items as any[])[0].creator).toEqual({ handle: 'outro.perfil', nome: null, foto_url: null });
   });
 });
+
+describe('post transacional do LinkedIn', () => {
+  const LI = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+  const post = (over: Partial<ItemRow> = {}) => row({
+    id: LI, code: 'T01', content_kind: 'post_linkedin', origin_bot: 'Post LinkedIn', title: 'As 10 ferramentas da Playbook',
+    platform: 'LinkedIn', parent_id: null, version: 1, ...over,
+  });
+  const facet = (r: ItemRow) => ({ id: r.id, status: r.status, content_kind: r.content_kind, origin_bot: r.origin_bot, platform: r.platform, parent_id: r.parent_id, version: r.version });
+  const reels = row({ content_kind: 'carrossel', parent_id: null });
+  const HOOKS = {
+    'Post LinkedIn': { url: 'https://bots.example/rotinas/post-linkedin', secret: 'whsec_' + btoa('segredo-do-post-linkedin-05') },
+    Showrunner: { url: 'https://bots.example/rotinas/showrunner', secret: 'whsec_' + btoa('segredo-do-showrunner-0006') },
+    'Social Media': { url: 'https://bots.example/rotinas/social', secret: 'whsec_' + btoa('segredo-do-social-media-07') },
+  };
+  const urls = (deps: RoomDeps) => (deps.postWebhook as any).mock.calls.map(([url]: [string]) => url);
+
+  it('a Revisão dos bots não mostra nem conta o post do LinkedIn', async () => {
+    const deps = fakeDeps({ listItems: vi.fn(async () => [reels, post()]), facetRows: vi.fn(async () => [facet(reels), facet(post())]) });
+    const res = await call({ action: 'list', status: 'Aguardando Victor' }, deps);
+    expect((res.body.items as any[]).map((i) => i.code)).toEqual(['R03']);
+    expect((res.body.facets as any).counts).toEqual({ 'Aguardando Victor': 1 });
+    expect((res.body.facets as any).content_kinds).toEqual(['carrossel']);
+  });
+
+  it('a página Transacional mostra e conta só o post do LinkedIn', async () => {
+    const aprovado = post({ id: CHILD, code: 'T02', status: 'Aprovado' });
+    const deps = fakeDeps({
+      listItems: vi.fn(async () => [post(), aprovado]),
+      facetRows: vi.fn(async () => [facet(reels), facet(post()), facet(aprovado)]),
+    });
+    const res = await call({ action: 'list', content_kind: 'post_linkedin' }, deps);
+    expect(deps.listItems).toHaveBeenCalledWith(expect.objectContaining({ content_kind: 'post_linkedin' }), LIST_LIMIT);
+    expect((res.body.items as any[]).map((i) => i.code)).toEqual(['T01', 'T02']);
+    expect((res.body.facets as any).counts).toEqual({ 'Aguardando Victor': 1, Aprovado: 1 });
+    expect((res.body.facets as any).total).toBe(2);
+  });
+
+  it('pedir ajuste acorda o bot dono do post, não o Showrunner', async () => {
+    const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => post({ status: 'Ajustar' })) });
+    const res = await call({ action: 'review', id: LI, version: 1, decision: 'adjust', comment: 'Gancho mais curto', reviewer: 'Victor' }, deps);
+    expect(res.body.notified).toEqual({ 'Post LinkedIn': true });
+    expect(urls(deps)).toEqual([HOOKS['Post LinkedIn'].url]);
+    const body = JSON.parse((deps.postWebhook as any).mock.calls[0][1].body);
+    expect(body).toMatchObject({ event: 'decisao_do_victor', code: 'T01', content_kind: 'post_linkedin', decision: 'adjust', comment: 'Gancho mais curto' });
+  });
+
+  it('aprovar não acorda o Social Media (ele agenda o Instagram): só avisa o bot dono', async () => {
+    const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => post({ status: 'Aprovado' })) });
+    const res = await call({ action: 'review', id: LI, version: 1, decision: 'approve', comment: null, reviewer: 'Victor' }, deps);
+    expect(res.body.notified).toEqual({ 'Post LinkedIn': true });
+    expect(urls(deps)).toEqual([HOOKS['Post LinkedIn'].url]);
+  });
+});

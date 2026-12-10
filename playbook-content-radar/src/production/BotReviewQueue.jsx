@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, AlignLeft, ArrowRightCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  Bell, BellRing, Bot, Gift, Hand, Lightbulb, Maximize2, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, X, XCircle,
+  Bell, BellRing, Bookmark, Bot, Copy, Download, Globe2, MessageSquare, Repeat2, ThumbsUp, Gift, Hand, Lightbulb, Maximize2, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
@@ -16,11 +16,14 @@ import {
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
-  returnedLabel, revisionNotice,
+  returnedLabel, revisionNotice, LINKEDIN_KIND, downloadHref, feedFold,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
 import ReferenceForm from '../references/ReferenceForm.jsx';
+import LinkedinIcon from '../LinkedinIcon.jsx';
+import LinkedinReferences from './LinkedinReferences.jsx';
+import victorPhoto from '../assets/victor.png';
 
 const KIND_ICON = {
   roteiro: FileText,
@@ -29,6 +32,7 @@ const KIND_ICON = {
   carrossel: Images,
   post_tweet: FileText,
   video_longo: PlayCircle,
+  post_linkedin: LinkedinIcon,
 };
 
 const STATUS_ICON = {
@@ -166,10 +170,14 @@ function BotCard({ card, selected, onOpen, showStatus }) {
         <span className="ipw-work-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)}</span><CreatorChip creator={card.creator} />{showStatus && <StatusText status={card.status} />}</span>
         <strong>{card.title}</strong>
         <Journey journey={card.journey} status={card.status} materialReady={card.material_ready} />
+        {card.content_kind === LINKEDIN_KIND ? (
+          <small className="brq-card-hook">{(card.excerpt || '').split('\n')[0] || `v${card.version}`}</small>
+        ) : (
         <small>
           {card.origin_bot} · {card.publish_date ? `para ${formatDay(card.publish_date)}` : 'sem data'} · v{card.version} · {mediaHint(card)}
           {card.review_count > 0 && ` · ${card.review_count} ${card.review_count === 1 ? 'revisão' : 'revisões'}`}
         </small>
+        )}
         <ReturnedBadge card={card} />
         <ProgressBadge progress={card.progress} />
       </span>
@@ -1041,7 +1049,112 @@ function LinkList({ title, items, render }) {
 }
 
 // Carrossel e post tweet não têm roteiro, só legenda.
-const NO_SCRIPT_KINDS = ['carrossel', 'post_tweet'];
+const NO_SCRIPT_KINDS = ['carrossel', 'post_tweet', LINKEDIN_KIND];
+
+// Post do LinkedIn: a prévia como o post aparece no feed (foto, nome, a copy
+// cortada no "…mais" do LinkedIn e o GIF), para o Victor julgar o gancho como
+// quem rola o feed.
+function LinkedinFeedPost({ text, media }) {
+  const [open, setOpen] = useState(false);
+  const { head, folded } = feedFold(text);
+  const image = media.find((a) => a.kind === 'image');
+  const video = !image && media.find((a) => a.kind === 'video');
+  const [zoom, setZoom] = useState(false);
+  return (
+    <section className="lfp" aria-label="Como fica no LinkedIn">
+      <header className="lfp-head">
+        <img src={victorPhoto} alt="" />
+        <div>
+          <strong>Victor Baggio</strong>
+          <span>Founder, Playbook Lab</span>
+          <small>Agora · <Globe2 size={11} aria-hidden="true" /></small>
+        </div>
+      </header>
+      {text ? (
+        <p className="lfp-text">
+          {open || !folded ? text : head}
+          {folded && !open && <>{' '}<button type="button" onClick={() => setOpen(true)}>…mais</button></>}
+          {folded && open && <><br /><button type="button" onClick={() => setOpen(false)}>ver menos</button></>}
+        </p>
+      ) : <p className="lfp-text is-empty">O bot não mandou a copy.</p>}
+      {image && (
+        <button type="button" className="lfp-media" onClick={() => setZoom(true)} aria-label="Ver o GIF grande">
+          <img src={mediaSrc(image)} alt="GIF do post" />
+        </button>
+      )}
+      {video && <video className="lfp-media" src={mediaSrc(video)} controls playsInline />}
+      <footer className="lfp-bar" aria-hidden="true">
+        <span><ThumbsUp size={16} /> Gostei</span>
+        <span><MessageSquare size={16} /> Comentar</span>
+        <span><Repeat2 size={16} /> Compartilhar</span>
+        <span><Send size={16} /> Enviar</span>
+      </footer>
+      {zoom && image && (
+        <GridModal title="GIF do post" onClose={() => setZoom(false)}>
+          <img className="lfp-zoom" src={mediaSrc(image)} alt="GIF do post em tamanho grande" />
+        </GridModal>
+      )}
+    </section>
+  );
+}
+
+// Coluna ao lado da prévia: o que o Victor faz para postar.
+function LinkedinTools({ item, media, canEdit, onEdit }) {
+  const folded = feedFold(item.caption).folded;
+  return (
+    <section className="lft" aria-label="Para postar">
+      <h3>Para postar</h3>
+      <div className="lft-actions">
+        {item.caption && <CopyTextButton text={item.caption} big />}
+        <DownloadMedia media={media} code={item.code} />
+        {canEdit && (
+          <button type="button" className="lft-btn" onClick={onEdit} aria-label="Editar a copy">
+            <PenLine size={14} /> Editar a copy
+          </button>
+        )}
+      </div>
+      <ul className="lft-facts">
+        <li><span>Copy</span><strong>{(item.caption || '').length.toLocaleString('pt-BR')} caracteres</strong></li>
+        <li><span>No feed</span><strong>{folded ? 'corta no …mais' : 'aparece inteira'}</strong></li>
+        <li><span>Versão</span><strong>v{item.version}</strong></li>
+      </ul>
+    </section>
+  );
+}
+
+// Post do LinkedIn: o Victor baixa o GIF (ou a imagem) para postar.
+function DownloadMedia({ media, code }) {
+  const files = media.filter((a) => a.kind === 'image' || a.kind === 'video').map((a) => ({ a, href: downloadHref(a, code) })).filter((f) => f.href);
+  if (!files.length) return null;
+  const label = (a) => (/\.gif$/i.test(a.path || a.url || '') || a.mime === 'image/gif' ? 'GIF' : a.kind === 'video' ? 'vídeo' : 'imagem');
+  return (
+    <>
+      {files.map(({ a, href }, i) => (
+        <a key={a.path || a.url || i} className="lft-btn" href={href} download target="_blank" rel="noreferrer">
+          <Download size={14} /> Baixar {files.length > 1 ? `${label(a)} ${i + 1}` : `o ${label(a)}`}
+        </a>
+      ))}
+    </>
+  );
+}
+
+// Post do LinkedIn: o Victor copia o texto aprovado e posta.
+function CopyTextButton({ text, big = false }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return undefined;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setCopied(true); } catch { /* sem permissão: o texto continua na tela para selecionar */ }
+  };
+  return (
+    <button type="button" className={big ? `lft-btn is-primary${copied ? ' is-done' : ''}` : 'brq-edit-start'} onClick={copy} aria-label={copied ? 'Copiado' : 'Copiar a copy'}>
+      {copied ? <Check size={big ? 14 : 13} /> : <Copy size={big ? 14 : 13} />} {copied ? 'Copiado' : big ? 'Copiar a copy' : 'Copiar'}
+    </button>
+  );
+}
 
 const words = (t) => (String(t || '').trim().match(/\S+/g) || []).length;
 const countLabel = (t) => {
@@ -1096,24 +1209,27 @@ function TextEditor({ item, fields, draft, setDraft, saving, notice, onCancel, o
 
 // Roteiro e legenda aparecem sempre (Reels também), cada um com o seu "Editar"
 // no cabeçalho. Carrossel e post tweet só têm legenda.
-function TextBlocks({ item, currentUser, draft, setDraft, saving, notice, onStart, onCancel, onSave, captionOnly = false }) {
+function TextBlocks({ item, currentUser, draft, setDraft, saving, notice, onStart, onCancel, onSave, captionOnly = false, editorOnly = false }) {
   const blocked = editBlock(item, currentUser);
   const noScript = captionOnly || (NO_SCRIPT_KINDS.includes(item.content_kind) && !item.script);
   const all = [
     { key: 'script', label: 'Roteiro', icon: FileText, empty: 'Sem roteiro.' },
-    { key: 'caption', label: 'Legenda', icon: AlignLeft, empty: 'Sem legenda ainda.' },
+    item.content_kind === LINKEDIN_KIND
+      ? { key: 'caption', label: 'Copy do post', icon: AlignLeft, empty: 'O bot não mandou a copy.' }
+      : { key: 'caption', label: 'Legenda', icon: AlignLeft, empty: 'Sem legenda ainda.' },
   ].filter((f) => !(f.key === 'script' && noScript));
   const shown = all.filter((f) => item[f.key] || (!blocked && (f.key === 'caption' ? item.content_kind !== 'roteiro' : true)));
   const editing = all.filter((f) => f.key !== 'caption' || item.content_kind !== 'roteiro' || item.caption || draft?.caption);
 
   return (
     <>
-      {shown.map((f) => {
+      {!editorOnly && shown.map((f) => {
         const text = item[f.key];
         return (
           <section key={f.key} className="ipw-angle-block brq-text-block">
             <div className="brq-text-head">
               <span><f.icon size={12} /> {f.label}</span>
+              {text && f.key === 'caption' && item.content_kind === LINKEDIN_KIND && <CopyTextButton text={text} />}
               {!blocked && (
                 <button type="button" className="brq-edit-start" onClick={() => onStart(f.key)}
                   aria-label={`${text ? 'Editar' : 'Adicionar'} ${f.label.toLowerCase()}`}>
@@ -1965,6 +2081,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   // Fase Material: a tela fica só com o material, o vídeo e a legenda. Versões,
   // ajustes, linha do tempo e "voltar para edição" ficam recolhidos no fim.
   const materialPhase = Boolean(item && item.content_kind === RECORDING_KIND && 'material' in item && ['Aprovado', 'Agendado'].includes(item.status));
+  const isLinkedin = item?.content_kind === LINKEDIN_KIND;
   const backButtons = (resetFor || reopenOn) && !resetAsking && !reopenAsking && (
     <div className="brq-reset-row">
       {reopenOn && (
@@ -1989,8 +2106,30 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     </>
   );
 
+  const versionTabs = byVersion.length > 0 && (
+    <div className="brq-version-tabs">
+      <div role="group" aria-label="Versão da prévia">
+        {byVersion.map((v) => {
+          const on = v.current ? !shownOld : shownOld?.version === v.version;
+          return (
+            <button type="button" key={v.version} aria-pressed={on} className={on ? 'is-on' : ''}
+              onClick={() => setShownVersion(v.current ? null : v.version)}>
+              v{v.version}{v.current ? ' · atual' : ''}
+            </button>
+          );
+        })}
+      </div>
+      {!isLinkedin && (
+        <button type="button" className="ipw-secondary-action" onClick={() => setComparing(true)}>
+          <GitCompare size={13} /> Lado a lado
+        </button>
+      )}
+    </div>
+  );
+  const shownCaption = shownOld ? (data?.versions?.find((v) => v.version === shownOld.version)?.snapshot?.caption ?? item?.caption) : item?.caption;
+
   return (
-    <article className="ipw-inspector brq-inspector" aria-label="Detalhe do conteúdo">
+    <article className={`ipw-inspector brq-inspector${isLinkedin ? ' is-linkedin' : ''}`} aria-label="Detalhe do conteúdo">
       <header className="ipw-inspector-header">
         <div className="ipw-inspector-title">
           {item ? (
@@ -1999,11 +2138,18 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
               <h2>{item.title}</h2>
               <Journey journey={item.journey} status={item.status} materialReady={Boolean(item.material)} />
               {phaseHint(item) && <p className="brq-phase-hint"><ArrowRightCircle size={13} aria-hidden="true" /> {phaseHint(item)}</p>}
+              {isLinkedin ? (
+                <div className="ipw-source-line">
+                  <span>{item.code && <strong>{item.code}</strong>} · versão {item.version} · feito pelo {item.origin_bot}</span>
+                  <span>chegou em {formatDateTime(item.created_at)}</span>
+                </div>
+              ) : (
               <div className="ipw-source-line">
                 <span>{item.code && <strong>{item.code}</strong>} {kindLabel(item.content_kind)} · <strong>{item.origin_bot}</strong> · versão {item.version}</span>
                 <span><CalendarDays size={12} /> {item.publish_date ? `para ${formatDay(item.publish_date)}` : 'sem data sugerida'}</span>
                 <span>{item.platform || 'sem plataforma'} · chegou em {formatDateTime(item.created_at)}</span>
               </div>
+              )}
             </>
           ) : <h2>{loading ? 'Carregando…' : 'Conteúdo'}</h2>}
         </div>
@@ -2034,7 +2180,23 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       {error && <Notice tone="error" onRetry={load}>{error}</Notice>}
       {loading && !item && <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando prévia…</strong></div>}
 
-      {item && (
+      {item && isLinkedin && (
+        <div className="lfp-grid">
+          <div className="lfp-col">
+            {versionTabs}
+            <LinkedinFeedPost key={shownOld ? shownOld.version : 'atual'} text={shownCaption} media={shownOld ? shownOld.attachments : media} />
+            {!hasMedia && <Notice tone="warn">O bot ainda não enviou o GIF.</Notice>}
+          </div>
+          <div className="lfp-side">
+            <LinkedinTools item={item} media={media} canEdit={!editBlock(item, currentUser)} onEdit={() => startEdit('caption')} />
+            <WhatChanged diff={diff} sectionRef={diffRef} />
+            <Timeline events={data.timeline} item={item} />
+            <TextBlocks item={item} currentUser={currentUser} draft={draft} setDraft={setDraft} saving={saving}
+              notice={draft ? notice : null} onStart={startEdit} onCancel={cancelEdit} onSave={saveText} editorOnly />
+          </div>
+        </div>
+      )}
+      {item && !isLinkedin && (
         <div className={`ipw-editorial-grid ${hasMedia ? '' : 'is-text-only'}`}>
           {hasMedia && (
             <section className="ipw-original-pane" aria-label="Prévia">
@@ -2042,24 +2204,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
                 <strong>Prévia · Versão {shownOld ? shownOld.version : item.version}</strong>
                 <small>{shownOld ? `Você está vendo a v${shownOld.version} (anterior)` : 'Clique na imagem para ver grande'}</small>
               </div></div>
-              {byVersion.length > 0 && !materialPhase && (
-                <div className="brq-version-tabs">
-                  <div role="group" aria-label="Versão da prévia">
-                    {byVersion.map((v) => {
-                      const on = v.current ? !shownOld : shownOld?.version === v.version;
-                      return (
-                        <button type="button" key={v.version} aria-pressed={on} className={on ? 'is-on' : ''}
-                          onClick={() => setShownVersion(v.current ? null : v.version)}>
-                          v{v.version}{v.current ? ' · atual' : ''}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <button type="button" className="ipw-secondary-action" onClick={() => setComparing(true)}>
-                    <GitCompare size={13} /> Lado a lado
-                  </button>
-                </div>
-              )}
+              {!materialPhase && versionTabs}
               {shownOld
                 ? <MediaPreview attachments={shownOld.attachments} kind={item.content_kind} title={item.title} />
                 : <MediaPreview attachments={media} kind={item.content_kind} title={item.title} />}
@@ -2195,7 +2340,13 @@ function NewsBell({ api, currentUser, onOpenItem, refreshKey }) {
   );
 }
 
-export default function BotReviewQueue({ api, currentUser, referenceApi = null, focusId = null }) {
+// Página Transacional (menu lateral): a mesma revisão, presa ao post do LinkedIn
+// que o bot faz a partir dos temas do Felipe. Sem Gravação, Edição e Material
+// (isso é do Reels) e sem filtros: é um bot, um tipo, uma plataforma.
+const LINKEDIN_PAGE = 'linkedin';
+
+export default function BotReviewQueue({ api, currentUser, referenceApi = null, focusId = null, page = null, linkedinRefsApi = null }) {
+  const linkedin = page === LINKEDIN_PAGE;
   // focusId: atalho da página Referências para o roteiro que o bot entregou; abre em Todos.
   const [status, setStatus] = useState(focusId ? '' : QUEUE_STATUS);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
@@ -2208,6 +2359,7 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   const [layout, setLayoutState] = useState(readLayout);
   const [modalId, setModalId] = useState(() => (focusId && readLayout() === 'grade' ? focusId : null));
   const [referenceOpen, setReferenceOpen] = useState(false);
+  const [linkedinRefsOpen, setLinkedinRefsOpen] = useState(false);
   const latest = useRef(0);
   const focusRef = useRef(null);
 
@@ -2225,8 +2377,9 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
 
   const query = useMemo(() => {
     const base = [RECORDING_QUEUE, EDIT_QUEUE, MATERIAL_QUEUE].includes(status) ? { queue: status } : { status };
-    return Object.fromEntries(Object.entries({ ...base, ...filters }).filter(([, v]) => v));
-  }, [status, filters]);
+    const scope = linkedin ? { content_kind: LINKEDIN_KIND } : filters;
+    return Object.fromEntries(Object.entries({ ...base, ...scope }).filter(([, v]) => v));
+  }, [status, filters, linkedin]);
   const queryKey = JSON.stringify(query);
 
   const load = useCallback(async () => {
@@ -2289,8 +2442,9 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   const materialTab = { key: MATERIAL_QUEUE, label: 'Material', icon: Gift, count: data.facets?.in_material ?? 0 };
   const rest = statusTabs.slice(1);
   const afterApproved = rest.findIndex((t) => t.key === 'Aprovado') + 1;
-  const tabs = [statusTabs[0], recordingTab, editTab, ...rest.slice(0, afterApproved), materialTab, ...rest.slice(afterApproved),
-    { key: '', label: 'Todos', icon: Layers, count: data.facets?.total ?? 0 }];
+  const allTab = { key: '', label: 'Todos', icon: Layers, count: data.facets?.total ?? 0 };
+  const tabs = linkedin ? [...statusTabs.filter((t) => !['Agendado', 'Published'].includes(t.key)), allTab]
+    : [statusTabs[0], recordingTab, editTab, ...rest.slice(0, afterApproved), materialTab, ...rest.slice(afterApproved), allTab];
   const recording = status === RECORDING_QUEUE;
   const editing = status === EDIT_QUEUE;
   const activeLabel = recording ? 'Gravação' : editing ? 'Edição' : status === MATERIAL_QUEUE ? 'Material' : status ? statusLabel(status) : 'Todos os conteúdos';
@@ -2301,9 +2455,9 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   ) : editing ? (
     <div className="ipw-list-empty"><Scissors size={20} /><strong>Nada em edição agora</strong><span>Vídeo gravado fica aqui com o Reels Editor e volta aqui editado para os ajustes.</span></div>
   ) : (
-    <div className="ipw-list-empty"><CheckCircle2 size={20} /><strong>{status === QUEUE_STATUS ? 'Nada esperando o Victor agora' : 'Nada com esses filtros'}</strong><span>Quando um bot entregar, aparece aqui.</span></div>
+    <div className="ipw-list-empty"><CheckCircle2 size={20} /><strong>{status === QUEUE_STATUS ? 'Nada esperando o Victor agora' : linkedin ? 'Nenhum post aqui' : 'Nada com esses filtros'}</strong><span>{linkedin ? 'Quando o bot entregar um post do LinkedIn, aparece aqui.' : 'Quando um bot entregar, aparece aqui.'}</span></div>
   ));
-  const filtersBar = (
+  const filtersBar = linkedin ? null : (
     <div className="brq-filters">
       <label className="ipw-search"><span>Tipo</span>
         <select value={filters.content_kind} onChange={setFilter('content_kind')}>
@@ -2332,20 +2486,32 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
     <section className="idea-production-workspace brq" aria-labelledby="brq-title">
       <header className="ipw-command-header">
         <div>
-          <span className="ipw-eyebrow">Sala de produção</span>
-          <h1 id="brq-title">Revisão dos bots</h1>
-          <p>
-            <strong data-testid="queue-count">{waiting}</strong> {waiting === 1 ? 'conteúdo aguarda' : 'conteúdos aguardam'} o Victor.
-            {' '}Roteiros, Reels e carrosséis que os bots entregaram: aprove, peça ajuste ou reprove.
-          </p>
+          <span className="ipw-eyebrow">{linkedin ? 'LinkedIn do Victor' : 'Sala de produção'}</span>
+          <h1 id="brq-title">{linkedin ? 'Transacional' : 'Revisão dos bots'}</h1>
+          {linkedin ? (
+            <p>
+              <strong data-testid="queue-count">{waiting}</strong> {waiting === 1 ? 'post aguarda' : 'posts aguardam'} o Victor.
+              {' '}O aprovado fica pronto para copiar e postar.
+            </p>
+          ) : (
+            <p>
+              <strong data-testid="queue-count">{waiting}</strong> {waiting === 1 ? 'conteúdo aguarda' : 'conteúdos aguardam'} o Victor.
+              {' '}Roteiros, Reels e carrosséis que os bots entregaram: aprove, peça ajuste ou reprove.
+            </p>
+          )}
         </div>
         <div className="brq-header-side">
-          {referenceApi && canReview(currentUser) && (
+          {linkedin && linkedinRefsApi && (
+            <button type="button" className="brq-reference-btn" onClick={() => setLinkedinRefsOpen(true)}>
+              <Bookmark size={15} /> Referências do LinkedIn
+            </button>
+          )}
+          {!linkedin && referenceApi && canReview(currentUser) && (
             <button type="button" className="brq-reference-btn" onClick={() => setReferenceOpen(true)}>
               <Lightbulb size={15} /> Mandar referência
             </button>
           )}
-          <NewsBell api={api} currentUser={currentUser} onOpenItem={openFromNews} refreshKey={newsKey} />
+          {!linkedin && <NewsBell api={api} currentUser={currentUser} onOpenItem={openFromNews} refreshKey={newsKey} />}
           <div className="brq-layout-toggle" role="group" aria-label="Visualização">
             <button type="button" aria-pressed={layout === 'lista'} className={layout === 'lista' ? 'active' : ''} onClick={() => setLayout('lista')}><List size={15} /> Lista</button>
             <button type="button" aria-pressed={layout === 'grade'} className={layout === 'grade' ? 'active' : ''} onClick={() => setLayout('grade')}><LayoutGrid size={15} /> Grade</button>
@@ -2370,6 +2536,12 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
         </div>
       )}
       {error && <Notice tone="error" onRetry={load}>Não consegui carregar os conteúdos dos bots: {error}</Notice>}
+
+      {linkedinRefsOpen && (
+        <GridModal title="Referências do LinkedIn" onClose={() => setLinkedinRefsOpen(false)}>
+          <LinkedinReferences api={linkedinRefsApi} currentUser={currentUser} />
+        </GridModal>
+      )}
 
       {referenceOpen && (
         <GridModal title="Mandar referência" onClose={closeReference}>

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
   versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
-  materialTrack, phaseHint, wordDiff, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
+  materialTrack, phaseHint, wordDiff, kindLabel, downloadHref, feedFold, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
 } from './botReview.js';
 
 describe('links e embeds', () => {
@@ -490,5 +490,58 @@ describe('phaseHint: o que tira o item da fase em que ele está', () => {
   it('fora da esteira de vídeo, nada', () => {
     expect(phaseHint({ journey: null, status: 'Aguardando Victor', content_kind: 'carrossel' })).toBeNull();
     expect(phaseHint(null)).toBeNull();
+  });
+});
+
+describe('post transacional do LinkedIn', () => {
+  const post = { code: 'T01', content_kind: 'post_linkedin', origin_bot: 'Post LinkedIn', version: 1 };
+  const at = new Date('2026-12-10T14:05:00');
+
+  it('tem rótulo próprio', () => {
+    expect(kindLabel('post_linkedin')).toBe('Post LinkedIn');
+  });
+
+  it('aprovado fica pronto para postar, sem esperar o Social Media', () => {
+    expect(nextStep({ ...post, status: 'Aprovado' })).toBe('Pronto para postar no LinkedIn');
+  });
+
+  it('o aviso da decisão fala do bot dono, nunca do Social Media nem do Showrunner', () => {
+    const notified = { 'Post LinkedIn': true };
+    expect(decisionToast('approve', post, at, notified)).toBe('T01 · Aprovado às 14:05. Pronto para postar: copie a copy e baixe o GIF aqui mesmo.');
+    expect(decisionToast('adjust', post, at, notified)).toBe('T01 · Ajuste enviado às 14:05. O Post LinkedIn foi avisado agora e vai refazer; a versão nova aparece aqui.');
+    expect(decisionToast('adjust', post, at, { 'Post LinkedIn': false })).toBe('T01 · Ajuste enviado ao Post LinkedIn às 14:05. Ele vê na próxima vez que ler as decisões; quando abrir, a linha do tempo mostra "Bot recebeu".');
+    expect(decisionToast('reject', post, at, notified)).toBe('T01 · Reprovado às 14:05. O Post LinkedIn foi avisado agora e guarda o motivo para os próximos.');
+  });
+});
+
+describe('downloadHref: baixar o GIF do post', () => {
+  it('link assinado do Supabase ganha download= com o nome do arquivo', () => {
+    const a = { kind: 'image', path: 'items/t01/v1/ferramentas.gif', signed_url: 'https://x.supabase.co/storage/v1/object/sign/bot-deliveries/items/t01/v1/ferramentas.gif?token=abc' };
+    expect(downloadHref(a, 'T01')).toBe('https://x.supabase.co/storage/v1/object/sign/bot-deliveries/items/t01/v1/ferramentas.gif?token=abc&download=T01-ferramentas.gif');
+  });
+
+  it('link de fora fica como está; sem link, null', () => {
+    expect(downloadHref({ kind: 'image', url: 'https://cdn.example/x.gif' }, 'T01')).toBe('https://cdn.example/x.gif');
+    expect(downloadHref({ kind: 'image' }, 'T01')).toBeNull();
+  });
+});
+
+describe('feedFold: onde o feed do LinkedIn corta a copy', () => {
+  it('corta depois da 3ª linha (linha vazia conta)', () => {
+    const text = 'Gancho forte.\nSegunda linha.\n\nCorpo que só aparece no mais.';
+    expect(feedFold(text)).toEqual({ head: 'Gancho forte.\nSegunda linha.', folded: true });
+  });
+
+  it('linha longa corta perto de 210 caracteres, numa palavra inteira', () => {
+    const text = `${'palavra '.repeat(40)}fim`;
+    const { head, folded } = feedFold(text);
+    expect(folded).toBe(true);
+    expect(head.length).toBeLessThanOrEqual(210);
+    expect(head.endsWith('palavra')).toBe(true);
+  });
+
+  it('texto curto não corta', () => {
+    expect(feedFold('Só uma linha.')).toEqual({ head: 'Só uma linha.', folded: false });
+    expect(feedFold('')).toEqual({ head: '', folded: false });
   });
 });
