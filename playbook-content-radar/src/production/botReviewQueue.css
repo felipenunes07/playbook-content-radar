@@ -918,3 +918,16 @@
 .idea-production-workspace.brq .brq-dm .brq-mat-actions .brq-mat-link-btn:hover{color:#0a66c2}
 .idea-production-workspace.brq .brq-dm .brq-mat-actions .brq-material-ask{flex:1 1 100%;justify-content:center}
 .idea-production-workspace.brq .brq-dm-side{max-width:440px}
+
+/* Dia e hora do Reels: quem revisa escolhe; o Social Media só age depois. */
+.idea-production-workspace.brq .brq-mat-slot{margin:0;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;display:grid;gap:10px;min-width:0}
+.idea-production-workspace.brq .brq-mat-slot.is-now{border-color:#c4b5fd;background:#faf7ff}
+.idea-production-workspace.brq .brq-mat-slot .brq-mat-panel-label{display:inline-flex;align-items:center;gap:6px}
+.idea-production-workspace.brq .brq-mat-slot-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}
+.idea-production-workspace.brq .brq-mat-slot-form label{display:grid;gap:5px;font-size:12.5px;font-weight:600}
+.idea-production-workspace.brq .brq-mat-slot-form input{font:inherit;font-size:14px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:inherit}
+.idea-production-workspace.brq .brq-mat-slot-form input:focus{outline:none;border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.15)}
+.idea-production-workspace.brq .brq-mat-slot-form button{display:inline-flex;align-items:center;gap:8px}
+.idea-production-workspace.brq .brq-mat-slot-form button:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+.idea-production-workspace.brq .brq-mat-slot-saved{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.idea-production-workspace.brq .brq-mat-slot-saved strong{font-size:16px}

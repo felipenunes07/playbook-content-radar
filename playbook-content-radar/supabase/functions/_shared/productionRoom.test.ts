@@ -543,6 +543,54 @@ describe('handleRoom', () => {
       expect(sent(semMaterial, URL_SOC)).toEqual([]);
     });
 
+    it('set_publish_slot: grava o dia e a hora e, com a DM ligada, acorda o Social Media', async () => {
+      const add = vi.fn(async () => undefined);
+      const slot = vi.fn(async () => row({ status: 'Aprovado', publish_date: '2026-12-12', publish_time: '11:00' }));
+      const ligada = fakeDeps({ webhooks: hooks, addMaterialEvent: add, setPublishSlot: slot, getMaterial: vi.fn(async () => MAT), getAutomation: vi.fn(async () => ({ status: 'ligado' })) });
+      const res = await call({ action: 'set_publish_slot', id: ID, reviewer: 'Felipe', publish_date: '2026-12-12', publish_time: '11:00' }, ligada);
+      expect(res).toMatchObject({ status: 200, body: { ok: true, notified: true, publish_date: '2026-12-12', publish_time: '11:00' } });
+      expect(slot).toHaveBeenCalledWith({ id: ID, reviewer: 'Felipe', publish_date: '2026-12-12', publish_time: '11:00' });
+      expect(sent(ligada, URL_SOC)[0]).toMatchObject({ event: 'aprovado_para_agendar', item_id: ID, publish_date: '2026-12-12', publish_time: '11:00', notion_url: 'https://notion.so/r03' });
+      expect(add).toHaveBeenCalledWith({ item_id: ID, kind: 'agendar', actor: 'Felipe', comment: '2026-12-12 11:00', notified: true, notify_error: null });
+    });
+
+    it('set_publish_slot: sem material só guarda o dia; com material acorda o Social Media mesmo sem DM', async () => {
+      const add = vi.fn(async () => undefined);
+      const slot = vi.fn(async () => row({ status: 'Aprovado', publish_date: '2026-12-12', publish_time: '09:30' }));
+      const semMaterial = fakeDeps({ webhooks: hooks, addMaterialEvent: add, setPublishSlot: slot, getMaterial: vi.fn(async () => null) });
+      const res = await call({ action: 'set_publish_slot', id: ID, reviewer: 'Victor', publish_date: '2026-12-12', publish_time: '09:30' }, semMaterial);
+      expect(res).toMatchObject({ status: 200, body: { ok: true, publish_date: '2026-12-12', publish_time: '09:30' } });
+      expect(res.body).not.toHaveProperty('notified');
+      expect(sent(semMaterial, URL_SOC)).toEqual([]);
+      expect(add).not.toHaveBeenCalled();
+      const semDm = fakeDeps({ webhooks: hooks, addMaterialEvent: add, setPublishSlot: slot, getMaterial: vi.fn(async () => MAT), getAutomation: vi.fn(async () => null) });
+      const r2 = await call({ action: 'set_publish_slot', id: ID, reviewer: 'Victor', publish_date: '2026-12-12', publish_time: '09:30' }, semDm);
+      expect(r2.body).toMatchObject({ ok: true, notified: true });
+      expect(sent(semDm, URL_SOC)[0]).toMatchObject({ event: 'aprovado_para_agendar', publish_date: '2026-12-12', publish_time: '09:30' });
+    });
+
+    it('set_publish_slot: recusa dia ou hora fora do formato e devolve o erro do banco', async () => {
+      const deps = fakeDeps({ webhooks: hooks, setPublishSlot: vi.fn(async () => { throw Object.assign(new Error('o R03 está Agendado; o dia já foi marcado'), { code: '55000' }); }) });
+      expect((await call({ action: 'set_publish_slot', id: ID, reviewer: 'Felipe', publish_date: '12/12/2026', publish_time: '11:00' }, deps)).status).toBe(400);
+      expect((await call({ action: 'set_publish_slot', id: ID, reviewer: 'Felipe', publish_date: '2026-12-12', publish_time: '25:00' }, deps)).status).toBe(400);
+      expect((await call({ action: 'set_publish_slot', id: ID, reviewer: 'Felipe', publish_date: '2026-12-12' }, deps)).status).toBe(400);
+      expect(await call({ action: 'set_publish_slot', id: ID, reviewer: 'Felipe', publish_date: '2026-12-12', publish_time: '11:00' }, deps)).toMatchObject({ status: 409, body: { code: 'status_locked' } });
+      expect((await call({ action: 'set_publish_slot', id: ID, reviewer: 'Felipe', publish_date: '2026-12-12', publish_time: '11:00' }, fakeDeps({ webhooks: hooks }))).status).toBe(501);
+    });
+
+    it('get: o vídeo traz o dia e a hora escolhidos no hub', async () => {
+      const deps = fakeDeps({ webhooks: hooks, getItem: vi.fn(async () => row({ status: 'Aprovado', publish_date: '2026-12-12', publish_time: '09:30' })), getMaterial: vi.fn(async () => MAT) });
+      const res = await call({ action: 'get', id: ID }, deps);
+      expect(res.body.item).toMatchObject({ publish_date: '2026-12-12', publish_time: '09:30' });
+    });
+
+    it('a DM aprovada leva o dia e a hora do hub para o Social Media agendar', async () => {
+      const deps = fakeDeps({ webhooks: hooks, getItem: vi.fn(async () => row({ status: 'Aprovado', publish_date: '2026-12-12', publish_time: '11:00' })),
+        getAutomation: vi.fn(async () => ({ tool: 'gaio', workflow_id: 'w1', keyword: 'CURSOR', dm_text: 'Oi', button_label: 'Abrir material', button_url: 'https://notion.so/r03', comment_reply: null, scope: 'qualquer_post', status: 'rascunho' })) });
+      await call({ action: 'approve_dm', id: ID, reviewer: 'Victor' }, deps);
+      expect(sent(deps, URL_SOC)[0]).toMatchObject({ event: 'dm_aprovada', publish_date: '2026-12-12', publish_time: '11:00' });
+    });
+
     const AUTO = {
       tool: 'Gaio', workflow_id: 'wf-1', keyword: 'CURSOR', dm_text: 'Oi, {{first_name}}! Aqui está.', button_label: 'Abrir material',
       button_url: 'https://notion.so/r03', comment_reply: null, scope: 'qualquer_post', status: 'rascunho', reported_by: 'Social Media',

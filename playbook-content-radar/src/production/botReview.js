@@ -691,7 +691,7 @@ export const SOCIAL_NUDGE_MS = 10 * 60_000;
 // Eventos que acordam o Social Media: depois de cada um ele tem que responder.
 const SOCIAL_WAKERS = ['agendar', 'dm_aprovada', 'dm_ajuste', 'editado'];
 
-export function materialTrack({ status, scheduled_at = null, material, events = [], progress = [], automation = null, scheduleProgress = [], now = Date.now() }) {
+export function materialTrack({ status, scheduled_at = null, publishDate = null, material, events = [], progress = [], automation = null, scheduleProgress = [], now = Date.now() }) {
   const time = (v) => new Date(v).getTime();
   const asks = events.filter((e) => e.kind === 'pedido' || e.kind === 'ajuste');
   const lastAsk = asks.at(-1) ?? null;
@@ -704,25 +704,31 @@ export function materialTrack({ status, scheduled_at = null, material, events = 
   const dmLive = automation?.status === 'ligado';
   const lastDm = events.filter((e) => e.kind === 'dm_aprovada' || e.kind === 'dm_ajuste' || e.kind === 'automacao').at(-1) ?? null;
   const dmApproved = Boolean(automation) && !dmLive && lastDm?.kind === 'dm_aprovada';
-  const socialBlocked = delivered && !scheduled ? (scheduleProgress.at(-1)?.status === 'bloqueado' ? scheduleProgress.at(-1) : null) : null;
+  // O Social Media só age depois que o time escolhe o dia no hub.
+  const needsSlot = delivered && !scheduled && !publishDate;
+  const MAGNET = 'Instagram Magnet';
+  const SOCIAL = 'Social Media';
+  const lastWake = delivered ? events.filter((e) => SOCIAL_WAKERS.includes(e.kind) && time(e.created_at) >= time(material.delivered_at)).at(-1) ?? null : null;
+  // Trava de antes do último aviso já foi resolvida por quem avisou: só a nova conta.
+  const lastSaid = scheduleProgress.at(-1);
+  const socialBlocked = delivered && !scheduled && lastSaid?.status === 'bloqueado'
+    && (!lastWake || time(lastSaid.created_at) >= time(lastWake.created_at)) ? lastSaid : null;
 
   const steps = [
     { key: 'pedido', label: lastAsk?.kind === 'ajuste' && preparing ? 'Ajuste pedido' : 'Pedido', state: lastAsk || material ? 'done' : 'todo', at: lastAsk?.created_at ?? null, by: lastAsk?.actor ?? null },
     { key: 'preparando', label: 'Preparando', state: delivered ? 'done' : preparing ? (prog?.status === 'bloqueado' ? 'blocked' : 'now') : 'todo', at: prog?.created_at ?? null },
     { key: 'entregue', label: 'Entregue', state: delivered ? 'done' : 'todo', at: delivered ? material.delivered_at : null },
+    { key: 'dia', label: 'Dia', state: !delivered ? 'todo' : needsSlot ? 'now' : 'done', at: null },
     {
       key: 'dm', label: 'DM no Gaio',
-      state: !delivered ? 'todo' : dmLive || scheduled ? 'done' : socialBlocked ? 'blocked' : 'now',
+      state: !delivered ? 'todo' : dmLive || scheduled ? 'done' : needsSlot ? 'todo' : socialBlocked ? 'blocked' : 'now',
       at: dmLive ? automation.updated_at : null,
     },
-    { key: 'agendado', label: 'Agendado', state: scheduled && delivered ? 'done' : delivered && dmLive ? (socialBlocked ? 'blocked' : 'now') : 'todo', at: scheduled ? scheduled_at : null },
+    { key: 'agendado', label: 'Agendado', state: scheduled && delivered ? 'done' : delivered && dmLive && !needsSlot ? (socialBlocked ? 'blocked' : 'now') : 'todo', at: scheduled ? scheduled_at : null },
   ];
 
   // A vez do Social Media começa na entrega ou no último aviso a ele. Se ele não
   // disser nada (andamento ou DM relatada) em 10 min, o hub pede para cobrar.
-  const MAGNET = 'Instagram Magnet';
-  const SOCIAL = 'Social Media';
-  const lastWake = delivered ? events.filter((e) => SOCIAL_WAKERS.includes(e.kind) && time(e.created_at) >= time(material.delivered_at)).at(-1) ?? null : null;
   const socialSince = delivered ? Math.max(time(material.delivered_at), lastWake ? time(lastWake.created_at) : 0) : 0;
   const socialSaid = scheduleProgress.filter((p) => time(p.created_at) >= socialSince).at(-1) ?? null;
   const socialHeard = Boolean(socialSaid) || (automation && time(automation.updated_at) >= socialSince);
@@ -741,6 +747,7 @@ export function materialTrack({ status, scheduled_at = null, material, events = 
   else if (preparing && lastAsk.notified === false) headline = { tone: 'warn', who: MAGNET, text: 'O Instagram Magnet não respondeu ao pedido. Mande de novo.' };
   else if (preparing) headline = { tone: 'busy', who: MAGNET, text: 'Esperando o Instagram Magnet pegar o pedido.' };
   else if (delivered && scheduled) headline = { tone: 'done', who: null, text: 'Material entregue e post agendado.' };
+  else if (needsSlot) headline = { tone: 'action', who: 'Victor', text: 'Sua vez: escolha o dia e a hora do Reels.' };
   else if (socialBlocked) headline = { tone: 'blocked', who: SOCIAL, text: `Social Media travou: ${socialBlocked.message || 'o bot não disse o motivo'}`, nudge: true };
   else if (delivered && dmLive) headline = social('DM ligada no Gaio. Falta o Social Media agendar.');
   else if (delivered && dmApproved) headline = social('DM aprovada. O Social Media liga a regra no Gaio e agenda.');
@@ -748,7 +755,7 @@ export function materialTrack({ status, scheduled_at = null, material, events = 
   else if (delivered && automation) headline = { tone: 'action', who: 'Victor', text: 'Sua vez: confira a DM do Gaio e aprove.' };
   else if (delivered) headline = social('O Social Media está montando a DM no Gaio.');
   else headline = { tone: 'idle', who: 'Victor', text: 'Ainda não foi pedido ao Instagram Magnet.' };
-  return { steps, headline, delivered, preparing, dmApproved, waitingSocial: headline.who === SOCIAL && headline.tone !== 'blocked' };
+  return { steps, headline, delivered, preparing, dmApproved, needsSlot, waitingSocial: headline.who === SOCIAL && headline.tone !== 'blocked' };
 }
 
 // Alinha duas listas (LCS), sem varrer o começo e o fim que já são iguais.
@@ -856,7 +863,7 @@ export function phaseHint(item) {
   if (journey === 'edicao') return 'O Reels Editor está editando o vídeo gravado. Quando ele entregar, o vídeo aparece aqui para você aprovar.';
   if (journey === 'video') {
     if (status === 'Ajustar') return 'O Reels Editor está refazendo com os seus ajustes. Volta para você quando ele mandar a versão nova.';
-    if (status === 'Aprovado') return 'No Material: o Instagram Magnet monta a página do Notion e o Social Media monta a DM no Gaio e agenda. Sai daqui quando for para Agendado.';
+    if (status === 'Aprovado') return 'No Material: o Instagram Magnet monta a página do Notion, você escolhe o dia e o Social Media monta a DM no Gaio e agenda. Sai daqui quando for para Agendado.';
     if (status === 'Agendado') return 'Agendado. Sai daqui quando for publicado.';
     if (status === 'Aguardando Victor') return 'Aprovar leva para o Material. Pedir ajuste manda de volta ao Reels Editor. Voltar para Gravação descarta este vídeo e pede uma gravação nova.';
   }

@@ -317,6 +317,7 @@ export type RoomRequest =
   | { action: 'approve_dm'; id: string; reviewer: string; dm_text?: string; comment_reply?: string | null }
   | { action: 'adjust_dm'; id: string; reviewer: string; comment: string }
   | { action: 'request_schedule'; id: string; reviewer: string }
+  | { action: 'set_publish_slot'; id: string; reviewer: string; publish_date: string; publish_time: string }
   | { action: 'edit_material'; id: string; reviewer: string; notion_url: string; keyword: string | null }
   | { action: 'add_edit_note'; item_id: string; version: number; at_seconds: number | null; comment: string; image_path: string | null; reviewer: string }
   | { action: 'edit_note_upload'; item_id: string; mime: string; size: number; reviewer: string }
@@ -325,7 +326,7 @@ export type RoomRequest =
   | { action: 'news'; since: string }
   | ({ action: 'edit' } & EditInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'approve_dm', 'adjust_dm', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'approve_dm', 'adjust_dm', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue'],
   get: ['id'],
@@ -342,6 +343,7 @@ const FIELDS: Record<string, string[]> = {
   approve_dm: ['id', 'reviewer', 'dm_text', 'comment_reply'],
   adjust_dm: ['id', 'reviewer', 'comment'],
   request_schedule: ['id', 'reviewer'],
+  set_publish_slot: ['id', 'reviewer', 'publish_date', 'publish_time'],
   edit_material: ['id', 'reviewer', 'notion_url', 'keyword'],
   add_edit_note: ['item_id', 'version', 'at_seconds', 'comment', 'image_path', 'reviewer'],
   edit_note_upload: ['item_id', 'mime', 'size', 'reviewer'],
@@ -515,6 +517,16 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     return { action, id: uuid(body.id), reviewer: reviewerOf(body) };
   }
 
+  // Dia e hora do post, escolhidos no hub: o Social Media agenda neles.
+  if (action === 'set_publish_slot') {
+    const date = typeof body.publish_date === 'string' ? body.publish_date.trim() : '';
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T12:00:00Z`) : null;
+    if (!day || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== date) throw new RoomError('Escolha o dia de publicação');
+    const time = typeof body.publish_time === 'string' ? body.publish_time.trim() : '';
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new RoomError('Escolha a hora de publicação (HH:MM)');
+    return { action, id: uuid(body.id), reviewer: reviewerOf(body), publish_date: date, publish_time: time };
+  }
+
   // Aprovar a DM, com o texto que o Victor editou no hub se veio.
   if (action === 'approve_dm') {
     const base = { action, id: uuid(body.id), reviewer: reviewerOf(body) } as const;
@@ -648,6 +660,8 @@ export type ItemRow = {
   platform: string | null;
   version: number;
   publish_date: string | null;
+  /** Hora do post (HH:MM, Brasília), escolhida no hub junto com o dia. */
+  publish_time?: string | null;
   created_at: string;
   updated_at?: string | null;
   parent_id: string | null;
@@ -707,7 +721,7 @@ export type FacetRow = { id?: string; status: string; content_kind: string | nul
 export const LIST_COLUMNS =
   'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, created_at, updated_at, parent_id, attachments, cover_path, script, caption, inspiration';
 export const DETAIL_COLUMNS =
-  `${LIST_COLUMNS}, source_links, scheduled_at, published_url, status_changed_at, caption_options`;
+  `${LIST_COLUMNS}, source_links, scheduled_at, published_url, status_changed_at, caption_options, publish_time`;
 
 const EXCERPT_MAX = 240;
 
@@ -1148,6 +1162,8 @@ export type RoomDeps = {
   addMaterialEvent?(event: NewMaterialEvent): Promise<void>;
   /** edit_material: o Victor troca o link e a palavra-chave (RPC edit_material). */
   editMaterial?(input: { id: string; reviewer: string; notion_url: string; keyword: string | null }): Promise<MaterialRow>;
+  /** set_publish_slot: grava o dia e a hora do post aprovado (RPC set_publish_slot). */
+  setPublishSlot?(input: { id: string; reviewer: string; publish_date: string; publish_time: string }): Promise<ItemRow>;
   /** reopen_edit: vídeo editado Aprovado volta para Aguardando Victor. */
   reopenEdit?(input: { id: string; reviewer: string }): Promise<ItemRow>;
   /** Ajustes de edição ainda não mandados da versão. */
@@ -1393,6 +1409,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
         inspiration,
         creator: creatorOf(handles.find(Boolean) ?? ''),
         scheduled_at: item.scheduled_at ?? null,
+        publish_time: item.publish_time ?? null,
         published_url: item.published_url ?? null,
         attachments: withSignedUrls(item.attachments, signed),
         progress: currentProgress(item, progress, reviews),
@@ -1510,6 +1527,7 @@ function materialReadyPayload(item: ItemRow, material: MaterialRow): ApprovedPay
   return {
     type: APPROVED_EVENT, event: APPROVED_EVENT, timestamp: new Date().toISOString(), item_id: item.id, code: item.code,
     content_kind: item.content_kind, title: item.title, version: item.version, publish_date: item.publish_date,
+    publish_time: item.publish_time ?? null,
     cover_path: item.cover_path ?? null, notion_url: material.notion_url, keyword: material.keyword,
   } as unknown as ApprovedPayload;
 }
@@ -1823,6 +1841,7 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       const sent = await notifyBotWhy(deps, SCHEDULING_BOT, {
         type: event, event, timestamp: new Date().toISOString(), item_id: item!.id, code: item!.code,
         content_kind: item!.content_kind, title: item!.title, version: item!.version,
+        publish_date: item!.publish_date, publish_time: item!.publish_time ?? null,
         tool: rule.tool, workflow_id: rule.workflow_id, keyword: rule.keyword, dm_text: edited?.dm_text ?? rule.dm_text,
         button_label: rule.button_label, button_url: rule.button_url, comment_reply: edited ? edited.comment_reply : rule.comment_reply, scope: rule.scope,
         ...(approve ? { approved_by: req.reviewer, ...(edited ? { edited_by_victor: true } : {}) } : { comment, asked_by: req.reviewer }),
@@ -1856,6 +1875,23 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       const item = await deps.getItem(req.id).catch(() => null);
       const notified = item ? await notifyBot(deps, SCHEDULING_BOT, materialReadyPayload(item, material)) : false;
       return { status: 200, body: { ok: true, notified, material } };
+    }
+    case 'set_publish_slot': {
+      if (!deps.setPublishSlot) return fail(501, 'Escolher o dia pelo hub ainda não está ligado');
+      let item: ItemRow;
+      try {
+        item = await deps.setPublishSlot({ id: req.id, reviewer: req.reviewer, publish_date: req.publish_date, publish_time: req.publish_time });
+      } catch (error) {
+        return reviewErrorToResponse(error, 'Não consegui salvar o dia');
+      }
+      const slot = { publish_date: item.publish_date, publish_time: item.publish_time ?? null };
+      // Com o dia escolhido o Social Media começa: monta a DM ou, com ela ligada,
+      // agenda. Sem material ainda, o dia fica guardado para quando ele chegar.
+      const material = deps.getMaterial ? await deps.getMaterial(item.id) : null;
+      if (!material) return { status: 200, body: { ok: true, ...slot } };
+      const sent = await notifyBotWhy(deps, SCHEDULING_BOT, materialReadyPayload(item, material));
+      await logMaterial(deps, { item_id: item.id, kind: 'agendar', actor: req.reviewer, comment: `${req.publish_date} ${req.publish_time}`, notified: sent.ok, notify_error: sent.reason });
+      return { status: 200, body: { ...notifiedBody(sent), ...slot } };
     }
     case 'request_schedule': {
       const item = await deps.getItem(req.id);

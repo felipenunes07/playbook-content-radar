@@ -164,7 +164,7 @@ function deps(keys: Array<[string, string]>): InboxDeps {
     async listApproved(limit) {
       const { data, error } = await client
         .from('content_production_items')
-        .select('id, code, content_kind, origin_bot, title, platform, caption, publish_date, version, attachments, cover_path')
+        .select('id, code, content_kind, origin_bot, title, platform, caption, publish_date, publish_time, version, attachments, cover_path')
         .eq('status', 'Aprovado')
         .not('code', 'is', null)
         .neq('content_kind', 'roteiro')

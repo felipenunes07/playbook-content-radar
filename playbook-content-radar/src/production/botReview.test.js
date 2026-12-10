@@ -336,13 +336,13 @@ describe('materialTrack: onde está o material do Reels', () => {
 
   it('nada pedido ainda', () => {
     const t = materialTrack({ status: 'Aprovado', material: null, events: [], progress: [] });
-    expect(states(t)).toEqual(['Pedido:todo', 'Preparando:todo', 'Entregue:todo', 'DM no Gaio:todo', 'Agendado:todo']);
+    expect(states(t)).toEqual(['Pedido:todo', 'Preparando:todo', 'Entregue:todo', 'Dia:todo', 'DM no Gaio:todo', 'Agendado:todo']);
     expect(t.headline).toMatchObject({ tone: 'idle', who: 'Victor', text: 'Ainda não foi pedido ao Instagram Magnet.' });
   });
 
   describe('de quem é a vez depois da entrega (R19)', () => {
     const delivered = '2026-12-09T14:30:00Z';
-    const base = { status: 'Aprovado', material: mat(delivered), events: [ask('2026-12-09T14:00:00Z')], progress: [] };
+    const base = { status: 'Aprovado', material: mat(delivered), publishDate: '2026-12-12', events: [ask('2026-12-09T14:00:00Z')], progress: [] };
     const at = (iso) => new Date(iso).getTime();
     const agendar = (iso, over = {}) => ask(iso, { kind: 'agendar', ...over });
 
@@ -377,7 +377,7 @@ describe('materialTrack: onde está o material do Reels', () => {
       const regra = { status: 'rascunho', keyword: 'RETRO', updated_at: '2026-12-09T16:11:00Z' };
       const t = materialTrack({ ...base, automation: regra, scheduleProgress: sp, now: at('2026-12-09T16:20:00Z') });
       expect(t.headline).toMatchObject({ tone: 'action', who: 'Victor', text: 'Sua vez: confira a DM do Gaio e aprove.' });
-      expect(t.steps[3].state).toBe('now');
+      expect(t.steps[4].state).toBe('now');
     });
 
     it('travado: pede para mandar de novo depois de resolver', () => {
@@ -391,12 +391,45 @@ describe('materialTrack: onde está o material do Reels', () => {
       const t = materialTrack({ ...base, automation: regra, events: [...base.events, ask('2026-12-09T15:10:00Z', { kind: 'dm_ajuste', comment: 'mais curta' })], now: at('2026-12-09T15:12:00Z') });
       expect(t.headline).toMatchObject({ tone: 'busy', who: 'Social Media', text: 'O Social Media está mudando a DM.' });
     });
+
+    describe('dia e hora do Reels', () => {
+      const ligada = { status: 'ligado', keyword: 'RETRO', updated_at: '2026-12-10T20:08:00Z' };
+      const semDia = [{ status: 'bloqueado', message: 'Falta o dia: escolha o dia de publicação no cartão do Material.', created_at: '2026-12-10T20:25:00Z' }];
+
+      it('DM ligada e sem dia: a vez é de quem revisa, mesmo com o Social Media travado pedindo o dia', () => {
+        const t = materialTrack({ ...base, publishDate: null, automation: ligada, scheduleProgress: semDia, now: at('2026-12-10T20:30:00Z') });
+        expect(t.headline).toMatchObject({ tone: 'action', who: 'Victor', text: 'Sua vez: escolha o dia e a hora do Reels.' });
+        expect(t.needsSlot).toBe(true);
+        expect(states(t)).toEqual(['Pedido:done', 'Preparando:done', 'Entregue:done', 'Dia:now', 'DM no Gaio:done', 'Agendado:todo']);
+      });
+
+      it('entregue e sem dia: o Social Media não age; a vez é de quem revisa escolher o dia', () => {
+        const t = materialTrack({ ...base, publishDate: null, now: at('2026-12-09T15:30:00Z') });
+        expect(states(t)).toEqual(['Pedido:done', 'Preparando:done', 'Entregue:done', 'Dia:now', 'DM no Gaio:todo', 'Agendado:todo']);
+        expect(t.headline).toMatchObject({ tone: 'action', who: 'Victor', text: 'Sua vez: escolha o dia e a hora do Reels.' });
+        expect(t.waitingSocial).toBe(false);
+      });
+
+      it('dia escolhido: a trava de antes do aviso sai da tela e a vez passa para o Social Media', () => {
+        const events = [...base.events, agendar('2026-12-10T20:31:00Z', { actor: 'Felipe', comment: '2026-12-12 11:00' })];
+        const t = materialTrack({ ...base, automation: ligada, events, scheduleProgress: semDia, publishDate: '2026-12-12', now: at('2026-12-10T20:32:00Z') });
+        expect(t.headline).toMatchObject({ tone: 'busy', who: 'Social Media', text: 'DM ligada no Gaio. Falta o Social Media agendar.', nudge: false });
+        expect(t.needsSlot).toBe(false);
+      });
+
+      it('travou de novo depois do aviso: a trava nova aparece', () => {
+        const events = [...base.events, agendar('2026-12-10T20:31:00Z')];
+        const sp = [...semDia, { status: 'bloqueado', message: 'Zernio recusou o vídeo', created_at: '2026-12-10T20:33:00Z' }];
+        const t = materialTrack({ ...base, automation: ligada, events, scheduleProgress: sp, publishDate: '2026-12-12', now: at('2026-12-10T20:34:00Z') });
+        expect(t.headline).toMatchObject({ tone: 'blocked', who: 'Social Media', text: 'Social Media travou: Zernio recusou o vídeo' });
+      });
+    });
   });
 
   it('pedido: esperando o bot, depois recebido, montando ou travado', () => {
     const events = [ask('2026-12-09T14:00:00Z')];
     const t = materialTrack({ status: 'Aprovado', material: null, events, progress: [] });
-    expect(states(t)).toEqual(['Pedido:done', 'Preparando:now', 'Entregue:todo', 'DM no Gaio:todo', 'Agendado:todo']);
+    expect(states(t)).toEqual(['Pedido:done', 'Preparando:now', 'Entregue:todo', 'Dia:todo', 'DM no Gaio:todo', 'Agendado:todo']);
     expect(t.steps[0]).toMatchObject({ at: '2026-12-09T14:00:00Z', by: 'Victor' });
     expect(t.headline.text).toBe('Esperando o Instagram Magnet pegar o pedido.');
     const old = { status: 'em_producao', message: null, created_at: '2026-12-08T10:00:00Z' };
@@ -411,33 +444,33 @@ describe('materialTrack: onde está o material do Reels', () => {
   });
 
   it('DM no Gaio: rascunho pede a aprovação, ligada espera o agendamento, travada mostra o motivo', () => {
-    const base = { status: 'Aprovado', material: mat('2026-12-09T14:30:00Z'), events: [ask('2026-12-09T14:00:00Z')], progress: [] };
+    const base = { status: 'Aprovado', material: mat('2026-12-09T14:30:00Z'), publishDate: '2026-12-12', events: [ask('2026-12-09T14:00:00Z')], progress: [] };
     const regra = (status) => ({ status, keyword: 'RETRO', updated_at: '2026-12-09T15:00:00Z' });
     const rascunho = materialTrack({ ...base, automation: regra('rascunho') });
-    expect(states(rascunho)).toEqual(['Pedido:done', 'Preparando:done', 'Entregue:done', 'DM no Gaio:now', 'Agendado:todo']);
+    expect(states(rascunho)).toEqual(['Pedido:done', 'Preparando:done', 'Entregue:done', 'Dia:done', 'DM no Gaio:now', 'Agendado:todo']);
     expect(rascunho.headline).toMatchObject({ tone: 'action', who: 'Victor', text: 'Sua vez: confira a DM do Gaio e aprove.' });
     expect(rascunho.dmApproved).toBe(false);
     const aprovada = materialTrack({ ...base, automation: regra('rascunho'), events: [...base.events, ask('2026-12-09T15:10:00Z', { kind: 'dm_aprovada' })], now: new Date('2026-12-09T15:11:00Z').getTime() });
     expect(aprovada.headline).toMatchObject({ tone: 'busy', who: 'Social Media', text: 'DM aprovada. O Social Media liga a regra no Gaio e agenda.' });
     expect(aprovada.dmApproved).toBe(true);
     const ligada = materialTrack({ ...base, automation: regra('ligado'), now: new Date('2026-12-09T15:01:00Z').getTime() });
-    expect(states(ligada)).toEqual(['Pedido:done', 'Preparando:done', 'Entregue:done', 'DM no Gaio:done', 'Agendado:now']);
+    expect(states(ligada)).toEqual(['Pedido:done', 'Preparando:done', 'Entregue:done', 'Dia:done', 'DM no Gaio:done', 'Agendado:now']);
     expect(ligada.headline).toMatchObject({ tone: 'busy', who: 'Social Media', text: 'DM ligada no Gaio. Falta o Social Media agendar.' });
-    expect(ligada.steps[3].at).toBe('2026-12-09T15:00:00Z');
+    expect(ligada.steps[4].at).toBe('2026-12-09T15:00:00Z');
     const travado = materialTrack({ ...base, automation: regra('rascunho'), scheduleProgress: [{ status: 'bloqueado', message: 'Zernio recusou o vídeo', created_at: '2026-12-09T16:00:00Z' }] });
     expect(travado.headline).toMatchObject({ tone: 'blocked', text: 'Social Media travou: Zernio recusou o vídeo' });
-    expect(travado.steps[3].state).toBe('blocked');
+    expect(travado.steps[4].state).toBe('blocked');
   });
 
   it('entregue, ajuste pedido depois da entrega e agendado', () => {
-    const entregue = materialTrack({ status: 'Aprovado', material: mat('2026-12-09T14:30:00Z'), events: [ask('2026-12-09T14:00:00Z')], progress: [], now: new Date('2026-12-09T14:31:00Z').getTime() });
-    expect(states(entregue)).toEqual(['Pedido:done', 'Preparando:done', 'Entregue:done', 'DM no Gaio:now', 'Agendado:todo']);
+    const entregue = materialTrack({ status: 'Aprovado', material: mat('2026-12-09T14:30:00Z'), publishDate: '2026-12-12', events: [ask('2026-12-09T14:00:00Z')], progress: [], now: new Date('2026-12-09T14:31:00Z').getTime() });
+    expect(states(entregue)).toEqual(['Pedido:done', 'Preparando:done', 'Entregue:done', 'Dia:done', 'DM no Gaio:now', 'Agendado:todo']);
     expect(entregue.headline).toMatchObject({ tone: 'busy', who: 'Social Media', text: 'O Social Media está montando a DM no Gaio.' });
     const ajuste = materialTrack({ status: 'Aprovado', material: mat('2026-12-09T14:30:00Z'), events: [ask('2026-12-09T14:00:00Z'), ask('2026-12-09T15:00:00Z', { kind: 'ajuste', comment: 'troca' })], progress: [] });
-    expect(states(ajuste)).toEqual(['Ajuste pedido:done', 'Preparando:now', 'Entregue:todo', 'DM no Gaio:todo', 'Agendado:todo']);
+    expect(states(ajuste)).toEqual(['Ajuste pedido:done', 'Preparando:now', 'Entregue:todo', 'Dia:todo', 'DM no Gaio:todo', 'Agendado:todo']);
     const agendado = materialTrack({ status: 'Agendado', scheduled_at: '2026-12-12T12:00:00Z', material: mat('2026-12-09T14:30:00Z'), events: [], progress: [] });
-    expect(states(agendado)).toEqual(['Pedido:done', 'Preparando:done', 'Entregue:done', 'DM no Gaio:done', 'Agendado:done']);
-    expect(agendado.steps[4].at).toBe('2026-12-12T12:00:00Z');
+    expect(states(agendado)).toEqual(['Pedido:done', 'Preparando:done', 'Entregue:done', 'Dia:done', 'DM no Gaio:done', 'Agendado:done']);
+    expect(agendado.steps[5].at).toBe('2026-12-12T12:00:00Z');
     expect(agendado.headline.tone).toBe('done');
   });
 });

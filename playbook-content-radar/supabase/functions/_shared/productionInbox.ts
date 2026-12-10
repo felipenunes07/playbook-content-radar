@@ -691,6 +691,8 @@ export type ApprovedItem = {
   platform: string | null;
   caption: string | null;
   publish_date: string | null;
+  /** Hora do post (HH:MM, Brasília) escolhida no hub; null = o bot usa 11h. */
+  publish_time?: string | null;
   version: number;
   attachments: unknown[];
   cover_path?: string | null;
@@ -1089,7 +1091,9 @@ export async function handleInbox(
 
       case 'list_approved': {
         // Roteiro é só texto: aprovado, vira Reels ou carrossel, não post.
-        const approved = (await deps.listApproved(req.limit)).filter((i) => i.content_kind !== 'roteiro');
+        // Reels só sai com o dia escolhido no hub: quem decide o dia é o time, não o bot.
+        const approved = (await deps.listApproved(req.limit))
+          .filter((i) => i.content_kind !== 'roteiro' && (i.content_kind !== 'reels_editado' || i.publish_date));
         // Vídeo do Reels só sai para agendar com o material do Instagram Magnet pronto.
         const mats = deps.materials ? await deps.materials(approved.map((i) => i.id)) : null;
         const matOf = (id: string) => mats?.find((m) => m.item_id === id) ?? null;
@@ -1111,6 +1115,7 @@ export async function handleInbox(
               platform: i.platform,
               caption: i.caption,
               publish_date: i.publish_date,
+              publish_time: i.publish_time ?? null,
               cover_path: postMedia(i.attachments ?? [], i.cover_path)[0]?.role === 'cover' ? i.cover_path : null,
               media: mediaWithUrls(postMedia(i.attachments ?? [], i.cover_path), signed),
               ...(mats ? { material: matOf(i.id) ? { notion_url: matOf(i.id)!.notion_url, keyword: matOf(i.id)!.keyword } : null } : {}),
@@ -1128,7 +1133,8 @@ export async function handleInbox(
         } catch (error) {
           return dbErrorToResponse(error);
         }
-        const notified = deps.notifyScheduler
+        // Sem dia escolhido no hub o Social Media não age: quem acorda ele é o set_publish_slot.
+        const notified = deps.notifyScheduler && m.publish_date
           ? await deps.notifyScheduler({
             type: 'aprovado_para_agendar', event: 'aprovado_para_agendar', timestamp: new Date().toISOString(),
             item_id: m.item_id, code: m.code, content_kind: 'reels_editado', title: m.title, version: m.version,

@@ -1464,8 +1464,8 @@ describe('Fase Material (Instagram Magnet)', () => {
     expect(within(block).getByRole('region', { name: 'Próximo passo' })).toHaveTextContent(/O Social Media está montando a DM no Gaio\./);
     expect(within(block).queryByRole('button', { name: 'Mandar o Instagram Magnet fazer o material' })).not.toBeInTheDocument();
     const steps = within(block).getByRole('list', { name: 'Andamento do material' });
-    expect(within(steps).getAllByRole('listitem').map((li) => li.dataset.state)).toEqual(['done', 'done', 'done', 'now', 'todo']);
-    expect(within(steps).getAllByRole('listitem').map((li) => li.querySelector('strong').textContent)).toEqual(['Pedido', 'Preparando', 'Entregue', 'DM no Gaio', 'Agendado']);
+    expect(within(steps).getAllByRole('listitem').map((li) => li.dataset.state)).toEqual(['done', 'done', 'done', 'done', 'now', 'todo']);
+    expect(within(steps).getAllByRole('listitem').map((li) => li.querySelector('strong').textContent)).toEqual(['Pedido', 'Preparando', 'Entregue', 'Dia', 'DM no Gaio', 'Agendado']);
   });
 
   const REGRA = {
@@ -1626,6 +1626,39 @@ describe('Fase Material (Instagram Magnet)', () => {
       expect.stringMatching(/Felipe mandou o Social Media agendar$/),
       expect.stringMatching(/Victor mandou o Social Media agendar$/),
     ]);
+  });
+
+  it('DM ligada e sem dia: escolher o dia e a hora e clicar em Agendar avisa o Social Media', async () => {
+    const api = aprovado(MAT, { automation: { ...REGRA, status: 'ligado' }, publish_date: null, publish_time: null,
+      schedule_progress: [{ status: 'bloqueado', message: 'Falta o dia: escolha o dia de publicação no cartão do Material.', created_at: new Date().toISOString() }] });
+    api.setPublishSlot = vi.fn(async () => ({ ok: true, notified: true, publish_date: '2099-01-15', publish_time: '11:00' }));
+    render(<BotReviewQueue api={api} currentUser="Felipe" />);
+    const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    expect(within(block).getByText('Sua vez: escolha o dia e a hora do Reels.')).toBeInTheDocument();
+    expect(within(block).queryByRole('button', { name: /Resolvido, mandar de novo/ })).not.toBeInTheDocument();
+    const slot = within(block).getByRole('group', { name: 'Dia e hora do Reels' });
+    expect(within(slot).getByLabelText('Hora')).toHaveValue('11:00');
+    const agendar = within(slot).getByRole('button', { name: 'Agendar' });
+    expect(agendar).toBeDisabled();
+    fireEvent.change(within(slot).getByLabelText('Dia'), { target: { value: '2099-01-15' } });
+    fireEvent.click(agendar);
+    await waitFor(() => expect(api.setPublishSlot).toHaveBeenCalledWith({ id: REELS, reviewer: 'Felipe', publish_date: '2099-01-15', publish_time: '11:00' }));
+    expect(await within(block).findByText(/Dia salvo\. Social Media avisado/)).toBeInTheDocument();
+  });
+
+  it('dia já escolhido: mostra o dia e a hora, com Trocar; no histórico aparece quem marcou', async () => {
+    const api = aprovado(MAT, { automation: { ...REGRA, status: 'ligado' }, publish_date: '2099-01-15', publish_time: '09:30',
+      material_events: [{ kind: 'agendar', actor: 'Felipe', comment: '2099-01-15 09:30', notion_url: null, keyword: null, notified: true, created_at: new Date().toISOString() }] });
+    api.setPublishSlot = vi.fn(async () => ({ ok: true, notified: true }));
+    render(<BotReviewQueue api={api} currentUser="Felipe" />);
+    const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    const slot = within(block).getByRole('group', { name: 'Dia e hora do Reels' });
+    expect(slot).toHaveTextContent(/15 de jan de 2099 às 09:30/);
+    expect(within(slot).queryByLabelText('Dia')).not.toBeInTheDocument();
+    fireEvent.click(within(slot).getByRole('button', { name: 'Trocar' }));
+    expect(within(slot).getByLabelText('Dia')).toHaveValue('2099-01-15');
+    openFold(block, 'Histórico do material');
+    expect(within(block).getByRole('list', { name: 'Histórico do material' })).toHaveTextContent(/Felipe marcou o Reels para 15 de jan de 2099 às 09:30/);
   });
 });
 

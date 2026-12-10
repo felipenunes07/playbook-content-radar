@@ -453,7 +453,7 @@ Quando um aviso do material não chega ao bot, o hub grava o motivo no históric
 
 ### Ação `list_approved`: o que está pronto para agendar
 
-Vídeo editado (`reels_editado`) só aparece aqui com o material pronto, e cada item traz `material: { notion_url, keyword }` (null nos outros tipos).
+Vídeo editado (`reels_editado`) só aparece aqui com o material pronto **e o dia escolhido no hub** (`publish_date`), e cada item traz `material: { notion_url, keyword }` (null nos outros tipos). O dia e a hora são escolhidos por quem revisa, no cartão do Material; o bot nunca escolhe o dia.
 
 
 Para o Social Media | Instagram. Devolve os itens com status **Aprovado**, por data sugerida (`publish_date`; sem data por último).
@@ -473,7 +473,7 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
   "items": [
     { "id": "…", "code": "R03", "content_kind": "reels_editado", "origin_bot": "Reels Editor", "version": 2,
       "title": "R03 - O que muda no Cursor 3", "platform": "Instagram",
-      "caption": "Legenda aprovada", "publish_date": "2026-12-10", "cover_path": null,
+      "caption": "Legenda aprovada", "publish_date": "2026-12-10", "publish_time": "11:00", "cover_path": null,
       "media": [
         { "kind": "video", "provider": "storage", "order": 0, "mime": "video/mp4", "width": 1080, "height": 1920,
           "duration_s": 44.8, "url": "https://…/storage/v1/object/sign/bot-deliveries/items/…?token=…",
@@ -484,10 +484,13 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
 - Se o Victor escolheu uma capa, ela vem como **primeira** mídia, com `role: "cover"`, e `cover_path` traz o path dela. As opções não escolhidas não vêm.
 - `media` vem na ordem (`order`). O `url` das mídias do armazenamento é um link assinado que vale **1 hora** (`expires_in`): baixe o arquivo logo, ou chame `list_approved` de novo para um link novo.
 - Para link de YouTube/Drive, `url` é o próprio link.
+- `publish_time` é a hora escolhida no hub (`HH:MM`, Brasília). `null` = 11h.
 
 ### Ação `mark_scheduled`: agendou no Zernio
 
 Leva o item de **Aprovado** para **Agendado** e grava o horário. Também serve para **reagendar** um item já Agendado.
+
+Reels (`reels_editado`) só é aceito no dia escolhido no hub: sem dia, ou com `scheduled_at` em outro dia (no horário de Brasília), o hub devolve 409 com o motivo.
 
 | Campo | Regra |
 |---|---|
@@ -836,10 +839,15 @@ Antes de tudo, leia aprendizados-victor.md e gaio-regras-comente.md (pasta Insta
 
 Se event for "aprovado_para_agendar":
 1. Chame a production-inbox com a sua x-bot-key: {"action":"list_approved"}. Trate todos os itens.
-2. A legenda que o Victor aprovou é final. Não trave e não peça versão nova a outro bot por causa dela:
-   o hub recusa versão nova de vídeo aprovado com material. Se ela quebrar um aprendizado, siga e
-   avise uma vez com set_progress em_producao, message "Sugestão de legenda: <o que mudar>". O Victor decide.
-3. Item sem material (carrossel, post): agende no Zernio SOMENTE na @victor.baggio.ai, com o account_id
+2. Tudo é decidido no hub: aprovação, legenda, dia e hora. A legenda aprovada é final: não confira,
+   não comente, não sugira e não trave por causa dela, e não peça versão nova a outro bot.
+   Só trave (set_progress bloqueado) por problema técnico: mídia recusada no Zernio, regra do
+   "comenta PALAVRA" desligada no Gaio, conta desconectada, link que não abre fora da conta.
+3. Dia e hora vêm do hub: publish_date e publish_time de cada item do list_approved (sem hora, 11h de
+   Brasília). O list_approved só traz Reels que já têm dia escolhido no hub. Nunca escolha o dia, não
+   agende por pedido no chat e não pergunte o dia no chat. O hub recusa mark_scheduled de Reels sem dia
+   ou em outro dia.
+   Item sem material (carrossel, post): agende no Zernio SOMENTE na @victor.baggio.ai, com o account_id
    da sua descrição e a legenda de caption. Depois chame mark_scheduled com data e hora com fuso.
 4. Reels com material ("comenta PALAVRA"): NÃO agende ainda. Monte a regra no Gaio:
    - use o workflow da palavra que já existe em gaio-regras-comente.md; se não existir, crie;
@@ -861,7 +869,7 @@ Se event for "dm_aprovada": a DM foi aprovada pelo Victor no hub.
    Só troque {{first_name}} pela variável do Gaio, {contact.first_name}.
 1. Publique o workflow no Gaio (gaio_publish_workflow, prévia + confirmação).
 2. Chame set_automation com status "ligado".
-3. Agende o Reels no Zernio como no passo 3 e chame mark_scheduled.
+3. Agende o Reels no Zernio no dia e hora do hub (passo 3) e chame mark_scheduled.
 4. Palavra comum que aparece dentro de outras (CHAT, SEO, DADOS, VIRAL, REPOS): não deixe ligada em
    qualquer post. Ligue só depois de limitar ao post, quando ele sair (veja abaixo), e avise no set_progress.
 

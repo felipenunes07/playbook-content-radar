@@ -152,7 +152,7 @@ describe('productionInbox: list_approved', () => {
   const capa = `items/${ITEM_ID}/v2/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.jpg`;
   const approved: ApprovedItem[] = [{
     id: ITEM_ID, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R03 Reel',
-    platform: 'Instagram', caption: 'Legenda', publish_date: '2026-12-10', version: 2,
+    platform: 'Instagram', caption: 'Legenda', publish_date: '2026-12-10', publish_time: '11:00', version: 2,
     attachments: [
       { kind: 'image', provider: 'storage', path: capa, mime: 'image/jpeg', order: 1 },
       { kind: 'video', provider: 'storage', path: mp4, mime: 'video/mp4', order: 0, width: 1080, height: 1920, duration_s: 44.8 },
@@ -170,7 +170,8 @@ describe('productionInbox: list_approved', () => {
     expect(res.body.expires_in).toBe(3600);
     expect(signCalls).toEqual([{ paths: [mp4, capa], ttl: SIGNED_URL_TTL_SECONDS }]);
     const [reel, longo] = res.body.items as Array<Record<string, any>>;
-    expect(reel).toMatchObject({ code: 'R03', content_kind: 'reels_editado', title: 'R03 Reel', caption: 'Legenda', publish_date: '2026-12-10', version: 2 });
+    expect(reel).toMatchObject({ code: 'R03', content_kind: 'reels_editado', title: 'R03 Reel', caption: 'Legenda', publish_date: '2026-12-10', publish_time: '11:00', version: 2 });
+    expect(longo.publish_time).toBeNull();
     expect(reel.media.map((m: any) => m.path)).toEqual([mp4, capa]);
     expect(reel.media[0]).toMatchObject({ kind: 'video', mime: 'video/mp4', width: 1080, duration_s: 44.8 });
     expect(reel.media[0].url).toMatch(/^https:\/\/.*\/object\/sign\/bot-deliveries\/items\//);
@@ -211,6 +212,13 @@ describe('productionInbox: list_approved', () => {
     const { deps } = fakeDeps({ approved: [roteiro, approved[0]] });
     const res = await call(deps, { action: 'list_approved' });
     expect((res.body.items as Array<{ code: string }>).map((i) => i.code)).toEqual(['R03']);
+  });
+
+  it('Reels sem dia escolhido no hub não entra: o Social Media só agenda o que tem dia', async () => {
+    const semDia: ApprovedItem = { ...approved[0], id: 'r19', code: 'R19', publish_date: null, publish_time: null };
+    const { deps } = fakeDeps({ approved: [semDia, approved[0], approved[1]] });
+    const res = await call(deps, { action: 'list_approved' });
+    expect((res.body.items as Array<{ code: string }>).map((i) => i.code)).toEqual(['R03', 'V01']);
   });
 
   it('sem mídia do bucket não pede link assinado; qualquer bot pode listar', async () => {
@@ -304,6 +312,13 @@ describe('productionInbox: material do Reels (Instagram Magnet)', () => {
     }]);
   });
 
+  it('deliver_material sem dia escolhido: grava o link e não acorda o Social Media', async () => {
+    const { deps, avisos } = setup({ deliverMaterial: async () => ({ ...entregue, publish_date: null }) });
+    const res = await call(deps, { action: 'deliver_material', code: 'R03', notion_url: 'https://playbook.notion.site/r03', keyword: 'cursor' }, KEY_MAG);
+    expect(res.body).toMatchObject({ ok: true, notified: false });
+    expect(avisos).toEqual([]);
+  });
+
   it('deliver_material: só o Instagram Magnet entrega; link https; erros do banco', async () => {
     const { deps } = setup();
     expect((await call(deps, { action: 'deliver_material', code: 'R03', notion_url: 'https://n.so/x' }, KEY_REELS)).status).toBe(403);
@@ -338,8 +353,8 @@ describe('productionInbox: material do Reels (Instagram Magnet)', () => {
 
   it('list_approved: vídeo editado só entra com material, e leva o link e a palavra-chave', async () => {
     const { deps } = fakeDeps({ approved: [
-      { id: ITEM_ID, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R03', platform: 'Instagram', caption: 'L', publish_date: null, version: 2, attachments: [] },
-      { id: 'sem', code: 'R04', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R04', platform: 'Instagram', caption: 'L', publish_date: null, version: 1, attachments: [] },
+      { id: ITEM_ID, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R03', platform: 'Instagram', caption: 'L', publish_date: '2026-12-12', version: 2, attachments: [] },
+      { id: 'sem', code: 'R04', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R04', platform: 'Instagram', caption: 'L', publish_date: '2026-12-12', version: 1, attachments: [] },
       { id: 'car', code: 'C01', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C01', platform: 'Instagram', caption: 'L', publish_date: null, version: 1, attachments: [] },
     ] });
     deps.materials = async () => [{ item_id: ITEM_ID, notion_url: 'https://playbook.notion.site/r03', keyword: 'CURSOR' }];
