@@ -87,7 +87,7 @@ function seed() {
   const items = [
     {
       id: ids.reels, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R03 - O que muda no Cursor 3 (Reels)',
-      status: 'Aguardando Victor', platform: 'Instagram', version: 2, publish_date: '2026-12-10', created_at: ago(30), updated_at: ago(1),
+      status: 'Aguardando Victor', platform: 'Instagram', version: 2, publish_date: null, created_at: ago(30), updated_at: ago(1),
       parent_id: ids.roteiro, script: null,
       caption: 'O Cursor 3 agora edita o repositório inteiro. Testei por uma semana: o que melhorou, onde ainda erra e como usar amanhã.\n\nComente CURSOR que eu te mando o passo a passo.',
       source_links: [{ url: 'https://cursor.com/blog', label: 'Anúncio oficial' }],
@@ -318,6 +318,14 @@ export function createDemoRoomApi() {
       db.materialEvents.push({ item_id: id, kind: 'editado', actor: reviewer, comment: null, notion_url, keyword: kw, notified: null, created_at: new Date().toISOString() });
       return db.materials[id];
     },
+    async setPublishSlot({ id, publish_date: date, publish_time: time }) {
+      const item = db.items.find((i) => i.id === id);
+      if (!item) throw dbError('P0002', 'item não existe');
+      if (item.status !== 'Aprovado') throw dbError('55000', `o ${item.code} está ${item.status}; o dia já foi marcado`);
+      item.publish_date = date;
+      item.publish_time = time;
+      return item;
+    },
     async reopenEdit({ id }) {
       const item = db.items.find((i) => i.id === id);
       if (!item) throw dbError('P0002', 'item não existe');
@@ -434,7 +442,8 @@ export function createDemoRoomApi() {
     const at = new Date().toISOString();
     db.materials[id] = { notion_url: 'https://www.notion.so/exemplo-material', keyword: 'CURSOR', version: 2, delivered_at: at, delivered_by: 'Instagram Magnet' };
     db.materialEvents.push({ item_id: id, kind: 'entregue', actor: 'Instagram Magnet', comment: null, notion_url: db.materials[id].notion_url, keyword: 'CURSOR', notified: null, created_at: at });
-    demoGaio(id, 'rascunho', 'Oi, {{first_name}}! Tá aqui o que eu mostrei no vídeo: o link oficial, o passo a passo e o prompt pronto pra colar. Me conta se rodou aí!');
+    // Sem dia escolhido o Social Media da demonstração espera, como o de verdade.
+    if (db.items.find((i) => i.id === id)?.publish_date) demoGaio(id, 'rascunho', 'Oi, {{first_name}}! Tá aqui o que eu mostrei no vídeo: o link oficial, o passo a passo e o prompt pronto pra colar. Me conta se rodou aí!');
   }, 4000);
   // O "Social Media" da demonstração monta a regra no Gaio 3 s depois e a liga quando o Victor aprova.
   const demoGaio = (id, status, dmText, reply) => setTimeout(() => {
@@ -485,6 +494,11 @@ export function createDemoRoomApi() {
     requestSchedule: async (payload) => {
       const res = await call({ action: 'request_schedule', ...payload });
       demoGaio(payload.id, 'rascunho', 'Oi, {{first_name}}! Aqui está o material do vídeo:');
+      return res;
+    },
+    setPublishSlot: async (payload) => {
+      const res = await call({ action: 'set_publish_slot', ...payload });
+      if (!db.automations[payload.id]) demoGaio(payload.id, 'rascunho', 'Oi, {{first_name}}! Tá aqui o que eu mostrei no vídeo: o link oficial, o passo a passo e o prompt pronto pra colar. Me conta se rodou aí!');
       return res;
     },
     approveDm: async (payload) => {

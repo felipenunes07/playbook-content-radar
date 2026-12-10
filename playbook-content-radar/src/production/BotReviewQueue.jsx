@@ -1477,7 +1477,11 @@ function materialHistory(events, progress, scheduleProgress = []) {
       if (e.kind === 'pedido') return { at: e.created_at, who: e.actor, text: 'pediu o material', extra: e.notified === false ? notReached(e) : null };
       if (e.kind === 'ajuste') return { at: e.created_at, who: e.actor, text: 'pediu correção', quote: e.comment, extra: e.notified === false ? notReached(e) : null };
       if (e.kind === 'entregue') return { at: e.created_at, who: e.actor, text: 'entregou', keyword: e.keyword, url: e.notion_url };
-      if (e.kind === 'agendar') return { at: e.created_at, who: e.actor, text: 'mandou o Social Media agendar', extra: e.notified === false ? notReached(e) : null };
+      if (e.kind === 'agendar') {
+        const slot = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/.exec(e.comment || '');
+        const text = slot ? `marcou o Reels para ${formatDay(slot[1])} às ${slot[2]}` : 'mandou o Social Media agendar';
+        return { at: e.created_at, who: e.actor, text, extra: e.notified === false ? notReached(e) : null };
+      }
       if (e.kind === 'automacao') return { at: e.created_at, who: e.actor, text: `montou a DM no Gaio (${AUTOMATION_STATUS[e.comment] || e.comment || 'sem status'})`, keyword: e.keyword };
       if (e.kind === 'dm_aprovada') return { at: e.created_at, who: e.actor, text: e.comment ? 'aprovou a DM com o texto editado' : 'aprovou a DM', quote: e.comment, extra: e.notified === false ? notReached(e) : null };
       if (e.kind === 'dm_ajuste') return { at: e.created_at, who: e.actor, text: 'pediu mudança na DM', quote: e.comment, extra: e.notified === false ? notReached(e) : null };
@@ -1546,6 +1550,41 @@ function DmPreview({ rule }) {
         </div>
       </div>
     </div>
+  );
+}
+
+// Dia e hora do Reels: quem revisa escolhe aqui; só então o Social Media age.
+const SLOT_DEFAULT_TIME = '11:00';
+function PublishSlot({ item, currentUser, api, run, busy, delivered, needed }) {
+  const [editing, setEditing] = useState(false);
+  const [date, setDate] = useState(item.publish_date || '');
+  const [time, setTime] = useState((item.publish_time || SLOT_DEFAULT_TIME).slice(0, 5));
+  const open = !item.publish_date || editing;
+  const today = new Date().toLocaleDateString('en-CA');
+  const save = () => run(() => api.setPublishSlot({ id: item.id, reviewer: currentUser, publish_date: date, publish_time: time }),
+    delivered ? `Dia salvo. Social Media avisado às ${clock(new Date())}.` : 'Dia salvo. O Social Media começa quando o material chegar.',
+    'Dia salvo, mas o Social Media não respondeu agora. Use "Cobrar o Social Media".',
+    () => setEditing(false));
+  return (
+    <fieldset className={`brq-mat-slot${needed ? ' is-now' : ''}`} aria-label="Dia e hora do Reels">
+      <span className="brq-mat-panel-label"><CalendarDays size={13} /> Dia e hora do Reels</span>
+      {open ? (
+        <div className="brq-mat-slot-form">
+          <label><span>Dia</span><input type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)} aria-label="Dia" /></label>
+          <label><span>Hora</span><input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Hora" /></label>
+          <button type="button" className="ipw-primary-action" disabled={busy || !date || !time} onClick={save}>
+            {busy ? <Loader2 size={14} className="brq-spin" /> : <Check size={14} />} Agendar
+          </button>
+          {editing && <button type="button" className="ipw-secondary-action" disabled={busy} onClick={() => setEditing(false)}>Cancelar</button>}
+        </div>
+      ) : (
+        <div className="brq-mat-slot-saved">
+          <strong>{formatDay(item.publish_date)} às {time}</strong>
+          <button type="button" className="brq-mat-link-btn" onClick={() => setEditing(true)}>Trocar</button>
+        </div>
+      )}
+      <small className="brq-mat-hint">O Social Media só age depois do dia escolhido. Se achar problema, o Reels fica aqui, travado, com o motivo; se não, vai para Agendado.</small>
+    </fieldset>
   );
 }
 
@@ -1693,7 +1732,7 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
   const progress = item.material_progress || [];
   const scheduleProgress = item.schedule_progress || [];
   const rule = item.automation || null;
-  const track = materialTrack({ status: item.status, scheduled_at: item.scheduled_at, material: m, events, progress, automation: rule, scheduleProgress });
+  const track = materialTrack({ status: item.status, scheduled_at: item.scheduled_at, publishDate: item.publish_date, material: m, events, progress, automation: rule, scheduleProgress });
   const history = materialHistory(events, progress, scheduleProgress);
   const canAsk = canReview(currentUser);
   const scheduled = track.steps.find((st) => st.key === 'agendado').state === 'done';
@@ -1791,6 +1830,10 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
         {action && <div className="brq-mat-next-action">{action}</div>}
         {note && <p className={`brq-material-note is-${note.tone}`} role={note.tone === 'ok' ? 'status' : 'alert'}>{note.text}</p>}
       </section>
+
+      {canAsk && api.setPublishSlot && item.status === 'Aprovado' && (
+        <PublishSlot item={item} currentUser={currentUser} api={api} run={run} busy={busy} delivered={track.delivered} needed={track.needsSlot} />
+      )}
 
       <ol className="brq-mat-steps" aria-label="Andamento do material">
         {track.steps.map((st) => (
