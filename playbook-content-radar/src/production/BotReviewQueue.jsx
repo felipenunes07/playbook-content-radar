@@ -16,7 +16,7 @@ import {
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
-  returnedLabel, revisionNotice, LINKEDIN_KIND, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment,
+  returnedLabel, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
@@ -33,6 +33,7 @@ const KIND_ICON = {
   post_tweet: FileText,
   video_longo: PlayCircle,
   post_linkedin: LinkedinIcon,
+  post_linkedin_fundo: LinkedinIcon,
 };
 
 const STATUS_ICON = {
@@ -170,7 +171,7 @@ function BotCard({ card, selected, onOpen, showStatus }) {
         <span className="ipw-work-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)}</span><CreatorChip creator={card.creator} />{showStatus && <StatusText status={card.status} />}</span>
         <strong>{card.title}</strong>
         <Journey journey={card.journey} status={card.status} materialReady={card.material_ready} />
-        {card.content_kind === LINKEDIN_KIND ? (
+        {isLinkedinKind(card.content_kind) ? (
           <small className="brq-card-hook">{(card.excerpt || '').split('\n')[0] || `v${card.version}`}</small>
         ) : (
         <small>
@@ -1090,7 +1091,7 @@ function LinkList({ title, items, render }) {
 }
 
 // Carrossel e post tweet não têm roteiro, só legenda.
-const NO_SCRIPT_KINDS = ['carrossel', 'post_tweet', LINKEDIN_KIND];
+const NO_SCRIPT_KINDS = ['carrossel', 'post_tweet', LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND];
 
 // Post do LinkedIn: a prévia como o post aparece no feed (foto, nome, a copy
 // cortada no "…mais" do LinkedIn e o GIF), para o Victor julgar o gancho como
@@ -1330,7 +1331,7 @@ function TextBlocks({ item, currentUser, draft, setDraft, saving, notice, onStar
   const noScript = captionOnly || (NO_SCRIPT_KINDS.includes(item.content_kind) && !item.script);
   const all = [
     { key: 'script', label: 'Roteiro', icon: FileText, empty: 'Sem roteiro.' },
-    item.content_kind === LINKEDIN_KIND
+    isLinkedinKind(item.content_kind)
       ? { key: 'caption', label: 'Copy do post', icon: AlignLeft, empty: 'O bot não mandou a copy.' }
       : { key: 'caption', label: 'Legenda', icon: AlignLeft, empty: 'Sem legenda ainda.' },
   ].filter((f) => !(f.key === 'script' && noScript));
@@ -1345,7 +1346,7 @@ function TextBlocks({ item, currentUser, draft, setDraft, saving, notice, onStar
           <section key={f.key} className="ipw-angle-block brq-text-block">
             <div className="brq-text-head">
               <span><f.icon size={12} /> {f.label}</span>
-              {text && f.key === 'caption' && item.content_kind === LINKEDIN_KIND && <CopyTextButton text={text} />}
+              {text && f.key === 'caption' && isLinkedinKind(item.content_kind) && <CopyTextButton text={text} />}
               {!blocked && (
                 <button type="button" className="brq-edit-start" onClick={() => onStart(f.key)}
                   aria-label={`${text ? 'Editar' : 'Adicionar'} ${f.label.toLowerCase()}`}>
@@ -1381,7 +1382,7 @@ function DecisionPanel({ item, currentUser, comment, setComment, busy, editing, 
       <div className="brq-decision-label">
         <label htmlFor="brq-comment">Comentário para o bot</label>
         <small>{editing ? 'Salve ou cancele a edição do texto antes de decidir' : <>Decidindo como <strong>{currentUser}</strong> · versão {item.version}</>}</small>
-        {needsCover && <p className="brq-cover-hint" data-testid="cover-hint"><ImageIcon size={13} /> {item.content_kind === LINKEDIN_KIND ? 'Escolha o estilo para aprovar. Para o bot fazer o GIF num deles, escolha e peça o ajuste.' : 'Escolha a capa para aprovar.'}</p>}
+        {needsCover && <p className="brq-cover-hint" data-testid="cover-hint"><ImageIcon size={13} /> {isLinkedinKind(item.content_kind) ? 'Escolha o estilo para aprovar. Para o bot fazer o GIF num deles, escolha e peça o ajuste.' : 'Escolha a capa para aprovar.'}</p>}
       </div>
       <textarea id="brq-comment" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={5000}
         placeholder={notes ? 'Comentário para reprovar ou aprovar. Os ajustes vão na lista de ajustes da edição.' : 'O que o bot precisa mudar? Obrigatório para pedir ajuste ou reprovar.'} />
@@ -2212,7 +2213,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const recordedRow = item?.content_kind === 'roteiro' ? data?.derivatives?.find((d) => d.target_kind === RECORDING_KIND && d.recording) : null;
   const editNotesOn = Boolean(item && item.content_kind === RECORDING_KIND && api.addEditNote && (item.status === 'Aguardando Victor' || data?.edit_notes?.length));
   const notesMode = editNotesOn && api.sendEditNotes ? { count: data?.edit_notes?.length || 0, onSend: () => sendNotes() } : null;
-  const isLinkedin = item?.content_kind === LINKEDIN_KIND;
+  const isLinkedin = isLinkedinKind(item?.content_kind);
   const options = item ? coverOptions(item.attachments) : [];
   const styleNumber = options.findIndex((o) => o.path === cover) + 1;
   const hasGif = Boolean(item?.attachments?.some((a) => !isCoverOption(a)));
@@ -2514,10 +2515,16 @@ function NewsBell({ api, currentUser, onOpenItem, refreshKey }) {
 // Página Transacional (menu lateral): a mesma revisão, presa ao post do LinkedIn
 // que o bot faz a partir dos temas do Felipe. Sem Gravação, Edição e Material
 // (isso é do Reels) e sem filtros: é um bot, um tipo, uma plataforma.
-const LINKEDIN_PAGE = 'linkedin';
+// Fundo de funil: a mesma tela, para o post que chama partner para uma reunião.
+const LINKEDIN_PAGES = {
+  linkedin: { kind: LINKEDIN_KIND, title: 'Transacional', lead: 'O aprovado fica pronto para copiar e postar.' },
+  'linkedin-fundo': { kind: LINKEDIN_FUNNEL_KIND, title: 'Fundo de funil', lead: 'Post para trazer partner e marcar reunião. O aprovado fica pronto para copiar e postar.' },
+};
 
 export default function BotReviewQueue({ api, currentUser, referenceApi = null, focusId = null, page = null, linkedinRefsApi = null }) {
-  const linkedin = page === LINKEDIN_PAGE;
+  const linkedinPage = LINKEDIN_PAGES[page] || null;
+  const linkedin = Boolean(linkedinPage);
+  const linkedinKind = linkedinPage?.kind;
   // focusId: atalho da página Referências para o roteiro que o bot entregou; abre em Todos.
   const [status, setStatus] = useState(focusId ? '' : QUEUE_STATUS);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
@@ -2548,9 +2555,9 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
 
   const query = useMemo(() => {
     const base = [RECORDING_QUEUE, EDIT_QUEUE, MATERIAL_QUEUE].includes(status) ? { queue: status } : { status };
-    const scope = linkedin ? { content_kind: LINKEDIN_KIND } : filters;
+    const scope = linkedinKind ? { content_kind: linkedinKind } : filters;
     return Object.fromEntries(Object.entries({ ...base, ...scope }).filter(([, v]) => v));
-  }, [status, filters, linkedin]);
+  }, [status, filters, linkedinKind]);
   const queryKey = JSON.stringify(query);
 
   const load = useCallback(async () => {
@@ -2658,11 +2665,11 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
       <header className="ipw-command-header">
         <div>
           <span className="ipw-eyebrow">{linkedin ? 'LinkedIn do Victor' : 'Sala de produção'}</span>
-          <h1 id="brq-title">{linkedin ? 'Transacional' : 'Revisão dos bots'}</h1>
+          <h1 id="brq-title">{linkedin ? linkedinPage.title : 'Revisão dos bots'}</h1>
           {linkedin ? (
             <p>
               <strong data-testid="queue-count">{waiting}</strong> {waiting === 1 ? 'post aguarda' : 'posts aguardam'} o Victor.
-              {' '}O aprovado fica pronto para copiar e postar.
+              {' '}{linkedinPage.lead}
             </p>
           ) : (
             <p>

@@ -74,6 +74,7 @@ const ids = {
   leadMagnet: '99999999-9999-4999-8999-999999999990',
   transacional: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
   transacional2: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
+  fundo: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaf1',
 };
 
 const ago = (h) => new Date(Date.now() - h * 3600_000).toISOString();
@@ -141,6 +142,14 @@ function seed() {
       caption: 'Meu maior problema com o Claude era a falta de contexto entre as sessões.\n\nHoje eu enxergo o Second Brain em 4 camadas:\n\n1. CLAUDE.md → DNA\n2. Memória → percepção\n3. Skills + rotinas → ação\n4. Conectores + MCPs → integração',
       source_links: [], inspiration: [],
       attachments: [stored('items/t02/v2/camadas.gif', layersArt, { kind: 'image', mime: 'image/gif', order: 0, width: 1080, height: 1080 })],
+    },
+    {
+      id: ids.fundo, code: 'F01', content_kind: 'post_linkedin_fundo', origin_bot: 'LinkedIn Fundo de Funil', title: 'Seu time comercial perde 2 horas por dia no CRM',
+      status: 'Aguardando Victor', platform: 'LinkedIn', version: 1, publish_date: null, created_at: ago(2), updated_at: ago(2), parent_id: null,
+      script: null,
+      caption: 'Seu time comercial perde 2 horas por dia preenchendo CRM.\n\nNa semana passada montamos para um partner um agente que lê a reunião, preenche o CRM e já deixa o follow-up pronto.\n\nResultado em 30 dias: 9 horas por semana de volta para cada vendedor.\n\nSe você lidera um time comercial de 5 pessoas ou mais e quer ver isso rodando na sua operação, me chama aqui ou agenda 30 minutos comigo. Link nos comentários.',
+      source_links: [], inspiration: [],
+      attachments: [stored('items/f01/v1/post.png', layersArt, { kind: 'image', mime: 'image/png', order: 0, width: 1080, height: 1080 })],
     },
     {
       id: ids.carrossel, code: 'C12', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C12 - Cursor 3 em 7 slides',

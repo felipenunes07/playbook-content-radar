@@ -1146,7 +1146,7 @@ function App({ roomApiOverride = null, initialUser = null, linkedinRefsApiOverri
 
   return (
     <div className={user
-      ? `app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${theme === 'dark' ? ' theme-dark' : ''}${view === 'bot-review' || view === 'transacional' ? ' on-bot-review' : ''}${view === 'production' ? ' on-lead-magnet' : ''}${view === 'youtube-radar' ? ' on-youtube-radar' : ''}${view === 'creators' ? ' on-creators' : ''}`
+      ? `app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${theme === 'dark' ? ' theme-dark' : ''}${view === 'bot-review' || view === 'transacional' || view === 'fundo-funil' ? ' on-bot-review' : ''}${view === 'production' ? ' on-lead-magnet' : ''}${view === 'youtube-radar' ? ' on-youtube-radar' : ''}${view === 'creators' ? ' on-creators' : ''}`
       : "app-shell-centered"}>
       {user && sidebarCollapsed && (
         <button
@@ -1398,6 +1398,11 @@ function App({ roomApiOverride = null, initialUser = null, linkedinRefsApiOverri
             <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando posts do LinkedIn...</div>}>
               <BotReviewQueue key="transacional" api={roomApi} currentUser={user} page="linkedin"
                 linkedinRefsApi={linkedinRefsApiOverride || (isDemo ? null : linkedinRefsApi)} />
+            </React.Suspense>
+          )}
+          {view === 'fundo-funil' && (
+            <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando posts de fundo de funil...</div>}>
+              <BotReviewQueue key="fundo-funil" api={roomApi} currentUser={user} page="linkedin-fundo" />
             </React.Suspense>
           )}
           {view === 'new' && isAdmin(user) && (

@@ -59,6 +59,10 @@ O vídeo sai do bucket 30 dias depois de o Reels editado ficar Published ou Repr
 
 Migração: `supabase/migrations/20261207130000_gravacao_do_victor.sql` (coluna `recording_path`, função `request_recording_edit`, `video/quicktime` no bucket). Prova: `supabase/tests/sql/90_prova_gravacao.sql`.
 
+## Página Fundo de funil (post do LinkedIn para marcar reunião)
+
+Item no menu lateral, logo abaixo de Transacional. É a mesma tela da página Transacional, presa ao `content_kind` `post_linkedin_fundo` (bot **LinkedIn Fundo de Funil**). Cada página vê só o seu tipo e a Revisão dos bots não vê nenhum dos dois. Não tem a aba Referências. A decisão acorda só o bot dono do post.
+
 ## Página Transacional (post do LinkedIn)
 
 Item próprio no menu lateral, abaixo de Lead Magnet. É a mesma tela da revisão, presa ao `content_kind` `post_linkedin` (o post transacional que o bot **LinkedIn Transacional** do OpenBot faz todo dia com copy e GIF; no hub ele aparece como **Post LinkedIn**):

@@ -62,7 +62,10 @@ export const RECORDING_KIND = 'reels_editado';
  * vai direto ao bot dono: nem Showrunner nem Social Media (que agenda o Instagram).
  */
 export const LINKEDIN_KIND = 'post_linkedin';
-const isLinkedinPost = (row: { content_kind: string | null }) => row.content_kind === LINKEDIN_KIND;
+/** Post de fundo de funil (página Fundo de funil): mesmas regras do transacional, página separada. */
+export const LINKEDIN_FUNNEL_KIND = 'post_linkedin_fundo';
+const LINKEDIN_KINDS: readonly (string | null | undefined)[] = [LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND];
+const isLinkedinPost = (row: { content_kind: string | null }) => LINKEDIN_KINDS.includes(row.content_kind);
 export const RECORDING_BOT = 'Reels Editor';
 /** Tipo do vídeo -> extensão do path. O bucket bot-deliveries aceita os dois. */
 /**
@@ -1248,14 +1251,16 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
     deps.materialItemIds ? deps.materialItemIds() : [],
   ]);
   const withMaterial = new Set(materialIds);
-  // Página Transacional (content_kind post_linkedin) e Revisão dos bots não se misturam.
-  const linkedinPage = plain.content_kind === LINKEDIN_KIND;
-  const facets = allFacets.filter((r) => isLinkedinPost(r) === linkedinPage);
+  // Transacional, Fundo de funil e Revisão dos bots não se misturam: cada página
+  // de LinkedIn vê só o seu tipo, e a Revisão dos bots não vê nenhum dos dois.
+  const pageKind = LINKEDIN_KINDS.includes(plain.content_kind) ? plain.content_kind : null;
+  const onPage = (r: { content_kind: string | null }) => (pageKind ? r.content_kind === pageKind : !isLinkedinPost(r));
+  const facets = allFacets.filter(onPage);
   const view = recordingView(facets, recordedIds, resets);
   const recorded = view.recorded;
   // Fila: só quem está nela. Aba de status: sem quem está numa fila. Todos: tudo.
   const items = listed
-    .filter((item) => !view.hidden.has(item.id) && isLinkedinPost(item) === linkedinPage)
+    .filter((item) => !view.hidden.has(item.id) && onPage(item))
     .filter((item) => (queue ? queueOf(item, recorded) === queue : !plain.status || !queueOf(item, recorded)));
   const ids = items.map((i) => i.id);
   const [reviews, progress] = ids.length

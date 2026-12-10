@@ -1699,6 +1699,23 @@ describe('página Transacional (post do LinkedIn)', () => {
     ...over,
   });
 
+  it('página Fundo de funil: pede só o tipo dela, mesma tela do post, sem a aba Referências', async () => {
+    const fundo = { ...post, code: 'F01', content_kind: 'post_linkedin_fundo', origin_bot: 'LinkedIn Fundo de Funil', title: 'Seu time perde 2 horas no CRM' };
+    const a = api({
+      list: vi.fn(async () => ({ ok: true, items: [fundo], facets: { counts: { 'Aguardando Victor': 1 }, total: 1, origin_bots: ['LinkedIn Fundo de Funil'], platforms: ['LinkedIn'], content_kinds: ['post_linkedin_fundo'] } })),
+      get: vi.fn(async () => detail({ ...fundo, caption: COPY, attachments: [{ kind: 'image', provider: 'storage', path: 'items/f01/v1/post.png', order: 0, signed_url: 'https://signed/f01.png' }] })),
+    });
+    render(<BotReviewQueue api={a} currentUser="Victor" page="linkedin-fundo" />);
+    expect(await screen.findByRole('heading', { name: 'Fundo de funil' })).toBeInTheDocument();
+    await waitFor(() => expect(a.list).toHaveBeenCalledWith({ status: 'Aguardando Victor', content_kind: 'post_linkedin_fundo' }));
+    const tabs = within(screen.getByRole('navigation', { name: 'Status' }));
+    expect(tabs.queryByRole('button', { name: /Gravação|Edição|Material|Agendado|Publicado/ })).not.toBeInTheDocument();
+    expect(tabs.queryByRole('button', { name: 'Referências' })).not.toBeInTheDocument();
+    const article = await openCard('Seu time perde 2 horas no CRM');
+    expect(within(article).getByRole('region', { name: 'Como fica no LinkedIn' })).toBeInTheDocument();
+    expect(within(article).getByRole('button', { name: /Copiar a copy/ })).toBeInTheDocument();
+  });
+
   it('pede só os posts do LinkedIn, sem as abas do Reels e sem os filtros de tipo', async () => {
     const a = api();
     render(<BotReviewQueue api={a} currentUser="Victor" page="linkedin" />);
