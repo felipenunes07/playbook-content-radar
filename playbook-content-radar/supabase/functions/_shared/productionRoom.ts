@@ -1878,6 +1878,9 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
     }
     case 'set_publish_slot': {
       if (!deps.setPublishSlot) return fail(501, 'Escolher o dia pelo hub ainda não está ligado');
+      // Já agendado: o Social Media precisa tirar o agendamento antigo do Zernio.
+      const before = await deps.getItem(req.id).catch(() => null);
+      const replaces = before?.status === 'Agendado' ? { reagendar: true, scheduled_before: before.scheduled_at ?? null } : {};
       let item: ItemRow;
       try {
         item = await deps.setPublishSlot({ id: req.id, reviewer: req.reviewer, publish_date: req.publish_date, publish_time: req.publish_time });
@@ -1889,7 +1892,7 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       // agenda. Sem material ainda, o dia fica guardado para quando ele chegar.
       const material = deps.getMaterial ? await deps.getMaterial(item.id) : null;
       if (!material) return { status: 200, body: { ok: true, ...slot } };
-      const sent = await notifyBotWhy(deps, SCHEDULING_BOT, materialReadyPayload(item, material));
+      const sent = await notifyBotWhy(deps, SCHEDULING_BOT, { ...materialReadyPayload(item, material), ...replaces } as ApprovedPayload);
       await logMaterial(deps, { item_id: item.id, kind: 'agendar', actor: req.reviewer, comment: `${req.publish_date} ${req.publish_time}`, notified: sent.ok, notify_error: sent.reason });
       return { status: 200, body: { ...notifiedBody(sent), ...slot } };
     }

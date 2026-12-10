@@ -1556,13 +1556,19 @@ function DmPreview({ rule }) {
 // Dia e hora do Reels: quem revisa escolhe aqui; só então o Social Media age.
 const SLOT_DEFAULT_TIME = '11:00';
 function PublishSlot({ item, currentUser, api, run, busy, delivered, needed }) {
+  const scheduled = item.status === 'Agendado';
+  // Agendado sem dia no hub (o bot agendou antes do campo existir): o dia vem do agendamento, em Brasília.
+  const at = scheduled && item.scheduled_at ? new Date(item.scheduled_at) : null;
+  const savedDate = item.publish_date || (at ? at.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) : '');
+  const savedTime = item.publish_time || (at ? at.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }) : SLOT_DEFAULT_TIME);
   const [editing, setEditing] = useState(false);
-  const [date, setDate] = useState(item.publish_date || '');
-  const [time, setTime] = useState((item.publish_time || SLOT_DEFAULT_TIME).slice(0, 5));
-  const open = !item.publish_date || editing;
+  const [date, setDate] = useState(savedDate);
+  const [time, setTime] = useState(savedTime.slice(0, 5));
+  const open = !savedDate || editing;
   const today = new Date().toLocaleDateString('en-CA');
   const save = () => run(() => api.setPublishSlot({ id: item.id, reviewer: currentUser, publish_date: date, publish_time: time }),
-    delivered ? `Dia salvo. Social Media avisado às ${clock(new Date())}.` : 'Dia salvo. O Social Media começa quando o material chegar.',
+    scheduled ? `Dia trocado. O Social Media tira o agendamento antigo do Zernio e agenda no dia novo (avisado às ${clock(new Date())}).`
+      : delivered ? `Dia salvo. Social Media avisado às ${clock(new Date())}.` : 'Dia salvo. O Social Media começa quando o material chegar.',
     'Dia salvo, mas o Social Media não respondeu agora. Use "Cobrar o Social Media".',
     () => setEditing(false));
   return (
@@ -1579,7 +1585,7 @@ function PublishSlot({ item, currentUser, api, run, busy, delivered, needed }) {
         </div>
       ) : (
         <div className="brq-mat-slot-saved">
-          <strong>{formatDay(item.publish_date)} às {time}</strong>
+          <strong>{scheduled ? 'Agendado para ' : ''}{formatDay(savedDate)} às {savedTime.slice(0, 5)}</strong>
           <button type="button" className="brq-mat-link-btn" onClick={() => setEditing(true)}>Trocar</button>
         </div>
       )}
@@ -1831,7 +1837,7 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
         {note && <p className={`brq-material-note is-${note.tone}`} role={note.tone === 'ok' ? 'status' : 'alert'}>{note.text}</p>}
       </section>
 
-      {canAsk && api.setPublishSlot && item.status === 'Aprovado' && (
+      {canAsk && api.setPublishSlot && ['Aprovado', 'Agendado'].includes(item.status) && (
         <PublishSlot item={item} currentUser={currentUser} api={api} run={run} busy={busy} delivered={track.delivered} needed={track.needsSlot} />
       )}
 

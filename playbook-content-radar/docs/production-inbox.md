@@ -492,6 +492,8 @@ Leva o item de **Aprovado** para **Agendado** e grava o horário. Também serve 
 
 Reels (`reels_editado`) só é aceito no dia escolhido no hub: sem dia, ou com `scheduled_at` em outro dia (no horário de Brasília), o hub devolve 409 com o motivo.
 
+Se o time trocar no hub o dia de um Reels já Agendado, ele volta para **Aprovado** com o dia novo, e o aviso `aprovado_para_agendar` chega com `reagendar: true` e `scheduled_before` (o horário antigo). O Social Media apaga o agendamento antigo no Zernio e agenda no dia novo.
+
 | Campo | Regra |
 |---|---|
 | `code`, `content_kind` | o item (vêm do `list_approved`) |
@@ -847,6 +849,9 @@ Se event for "aprovado_para_agendar":
    Brasília). O list_approved só traz Reels que já têm dia escolhido no hub. Nunca escolha o dia, não
    agende por pedido no chat e não pergunte o dia no chat. O hub recusa mark_scheduled de Reels sem dia
    ou em outro dia.
+   Se o aviso vier com reagendar: true, o time trocou no hub o dia de um Reels que já estava agendado:
+   primeiro apague no Zernio o agendamento antigo desse Reels (o de scheduled_before), depois agende no
+   dia novo e chame mark_scheduled. Nunca deixe os dois agendados.
    Item sem material (carrossel, post): agende no Zernio SOMENTE na @victor.baggio.ai, com o account_id
    da sua descrição e a legenda de caption. Depois chame mark_scheduled com data e hora com fuso.
 4. Reels com material ("comenta PALAVRA"): NÃO agende ainda. Monte a regra no Gaio:
