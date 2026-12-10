@@ -319,10 +319,11 @@ export type InboxRequest =
   | (ItemKey & { action: 'set_progress'; status: ProgressStatus; message: string | null })
   | (ItemKey & { action: 'request_upload'; file_name: string; mime: string; size: number })
   | (ItemKey & { action: 'attach_file'; files: FileToAttach[]; replace: boolean })
+  | (ItemKey & { action: 'detach_file'; paths: string[] })
   | (ItemKey & { action: 'add_link'; url: string; provider: 'youtube' | 'drive'; cover_url: string | null; order: number; replace: boolean });
 
 const ACTIONS = [
-  'upsert_item', 'request_upload', 'attach_file', 'add_link',
+  'upsert_item', 'request_upload', 'attach_file', 'detach_file', 'add_link',
   'feed', 'list_approved', 'deliver_material', 'set_automation', 'mark_scheduled', 'mark_published', 'requests', 'set_progress',
 ];
 
@@ -521,6 +522,18 @@ export function parseInboxRequest(body: unknown): InboxRequest {
     }
     if (new Set(files.map((f) => f.path)).size !== files.length) throw new InboxError('O mesmo path aparece duas vezes');
     return { action, ...key, files, replace: replaceFlag(body) };
+  }
+
+  if (action === 'detach_file') {
+    // Um path (path) ou vários (paths). Tira só da lista do item; o arquivo
+    // fica no bucket até a limpeza.
+    const raw = body.paths !== undefined ? body.paths : body.path !== undefined ? [body.path] : undefined;
+    if (!Array.isArray(raw) || !raw.length || raw.some((p) => typeof p !== 'string' || !p.trim())) {
+      throw new InboxError('Mande path (texto) ou paths (lista com pelo menos 1 path)');
+    }
+    const paths = raw.map((p) => (p as string).trim());
+    if (new Set(paths).size !== paths.length) throw new InboxError('O mesmo path aparece duas vezes');
+    return { action, ...key, paths };
   }
 
   if (action === 'mark_scheduled') {
@@ -1034,6 +1047,16 @@ export async function handleInbox(
         const kept = ((item.attachments ?? []).filter(isObj) as Attachment[])
           .filter((a) => (replacingCovers ? !isCoverOption(a) : isCoverOption(a)));
         return await upsert(deps, bot, { ...key, attachments: [...kept, ...attachments] }, item);
+      }
+
+      case 'detach_file': {
+        const item = await ownedItem(deps, bot, req);
+        const current = (item.attachments ?? []).filter(isObj) as Attachment[];
+        const has = (a: Attachment, p: string) => a.path === p || a.url === p;
+        const missing = req.paths.filter((p) => !current.some((a) => has(a, p)));
+        if (missing.length) return fail(404, `Não está nos anexos deste item: ${missing.join(', ')}`);
+        const left = current.filter((a) => !req.paths.some((p) => has(a, p)));
+        return await upsert(deps, bot, { code: req.code, content_kind: req.content_kind, attachments: left }, item);
       }
 
       case 'feed': {

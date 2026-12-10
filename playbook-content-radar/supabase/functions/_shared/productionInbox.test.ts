@@ -519,6 +519,42 @@ describe('productionInbox: attach_file', () => {
   });
 });
 
+describe('productionInbox: detach_file', () => {
+  const p = (n: number) => `items/${ITEM_ID}/v1/0f8fad5b-d9cb-469f-a165-7086772895${String(n).padStart(2, '0')}.png`;
+  const gif = `items/${ITEM_ID}/v1/${FILE_UUID}.gif`;
+  const style = (n: number) => ({ kind: 'image', provider: 'storage', path: p(n), order: n, role: 'cover_option' });
+  const gifCard = { kind: 'image', provider: 'storage', path: gif, order: 0 };
+  const post = () => ownItem({ content_kind: 'post_linkedin', attachments: [style(1), gifCard, style(2)] });
+  const k = { code: 'R03', content_kind: 'post_linkedin' };
+
+  it('tira o card pelo path e mantém as opções de estilo', async () => {
+    const { deps, calls } = fakeDeps({ item: post() });
+    const res = await call(deps, { action: 'detach_file', ...k, path: gif });
+    expect(res.status).toBe(200);
+    expect(calls[0].item).toEqual({ ...k, attachments: [style(1), style(2)] });
+  });
+
+  it('aceita vários em paths e pode deixar a lista vazia', async () => {
+    const { deps, calls } = fakeDeps({ item: post() });
+    const res = await call(deps, { action: 'detach_file', ...k, paths: [gif, p(1), p(2)] });
+    expect(res.status).toBe(200);
+    expect(calls[0].item.attachments).toEqual([]);
+  });
+
+  it('path que não está no item dá 404 e não mexe em nada', async () => {
+    const { deps, calls } = fakeDeps({ item: post() });
+    const res = await call(deps, { action: 'detach_file', ...k, paths: [gif, p(9)] });
+    expect(res.status).toBe(404);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('sem path, lista vazia ou path repetido é recusado', () => {
+    rejects({ action: 'detach_file', ...k }, /Mande path/);
+    rejects({ action: 'detach_file', ...k, paths: [] }, /Mande path/);
+    rejects({ action: 'detach_file', ...k, paths: [gif, gif] }, /duas vezes/);
+  });
+});
+
 describe('productionInbox: add_link', () => {
   const link = { action: 'add_link', code: 'V01', content_kind: 'video_longo', order: 0 };
 

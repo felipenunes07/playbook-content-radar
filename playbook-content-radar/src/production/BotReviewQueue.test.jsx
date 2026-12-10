@@ -1793,6 +1793,24 @@ describe('página Transacional (post do LinkedIn)', () => {
     })));
   });
 
+  it('com GIF já enviado, clicar num estilo mostra o estilo e libera refazer o GIF nele', async () => {
+    const styles = [1, 2, 3].map((n) => ({ kind: 'image', provider: 'storage', role: 'cover_option', path: `items/t03/v1/estilo${n}.png`, order: n, signed_url: `https://signed/estilo${n}.png` }));
+    const gif = { kind: 'image', provider: 'storage', path: 'items/t03/v1/anim.gif', order: 0, signed_url: 'https://signed/anim.gif' };
+    const review = vi.fn(async () => ({ ok: true, notified: { 'Post LinkedIn': true } }));
+    const get = vi.fn(async () => detail({ ...post, caption: COPY, attachments: [...styles, gif] }));
+    render(<BotReviewQueue api={api({ get, review })} currentUser="Victor" page="linkedin" />);
+    const article = await openCard('As 10 ferramentas da Playbook');
+    const feed = within(article).getByRole('region', { name: 'Como fica no LinkedIn' });
+    expect(within(feed).getByRole('img', { name: 'GIF do post' })).toHaveAttribute('src', 'https://signed/anim.gif');
+    expect(within(article).queryByRole('button', { name: /Refazer o GIF/ })).not.toBeInTheDocument();
+    fireEvent.click(within(article).getByRole('button', { name: 'Usar a opção 2 como estilo' }));
+    expect(within(feed).getByRole('img', { name: 'GIF do post' })).toHaveAttribute('src', 'https://signed/estilo2.png');
+    fireEvent.click(within(article).getByRole('button', { name: 'Refazer o GIF neste estilo' }));
+    await waitFor(() => expect(review).toHaveBeenCalledWith(expect.objectContaining({
+      decision: 'adjust', comment: 'Faça o GIF animado no estilo 2.', cover_path: 'items/t03/v1/estilo2.png',
+    })));
+  });
+
   describe('estilos: pedidos prontos e pontos na imagem', () => {
     const styles = [1, 2, 3, 4].map((n) => ({ kind: 'image', provider: 'storage', role: 'cover_option', path: `items/t01/v1/estilo${n}.png`, order: n, signed_url: `https://signed/estilo${n}.png` }));
     const open = async () => {
