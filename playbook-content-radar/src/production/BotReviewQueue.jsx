@@ -1168,14 +1168,14 @@ function LinkedinCompare({ posts, onClose }) {
 
 // O que dá para pedir ao bot a partir do estilo, como os botões do LinkedIn:
 // um principal, um de contorno e um só de texto.
-function StyleActions({ styleNumber, busy, pinning, canMakeGif, canPin, canVary, onMakeGif, onTogglePin, onVary }) {
+function StyleActions({ styleNumber, busy, pinning, canMakeGif, remakeGif = false, canPin, canVary, onMakeGif, onTogglePin, onVary }) {
   if (!canMakeGif && !canPin && !canVary) return null;
   return (
     <div className="lsa">
       {canMakeGif && (
         <button type="button" className="lsa-pill is-primary" disabled={busy || !styleNumber} onClick={onMakeGif}
-          aria-label="Fazer o GIF neste estilo" title={styleNumber ? `O bot anima a opção ${styleNumber} e manda de volta` : 'Escolha uma opção primeiro'}>
-          Fazer o GIF
+          aria-label={remakeGif ? 'Refazer o GIF neste estilo' : 'Fazer o GIF neste estilo'} title={styleNumber ? `O bot anima a opção ${styleNumber} e manda de volta` : 'Escolha uma opção primeiro'}>
+          {remakeGif ? 'Refazer o GIF' : 'Fazer o GIF'}
         </button>
       )}
       {canPin && (
@@ -2212,9 +2212,13 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const options = item ? coverOptions(item.attachments) : [];
   const styleNumber = options.findIndex((o) => o.path === cover) + 1;
   const hasGif = Boolean(item?.attachments?.some((a) => !isCoverOption(a)));
-  const pinnedText = pinsComment(pins, hasGif ? 'no GIF' : styleNumber ? `no estilo ${styleNumber}` : 'no estilo 1');
+  // Com GIF, clicar num estilo diferente do salvo mostra esse estilo na prévia
+  // (para o Victor poder trocar e pedir o GIF de novo nele).
+  const styleOverGif = Boolean(isLinkedin && hasGif && cover && cover !== chosenCover(item));
+  const showingGif = hasGif && !styleOverGif;
+  const pinnedText = pinsComment(pins, showingGif ? 'no GIF' : styleNumber ? `no estilo ${styleNumber}` : 'no estilo 1');
   const canDecide = Boolean(item) && canReview(currentUser) && DECIDABLE_STATUSES.includes(item.status);
-  const media = !item ? [] : isLinkedin ? linkedinMedia(item.attachments, cover) : postMedia(item.attachments, cover, options[0]?.path);
+  const media = !item ? [] : isLinkedin ? linkedinMedia(item.attachments, cover, styleOverGif) : postMedia(item.attachments, cover, options[0]?.path);
   const waiting = useMemo(() => (data ? waitingNotice(data.item, data.reviews) : null), [data]);
   const byVersion = useMemo(() => (data ? versionMedia(data.item, data.versions) : []), [data]);
   const shownOld = byVersion.find((v) => !v.current && v.version === shownVersion) || null;
@@ -2331,7 +2335,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             {!shownOld && (() => {
               const actions = canDecide ? (
                 <StyleActions styleNumber={styleNumber} busy={Boolean(busy)} pinning={pinning}
-                  canMakeGif={options.length > 0 && !hasGif} canPin={media.some((a) => a.kind === 'image')} canVary={options.length > 0}
+                  canMakeGif={options.length > 0 && !showingGif} remakeGif={hasGif} canPin={media.some((a) => a.kind === 'image')} canVary={options.length > 0}
                   onMakeGif={() => decide('adjust', { comment: joinComment(gifComment(styleNumber), comment, pinnedText) })}
                   onTogglePin={() => setPinning((v) => !v)}
                   onVary={() => decide('adjust', { cover: null, comment: joinComment(VARIATIONS_COMMENT, comment) })} />

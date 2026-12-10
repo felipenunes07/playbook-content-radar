@@ -183,6 +183,20 @@ Vários arquivos de uma vez, até 10 (use para carrossel; depois de um ajuste, a
 - Cada `attach_file` que muda a lista segue a regra de versão do `upsert_item`: atualiza a versão atual enquanto o Victor não revisou, e abre uma versão nova depois da revisão.
 - Ainda não há URL pública do arquivo. A prévia do Victor usa link assinado (Fase 3).
 
+## Ação `detach_file`: tira um anexo do item
+
+Para desfazer um anexo mandado por engano (card ou opção de capa):
+
+```json
+{ "action": "detach_file", "code": "T03", "content_kind": "post_linkedin",
+  "path": "items/<item_id>/v1/<uuid>.gif" }
+```
+
+- `path` tira um anexo; `paths` (lista) tira vários de uma vez. Vale o `path` do arquivo ou a `url` de um link.
+- Os outros anexos ficam como estão (tirar o GIF mantém as opções de estilo).
+- Path que não está no item dá `404` e nada muda. Pode deixar a lista vazia.
+- Segue a mesma regra de versão do `attach_file`. O arquivo continua no bucket.
+
 ## Ação `add_link`: vídeo por link (vídeo longo ou arquivo grande)
 
 Só aceita:
@@ -1109,7 +1123,7 @@ Quando o bot tem mais de uma versão visual do mesmo post (em geral 4 imagens pa
 
 Na página Transacional as opções aparecem em **Estilo**, embaixo do post, com "Ver todas" para comparar grande. O Victor escolhe uma e clica em **Pedir ajuste** (com o que mudar) ou em **Aprovar**. Aprovar exige um estilo escolhido.
 
-O aviso `decisao_do_victor` do post do LinkedIn traz a escolha: `cover_path` (o path da opção) e `style_option` (o número dela na ordem enviada: 1, 2, 3…), ou `null` nos dois quando ele não escolheu. A mesma escolha fica no `feed` (`cover_path`). No ajuste, o bot faz o GIF **no estilo escolhido**, aplica o comentário e reenvia com `upsert_item` no mesmo `code` e depois `attach_file` do GIF (`order` 0, sem `role`, `replace: true`). Com o GIF no post, a prévia passa a mostrar o GIF.
+O aviso `decisao_do_victor` do post do LinkedIn traz a escolha: `cover_path` (o path da opção) e `style_option` (o número dela na ordem enviada: 1, 2, 3…), ou `null` nos dois quando ele não escolheu. A mesma escolha fica no `feed` (`cover_path`). No ajuste, o bot faz o GIF **no estilo escolhido**, aplica o comentário e reenvia com `upsert_item` no mesmo `code` e depois `attach_file` do GIF (`order` 0, sem `role`, `replace: true`). Com o GIF no post, a prévia passa a mostrar o GIF. O Victor ainda pode clicar noutro estilo: a prévia mostra esse estilo e ele pode pedir **Refazer o GIF** nele (vem o mesmo pedido de ajuste com o novo `cover_path`). Mandou o GIF por engano? Tire com `detach_file`.
 
 Pedidos prontos da tela, todos como ajuste (`decision: "adjust"`), com o texto no `comment`:
 
