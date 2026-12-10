@@ -1796,6 +1796,33 @@ describe('post transacional do LinkedIn', () => {
     expect((res.body.facets as any).total).toBe(2);
   });
 
+  describe('fundo de funil: página própria, separada do Transacional', () => {
+    const fundo = (over: Partial<ItemRow> = {}) => post({ id: CHILD, code: 'F01', content_kind: 'post_linkedin_fundo', origin_bot: 'LinkedIn Fundo de Funil', title: 'Seu time perde 2 horas no CRM', ...over });
+
+    it('cada página vê só o seu tipo; a Revisão dos bots não vê nenhum dos dois', async () => {
+      const deps = () => fakeDeps({
+        listItems: vi.fn(async () => [reels, post(), fundo()]),
+        facetRows: vi.fn(async () => [facet(reels), facet(post()), facet(fundo())]),
+      });
+      const codes = async (body: Record<string, unknown>) => {
+        const res = await call({ action: 'list', ...body }, deps());
+        return { codes: (res.body.items as any[]).map((i) => i.code), total: (res.body.facets as any).total };
+      };
+      expect(await codes({ content_kind: 'post_linkedin_fundo' })).toEqual({ codes: ['F01'], total: 1 });
+      expect(await codes({ content_kind: 'post_linkedin' })).toEqual({ codes: ['T01'], total: 1 });
+      expect(await codes({})).toEqual({ codes: ['R03'], total: 1 });
+    });
+
+    it('pedir ajuste acorda só o bot de fundo de funil', async () => {
+      const hooks = { ...HOOKS, 'LinkedIn Fundo de Funil': { url: 'https://bots.example/rotinas/fundo', secret: 'whsec_' + btoa('segredo-do-fundo-de-funil-08') } };
+      const deps = fakeDeps({ webhooks: hooks, reviewItem: vi.fn(async () => fundo({ status: 'Ajustar' })) });
+      const res = await call({ action: 'review', id: CHILD, version: 1, decision: 'adjust', reviewer: 'Victor', comment: 'Troca a chamada para a reunião' }, deps);
+      expect(res.status).toBe(200);
+      expect(urls(deps)).toEqual(['https://bots.example/rotinas/fundo']);
+      expect(res.body.notified).toEqual({ 'LinkedIn Fundo de Funil': true });
+    });
+  });
+
   it('pedir ajuste acorda o bot dono do post, não o Showrunner', async () => {
     const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => post({ status: 'Ajustar' })) });
     const res = await call({ action: 'review', id: LI, version: 1, decision: 'adjust', comment: 'Gancho mais curto', reviewer: 'Victor' }, deps);

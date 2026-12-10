@@ -19,7 +19,7 @@ export const FEED_MAX_LIMIT = 200;
 export const APPROVED_DEFAULT_LIMIT = 50;
 export const APPROVED_MAX_LIMIT = 100;
 
-export const CONTENT_KINDS = ['roteiro', 'reels_editado', 'reels_avatar', 'carrossel', 'post_tweet', 'video_longo', 'post_linkedin'] as const;
+export const CONTENT_KINDS = ['roteiro', 'reels_editado', 'reels_avatar', 'carrossel', 'post_tweet', 'video_longo', 'post_linkedin', 'post_linkedin_fundo'] as const;
 export type ContentKind = typeof CONTENT_KINDS[number];
 
 export const MIME_EXT: Record<string, string> = {

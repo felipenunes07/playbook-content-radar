@@ -10,10 +10,15 @@ export const KIND_LABELS = {
   post_tweet: 'Post tweet',
   video_longo: 'Vídeo longo',
   post_linkedin: 'Post LinkedIn',
+  post_linkedin_fundo: 'Post fundo de funil',
 };
 
 /** Post transacional do LinkedIn: página própria (Transacional), decisão vai direto ao bot dono. */
 export const LINKEDIN_KIND = 'post_linkedin';
+/** Post de fundo de funil do LinkedIn: página própria (Fundo de funil), para trazer partner e marcar reunião. */
+export const LINKEDIN_FUNNEL_KIND = 'post_linkedin_fundo';
+/** Todo post de LinkedIn feito por bot: mesma tela de revisão, cada tipo na sua página. */
+export const isLinkedinKind = (kind) => kind === LINKEDIN_KIND || kind === LINKEDIN_FUNNEL_KIND;
 
 export const kindLabel = (kind) => KIND_LABELS[kind] || kind || 'Conteúdo';
 
@@ -53,7 +58,7 @@ export function decisionBlock(item, decision, comment, user, cover = chosenCover
   if (!canReview(user)) return `Só ${BOT_REVIEWERS.join(' ou ')} decidem.`;
   if (!item || !DECIDABLE_STATUSES.includes(item.status)) return `Item ${statusLabel(item?.status)} não aceita decisão.`;
   if (decision === 'approve' && item.status === 'Aprovado') return 'Já está aprovado.';
-  if (decision === 'approve' && coverOptions(item.attachments).length && !cover) return `Escolha ${item.content_kind === LINKEDIN_KIND ? 'o estilo' : 'a capa'} antes de aprovar.`;
+  if (decision === 'approve' && coverOptions(item.attachments).length && !cover) return `Escolha ${isLinkedinKind(item.content_kind) ? 'o estilo' : 'a capa'} antes de aprovar.`;
   if (decision !== 'approve' && !String(comment || '').trim()) return 'Escreva o comentário.';
   return null;
 }
@@ -547,7 +552,7 @@ export function nextStep(item) {
       if (progress?.status === 'recebido') return `${bot} recebeu; falta começar a v${item.version + 1}`;
       return `Esperando ${bot} ler o ajuste`;
     case 'Aprovado':
-      if (item.content_kind === LINKEDIN_KIND) return 'Pronto para postar no LinkedIn';
+      if (isLinkedinKind(item.content_kind)) return 'Pronto para postar no LinkedIn';
       return item.content_kind === 'roteiro' ? null : 'Esperando o Social Media agendar';
     case 'Agendado': return 'Esperando publicar';
     default: return null;
@@ -563,7 +568,7 @@ export function decisionToast(decision, item, when = new Date(), notified = null
   const bot = item.origin_bot || 'o bot';
   const at = hourOf(when);
   const now = (who) => notified?.[who] === true;
-  if (item.content_kind === LINKEDIN_KIND) {
+  if (isLinkedinKind(item.content_kind)) {
     if (decision === 'approve') return `${code}Aprovado às ${at}. Pronto para postar: copie a copy e baixe o GIF aqui mesmo.`;
     if (decision === 'adjust' && now(bot)) return `${code}Ajuste enviado às ${at}. O ${bot} foi avisado agora e vai refazer; a versão nova aparece aqui.`;
     if (decision === 'reject' && now(bot)) return `${code}Reprovado às ${at}. O ${bot} foi avisado agora e guarda o motivo para os próximos.`;

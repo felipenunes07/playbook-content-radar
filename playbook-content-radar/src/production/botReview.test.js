@@ -499,6 +499,7 @@ describe('post transacional do LinkedIn', () => {
 
   it('tem rótulo próprio', () => {
     expect(kindLabel('post_linkedin')).toBe('Post LinkedIn');
+    expect(kindLabel('post_linkedin_fundo')).toBe('Post fundo de funil');
   });
 
   it('aprovado fica pronto para postar, sem esperar o Social Media', () => {

@@ -1080,6 +1080,18 @@ order by voted_at;
 - O app só muda `vote`, `vote_comment`, `voted_by` e `status` (`ativa` ou `arquivada`). Nada é apagado: o Victor arquiva.
 - `voted_at` é carimbado pelo banco quando o voto ou o comentário muda.
 
+## Post de fundo de funil do LinkedIn (bot LinkedIn Fundo de Funil)
+
+Post do LinkedIn do Victor feito para **trazer partner e marcar reunião**, não para viralizar. Um bot só para isso, no hub com o nome **LinkedIn Fundo de Funil**. A revisão do Victor fica na página **Fundo de funil**, separada da Transacional. A instrução do bot está em `OpenBot/Shared/playbook-lab/instrucao-linkedin-fundo-de-funil.txt`.
+
+A entrega é igual à do post transacional (seção abaixo), trocando três coisas:
+
+- `content_kind`: `"post_linkedin_fundo"`.
+- `code`: `F` + número com dois dígitos (`F01`, `F02`…), sem repetir.
+- Chave: a do próprio bot (`BOT_INBOX_KEYS_LINKEDIN_FUNDO`), não a do transacional.
+
+O resto vale igual: `upsert_item` com `title` e `caption`, imagem ou GIF com `order` 0, opções de estilo com `role: "cover_option"`, e o aviso `decisao_do_victor` (com `style_option` e `cover_path`) chegando só para este bot pela rotina de webhook dele (`BOT_WEBHOOKS_LINKEDIN_FUNDO`).
+
 ## Post transacional do LinkedIn (bot LinkedIn Transacional)
 
 Post do LinkedIn do Victor que **não é lead magnet**: lista de ferramentas, stack de skills, como a Playbook faz algo, com copy e GIF. O bot escolhe a pauta sozinho (rotina diária das 08h, manual em `OpenBot/Shared/PlaybookLab/LinkedIn-Transacional/PLAYBOOK-TRANSACIONAL.md`), escreve a copy, faz o GIF e entrega aqui. No OpenBot o agente se chama **LinkedIn Transacional**; no hub ele aparece como **Post LinkedIn**, que é o nome gravado na chave dele. O Victor revisa na página **Transacional** do hub (menu lateral, abaixo de Lead Magnet). Esses posts não aparecem na Revisão dos bots.
