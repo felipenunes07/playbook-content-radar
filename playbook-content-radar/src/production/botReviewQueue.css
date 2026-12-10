@@ -833,3 +833,21 @@
 @media(max-width:760px){
   .brq-overlay .brq-sidebyside{grid-template-columns:1fr;padding:12px}
 }
+
+/* Transacional: pontos marcados na imagem e pedidos prontos */
+.idea-production-workspace.brq .lfp-media{position:relative}
+.idea-production-workspace.brq .lfp-media.is-pinning{cursor:crosshair;outline:3px solid #f59e0b;outline-offset:-3px}
+.idea-production-workspace.brq .lfp-pin{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;width:26px;height:26px;border-radius:50%;border:2px solid #fff;background:#e11d48;color:#fff;font-size:12px;font-weight:800;box-shadow:0 2px 8px rgba(0,0,0,.35);pointer-events:none}
+.idea-production-workspace.brq .lfp-pin.is-inline{position:static;transform:none;flex:none;width:22px;height:22px;font-size:11px;box-shadow:none}
+.idea-production-workspace.brq .lfp-pins{display:grid;gap:8px;width:100%;max-width:555px;padding:14px 16px;border:1px solid #e2e8f0;border-radius:12px;background:#fff}
+.idea-production-workspace.brq .lfp-pins>strong{font-size:12.5px}
+.idea-production-workspace.brq .lfp-pins>small{color:#64748b;font-size:11.5px}
+.idea-production-workspace.brq .lfp-pin-row{display:flex;align-items:center;gap:8px}
+.idea-production-workspace.brq .lfp-pin-row input{flex:1;min-width:0;padding:8px 10px;border:1px solid #cfd8e3;border-radius:8px;font:inherit;font-size:13px}
+.idea-production-workspace.brq .lfp-pin-x{display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:#64748b;cursor:pointer}
+.idea-production-workspace.brq .lfp-pin-x:hover{background:#f1f5f9;color:#9b1c1c}
+.idea-production-workspace.brq .lfp-style-actions{display:flex;flex-wrap:wrap;gap:8px;width:100%;max-width:555px}
+.idea-production-workspace.brq .lfp-style-actions .lft-btn{flex:1 1 170px;width:auto}
+.idea-production-workspace.brq .lfp-style-actions .lft-btn.is-primary{background:#0a66c2;border-color:#0a66c2;color:#fff}
+.idea-production-workspace.brq .lfp-style-actions .lft-btn.is-primary:disabled{opacity:.5;cursor:not-allowed}
+.idea-production-workspace.brq .lfp-style-actions .lft-btn.is-on{border-color:#f59e0b;background:#fffbeb;color:#92400e}

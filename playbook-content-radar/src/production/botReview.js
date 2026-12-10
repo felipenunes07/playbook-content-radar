@@ -420,6 +420,29 @@ export function versionMedia(item, versions) {
   return [{ version: item.version, current: true, attachments: item.attachments || [] }, ...older];
 }
 
+// ─── post do LinkedIn: pontos na imagem e pedidos prontos ───────────────────
+
+/** Onde o clique caiu na imagem, em % da largura e da altura (0 a 100). */
+export function pinPoint(rect, clientX, clientY) {
+  const pct = (pos, start, size) => (size > 0 ? Math.min(100, Math.max(0, Math.round(((pos - start) / size) * 100))) : 0);
+  return { x: pct(clientX, rect.left, rect.width), y: pct(clientY, rect.top, rect.height) };
+}
+
+/** Os pontos marcados, em texto que o bot entende: onde fica cada um e o que mudar. `where` diz em qual imagem ("no estilo 2", "no GIF"). */
+export function pinsComment(pins, where) {
+  if (!pins?.length) return '';
+  return [
+    `Pontos marcados na imagem (${where}). A posição é em % da largura (x) e da altura (y), contando do canto de cima à esquerda:`,
+    ...pins.map((p, i) => `${i + 1}. x ${p.x}%, y ${p.y}%: ${String(p.text || '').trim() || 'olhe este ponto'}`),
+  ].join('\n');
+}
+
+/** Junta os pedaços de comentário que têm texto. */
+export const joinComment = (...parts) => parts.map((p) => String(p || '').trim()).filter(Boolean).join('\n\n');
+
+export const VARIATIONS_COMMENT = 'Não gostei de nenhum estilo. Faça outras variações para este mesmo post, diferentes das que você mandou, e mande de novo como opções de estilo.';
+export const gifComment = (n) => `Faça o GIF animado no estilo ${n}.`;
+
 /**
  * O que a prévia do post do LinkedIn mostra: o GIF (ou outra mídia) se o bot já
  * mandou; senão o estilo escolhido; senão o primeiro estilo.

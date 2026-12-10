@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, AlignLeft, ArrowRightCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  Bell, BellRing, Bookmark, Bot, Copy, Download, Globe2, MessageSquare, Repeat2, ThumbsUp, Gift, Hand, Lightbulb, Maximize2, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, X, XCircle,
+  Bell, BellRing, Bookmark, Bot, Copy, Download, Globe2, MessageSquare, Repeat2, ThumbsUp, Gift, Hand, Lightbulb, Maximize2, MapPin, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
@@ -16,7 +16,7 @@ import {
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
-  returnedLabel, revisionNotice, LINKEDIN_KIND, downloadHref, feedFold, versionPosts, linkedinMedia,
+  returnedLabel, revisionNotice, LINKEDIN_KIND, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
@@ -1093,7 +1093,7 @@ const NO_SCRIPT_KINDS = ['carrossel', 'post_tweet', LINKEDIN_KIND];
 // Post do LinkedIn: a prévia como o post aparece no feed (foto, nome, a copy
 // cortada no "…mais" do LinkedIn e o GIF), para o Victor julgar o gancho como
 // quem rola o feed.
-function LinkedinFeedPost({ text, media, expanded = false, label = 'Como fica no LinkedIn' }) {
+function LinkedinFeedPost({ text, media, expanded = false, label = 'Como fica no LinkedIn', pins = [], onPin = null }) {
   const [open, setOpen] = useState(expanded);
   const { head, folded } = feedFold(text);
   const image = media.find((a) => a.kind === 'image');
@@ -1117,8 +1117,10 @@ function LinkedinFeedPost({ text, media, expanded = false, label = 'Como fica no
         </p>
       ) : <p className="lfp-text is-empty">O bot não mandou a copy.</p>}
       {image && (
-        <button type="button" className="lfp-media" onClick={() => setZoom(true)} aria-label="Ver o GIF grande">
+        <button type="button" className={`lfp-media${onPin ? ' is-pinning' : ''}`} aria-label={onPin ? 'Marcar um ponto na imagem' : 'Ver o GIF grande'}
+          onClick={(e) => (onPin ? onPin(pinPoint(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY)) : setZoom(true))}>
           <img src={mediaSrc(image)} alt="GIF do post" />
+          {pins.map((p, i) => <span key={i} className="lfp-pin" style={{ left: `${p.x}%`, top: `${p.y}%` }} aria-hidden="true">{i + 1}</span>)}
         </button>
       )}
       {video && <video className="lfp-media" src={mediaSrc(video)} controls playsInline />}
@@ -1162,6 +1164,25 @@ function LinkedinCompare({ posts, onClose }) {
   );
 }
 
+// Pontos marcados na imagem: um campo por ponto para dizer o que mudar ali.
+function PinList({ pins, onText, onRemove }) {
+  if (!pins.length) return null;
+  return (
+    <section className="lfp-pins" aria-label="Pontos marcados">
+      <strong>Pontos marcados</strong>
+      {pins.map((p, i) => (
+        <div className="lfp-pin-row" key={i}>
+          <span className="lfp-pin is-inline" aria-hidden="true">{i + 1}</span>
+          <input type="text" value={p.text} maxLength={300} placeholder="O que mudar aqui?" aria-label={`O que mudar no ponto ${i + 1}`}
+            onChange={(e) => onText(i, e.target.value)} />
+          <button type="button" className="lfp-pin-x" onClick={() => onRemove(i)} aria-label={`Tirar o ponto ${i + 1}`}><X size={14} /></button>
+        </div>
+      ))}
+      <small>Os pontos vão junto quando você pedir o ajuste.</small>
+    </section>
+  );
+}
+
 // Coluna ao lado da prévia: o que o Victor faz para postar.
 function LinkedinTools({ item, media, canEdit, onEdit }) {
   const folded = feedFold(item.caption).folded;
@@ -1195,7 +1216,7 @@ function DownloadMedia({ media, code }) {
     <>
       {files.map(({ a, href }, i) => (
         <a key={a.path || a.url || i} className="lft-btn" href={href} download target="_blank" rel="noreferrer">
-          <Download size={14} /> Baixar {files.length > 1 ? `${label(a)} ${i + 1}` : `o ${label(a)}`}
+          <Download size={14} /> Baixar {files.length > 1 ? `${label(a)} ${i + 1}` : `${label(a) === 'imagem' ? 'a' : 'o'} ${label(a)}`}
         </a>
       ))}
     </>
@@ -1313,15 +1334,15 @@ function TextBlocks({ item, currentUser, draft, setDraft, saving, notice, onStar
   );
 }
 
-function DecisionPanel({ item, currentUser, comment, setComment, busy, editing, onDecide, cover, notes = null }) {
+function DecisionPanel({ item, currentUser, comment, setComment, busy, editing, onDecide, cover, notes = null, pinned = '' }) {
   if (!canReview(currentUser)) {
     return <div className="brq-decision-note">Só {BOT_REVIEWERS.join(' ou ')} decidem. Você está como {currentUser || 'visitante'}.</div>;
   }
   if (!DECIDABLE_STATUSES.includes(item.status)) {
     return <div className="brq-decision-note">Este conteúdo está <strong>{statusLabel(item.status)}</strong> e não aceita mais decisão.</div>;
   }
-  const blocked = (d) => Boolean(busy) || editing || Boolean(decisionBlock(item, d, comment, currentUser, cover));
-  const hint = (d) => decisionBlock(item, d, comment, currentUser, cover) || undefined;
+  const blocked = (d) => Boolean(busy) || editing || Boolean(decisionBlock(item, d, comment || pinned, currentUser, cover));
+  const hint = (d) => decisionBlock(item, d, comment || pinned, currentUser, cover) || undefined;
   const icon = (d, Icon) => (busy === d ? <Loader2 size={15} className="brq-spin" /> : <Icon size={15} />);
   const needsCover = coverOptions(item.attachments).length > 0 && !cover;
   return (
@@ -1851,6 +1872,9 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const [busy, setBusy] = useState(null);
   const [cover, setCover] = useState(null);
   const [shownVersion, setShownVersion] = useState(null);
+  const [pins, setPins] = useState([]);
+  const [pinning, setPinning] = useState(false);
+  useEffect(() => { setPins([]); setPinning(false); }, [id, cover]);
   const [comparing, setComparing] = useState(false);
   useEffect(() => { setShownVersion(null); setComparing(false); }, [id]);
   const [requesting, setRequesting] = useState(null);
@@ -1893,14 +1917,17 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     load();
   }, [load]);
 
-  const decide = async (decision) => {
+  const decide = async (decision, over = {}) => {
     if (!data?.item || busy) return;
     setBusy(decision);
     setNotice(null);
     try {
       const options = coverOptions(data.item.attachments);
-      const res = await api.review(reviewPayload(data.item, decision, comment, currentUser, options.length ? cover : null));
+      const chosen = 'cover' in over ? over.cover : cover;
+      const res = await api.review(reviewPayload(data.item, decision, over.comment ?? joinComment(comment, pinnedText), currentUser, options.length ? chosen : null));
       setComment('');
+      setPins([]);
+      setPinning(false);
       onDecided(decision, data.item, res?.notified);
       await load();
     } catch (err) {
@@ -2139,6 +2166,10 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const notesMode = editNotesOn && api.sendEditNotes ? { count: data?.edit_notes?.length || 0, onSend: () => sendNotes() } : null;
   const isLinkedin = item?.content_kind === LINKEDIN_KIND;
   const options = item ? coverOptions(item.attachments) : [];
+  const styleNumber = options.findIndex((o) => o.path === cover) + 1;
+  const hasGif = Boolean(item?.attachments?.some((a) => !isCoverOption(a)));
+  const pinnedText = pinsComment(pins, hasGif ? 'no GIF' : styleNumber ? `no estilo ${styleNumber}` : 'no estilo 1');
+  const canDecide = Boolean(item) && canReview(currentUser) && DECIDABLE_STATUSES.includes(item.status);
   const media = !item ? [] : isLinkedin ? linkedinMedia(item.attachments, cover) : postMedia(item.attachments, cover, options[0]?.path);
   const waiting = useMemo(() => (data ? waitingNotice(data.item, data.reviews) : null), [data]);
   const byVersion = useMemo(() => (data ? versionMedia(data.item, data.versions) : []), [data]);
@@ -2249,9 +2280,32 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
         <div className="lfp-grid">
           <div className="lfp-col">
             {versionTabs}
-            <LinkedinFeedPost key={shownOld ? shownOld.version : 'atual'} text={shownCaption} media={shownOld ? shownOld.attachments : media} />
+            <LinkedinFeedPost key={shownOld ? shownOld.version : 'atual'} text={shownCaption} media={shownOld ? shownOld.attachments : media}
+              pins={shownOld ? [] : pins} onPin={!shownOld && pinning ? (point) => setPins((list) => [...list, { ...point, text: '' }]) : null} />
             {!hasMedia && <Notice tone="warn">O bot ainda não enviou o GIF.</Notice>}
+            {!shownOld && <PinList pins={pins} onText={(i, text) => setPins((list) => list.map((p, n) => (n === i ? { ...p, text } : p)))} onRemove={(i) => setPins((list) => list.filter((_, n) => n !== i))} />}
             {!shownOld && <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} what="estilo" />}
+            {!shownOld && canDecide && (
+              <div className="lfp-style-actions">
+                {options.length > 0 && !hasGif && (
+                  <button type="button" className="lft-btn is-primary" disabled={Boolean(busy) || !styleNumber} title={styleNumber ? undefined : 'Escolha um estilo primeiro'}
+                    onClick={() => decide('adjust', { comment: joinComment(gifComment(styleNumber), comment, pinnedText) })}>
+                    <Sparkles size={14} /> Fazer o GIF neste estilo
+                  </button>
+                )}
+                {media.some((a) => a.kind === 'image') && (
+                  <button type="button" className={`lft-btn${pinning ? ' is-on' : ''}`} aria-pressed={pinning} onClick={() => setPinning((v) => !v)}>
+                    <MapPin size={14} /> {pinning ? 'Parar de marcar' : 'Marcar na imagem'}
+                  </button>
+                )}
+                {options.length > 0 && (
+                  <button type="button" className="lft-btn" disabled={Boolean(busy)}
+                    onClick={() => decide('adjust', { cover: null, comment: joinComment(VARIATIONS_COMMENT, comment) })}>
+                    <RefreshCw size={14} /> Pedir outras variações
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           <div className="lfp-side">
             <LinkedinTools item={item} media={media} canEdit={!editBlock(item, currentUser)} onEdit={() => startEdit('caption')} />
@@ -2326,7 +2380,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
 
       {item && !materialPhase && (
         <footer className="ipw-inspector-actions brq-actions">
-          <DecisionPanel item={item} currentUser={currentUser} comment={comment} setComment={setComment} busy={busy || (saving && 'save')} editing={Boolean(draft)} onDecide={decide} cover={cover} notes={notesMode} />
+          <DecisionPanel item={item} currentUser={currentUser} comment={comment} setComment={setComment} busy={busy || (saving && 'save')} editing={Boolean(draft)} onDecide={decide} cover={cover} notes={notesMode} pinned={pinnedText} />
         </footer>
       )}
     </article>
