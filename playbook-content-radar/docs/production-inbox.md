@@ -1080,9 +1080,9 @@ order by voted_at;
 - O app só muda `vote`, `vote_comment`, `voted_by` e `status` (`ativa` ou `arquivada`). Nada é apagado: o Victor arquiva.
 - `voted_at` é carimbado pelo banco quando o voto ou o comentário muda.
 
-## Post transacional do LinkedIn (bot Post LinkedIn)
+## Post transacional do LinkedIn (bot LinkedIn Transacional)
 
-Post do LinkedIn do Victor que **não é lead magnet**: lista de ferramentas, stack de skills, como a Playbook faz algo, com copy e GIF. O Felipe passa o tema ao bot no chat do OpenBot; o bot escreve a copy, faz o GIF e entrega aqui. O Victor revisa na página **Transacional** do hub (menu lateral, abaixo de Lead Magnet). Esses posts não aparecem na Revisão dos bots.
+Post do LinkedIn do Victor que **não é lead magnet**: lista de ferramentas, stack de skills, como a Playbook faz algo, com copy e GIF. O bot escolhe a pauta sozinho (rotina diária das 08h, manual em `OpenBot/Shared/PlaybookLab/LinkedIn-Transacional/PLAYBOOK-TRANSACIONAL.md`), escreve a copy, faz o GIF e entrega aqui. No OpenBot o agente se chama **LinkedIn Transacional**; no hub ele aparece como **Post LinkedIn**, que é o nome gravado na chave dele. O Victor revisa na página **Transacional** do hub (menu lateral, abaixo de Lead Magnet). Esses posts não aparecem na Revisão dos bots.
 
 ### Entrega
 
@@ -1101,7 +1101,7 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
 }'
 ```
 
-O post chega em **Aguardando Victor**. Na decisão, a `production-room` acorda **só o bot dono do post** (pela rotina de webhook dele) com o evento `decisao_do_victor`: nem o Showrunner nem o Social Media, que agenda o Instagram. Ajuste: o bot lê o comentário e manda a versão nova com o mesmo `code` (o `upsert_item` abre a v2). Aprovado: o post fica em Aprovado, pronto para postar; o Victor copia a copy e baixa o GIF na própria página.
+O post chega em **Aguardando Victor**. Na decisão, a `production-room` acorda **só o bot dono do post** (pela rotina de webhook dele) com o evento `decisao_do_victor`: nem o Showrunner nem o Social Media, que agenda o Instagram. Ajuste: o bot lê o comentário e manda a versão nova com o mesmo `code` (o `upsert_item` abre a v2). Refazer sempre passa pelo `upsert_item`: trocar só o arquivo com `attach_file` deixa o post na versão antiga. Aprovado: o post fica em Aprovado, pronto para postar; o Victor copia a copy e baixa o GIF na própria página.
 
 ### Referências do LinkedIn (leitura semanal)
 
@@ -1114,14 +1114,13 @@ curl -s "https://xcihctupmfawtawbzwvm.supabase.co/rest/v1/linkedin_references?at
   -H "apikey: $SUPABASE_ANON_KEY"
 ```
 
-Toda semana o bot abre cada link (perfil: os posts da última semana; post: o próprio post), separa o que funcionou (gancho, formato, criativo, números) e manda ao Felipe no chat de 3 a 5 temas adaptados para a Playbook. O Felipe escolhe; o bot produz como acima. Não copiar frases nem a estrutura do autor: só o formato e a ideia.
+Toda semana (radar de segunda, 06h30) o bot abre cada link (perfil: os posts da última semana; post: o próprio post), separa o que funcionou (gancho, formato, criativo, números) e põe as pautas adaptadas para a Playbook no backlog dele. Não copiar frases nem a estrutura do autor: só o formato e a ideia.
 
-### Ligar o bot (Felipe)
+### Como o bot está ligado (feito em 10/12)
 
-1. Criar o bot no OpenBot com o nome exato **Post LinkedIn** (o nome é o que liga a chave, a rotina e a página). Instrução pronta em `OpenBot/Shared/playbook-lab/instrucao-post-linkedin.txt`.
-2. Chave da inbox: segredo `BOT_INBOX_KEYS_POST_LINKEDIN` = `{"<chave>":"Post LinkedIn"}`, por arquivo (`supabase secrets set --env-file …`), e o arquivo `post-linkedin.key` na pasta de chaves para o bot.
-3. Rotina de webhook do bot (decisão do Victor) no OpenBot, e o segredo `BOT_WEBHOOKS_POST_LINKEDIN` = `{"Post LinkedIn":{"url":"<url-da-rotina>","secret":"<segredo>"}}`, também por arquivo.
-4. Migrações `20261210120000_post_transacional_linkedin.sql` e `20261210130000_referencias_linkedin.sql`, e deploy da `production-room` e da `production-inbox`.
+- Chave da inbox: segredo `BOT_INBOX_KEYS_POST_LINKEDIN` = `{"<chave>":"Post LinkedIn"}` e o arquivo `post-linkedin.key` na pasta de chaves.
+- Aviso da decisão: rotina de webhook "Decisão do Victor no hub" do agente, no segredo `BOT_WEBHOOKS_POST_LINKEDIN` = `{"Post LinkedIn":{"url":"<url-da-rotina>","secret":"<segredo>"}}` (cópia em `post-linkedin-webhook.json` na pasta de chaves).
+- A regra de entrega e o padrão visual ficam no `AGENTS.md` da pasta do agente. As artes aprovadas que ele deve seguir estão em `OpenBot/Shared/PlaybookLab/LinkedIn-Transacional/assets/referencias-aprovadas/`.
 
 ### Prompt da rotina: Post LinkedIn (decisão do Victor)
 
