@@ -324,6 +324,23 @@ export function fileSizeLabel(bytes) {
 export const mediaSrc = (a) => a?.signed_url || safeHref(a?.url) || null;
 
 /**
+ * Onde o feed do LinkedIn corta a copy e põe "…mais": depois da 3ª linha
+ * (linha vazia conta) ou perto de 210 caracteres, o que vier antes. É o que a
+ * pessoa lê antes de decidir abrir o post, então a prévia mostra esse corte.
+ */
+export function feedFold(text, { lines = 3, chars = 210 } = {}) {
+  const full = String(text ?? '');
+  let head = full.split('\n').slice(0, lines).join('\n');
+  if (head.length > chars) {
+    const cut = head.slice(0, chars + 1);
+    const space = cut.lastIndexOf(' ');
+    head = cut.slice(0, space > chars * 0.6 ? space : chars);
+  }
+  head = head.trimEnd();
+  return { head, folded: full.trim().length > head.length };
+}
+
+/**
  * Link para baixar a mídia (o GIF do post do LinkedIn). O link assinado do
  * Supabase aceita download=<nome>, que faz o navegador salvar em vez de abrir;
  * link de fora fica como está.

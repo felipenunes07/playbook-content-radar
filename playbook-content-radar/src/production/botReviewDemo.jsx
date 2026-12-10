@@ -20,6 +20,22 @@ const YT = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
 const PDF = 'https://mozilla.github.io/pdf.js/web/compressed.tracemonkey-pldi-09.pdf';
 const GIF = 'https://upload.wikimedia.org/wikipedia/commons/2/2c/Rotating_earth_%28large%29.gif';
 
+// Arte do post transacional do demo: grade de ferramentas, como o post real das 10 ferramentas.
+const TOOLS = ['Claude', 'tl;dv', 'Workspace', 'ClickUp', 'pipedrive', 'APIFY', 'n8n', 'supabase', 'OpenRouter', 'Tracionei'];
+const TOOL_COLORS = ['#d97757', '#1f2bd6', '#4285f4', '#7b68ee', '#1a7f3c', '#f4511e', '#ea4b71', '#3ecf8e', '#111827', '#0a84ff'];
+const toolsArt = (() => {
+  const cells = TOOLS.map((t, i) => {
+    const x = 40 + (i % 5) * 204; const y = 300 + Math.floor(i / 5) * 230;
+    return `<rect x="${x}" y="${y}" width="184" height="200" rx="22" fill="#fff" stroke="#e6e8ec"/><text x="${x + 92}" y="${y + 112}" text-anchor="middle" font-family="Arial" font-weight="bold" font-size="${t.length > 8 ? 24 : 30}" fill="${TOOL_COLORS[i]}">${t}</text>`;
+  }).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080"><rect width="1080" height="1080" fill="#f3f4f6"/><text x="540" y="170" text-anchor="middle" font-family="Arial" font-weight="bold" font-size="64" fill="#142033">As 10 ferramentas</text><text x="540" y="240" text-anchor="middle" font-family="Arial" font-size="38" fill="#6b7b8f">que mais usamos na Playbook Lab</text>${cells}</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+})();
+const layersArt = (() => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080"><rect width="1080" height="1080" fill="#f2f5f3"/>${[420, 320, 220].map((r, i) => `<circle cx="540" cy="470" r="${r}" fill="none" stroke="#cfd8d3" stroke-dasharray="${i === 0 ? '6 10' : '0'}"/>`).join('')}<circle cx="540" cy="470" r="120" fill="#dff3e8" stroke="#16a34a" stroke-width="6"/><text x="540" y="482" text-anchor="middle" font-family="Courier New" font-weight="bold" font-size="40" fill="#16a34a">CLAUDE.md</text><text x="90" y="960" font-family="Arial" font-size="64" fill="#142033">4 camadas</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+})();
+
 const SLIDE_COLORS = ['#0a66c2', '#142033', '#0d8a5c', '#b25e00', '#5b3aa8', '#c8372b', '#0a66c2'];
 const SLIDE_TEXT = [
   'Cursor 3 mudou', 'O modo agente', 'Antes: 1 arquivo', 'Agora: o repo todo',
@@ -114,7 +130,7 @@ function seed() {
       script: null,
       caption: 'Essas são as 10 ferramentas que mais usamos aqui na Playbook Lab.\nCom elas mantemos a agência enxuta e extremamente produtiva.\n\n↳ Claude\nÉ o cérebro da operação. Todo mundo no time usa, independente da área.\n\n↳ n8n\nUsamos pra entregar a maioria dos projetos para clientes.\n\n↳ Supabase\nQuando uma ideia precisa virar app interno, dashboard ou base de dados.\n\nTem alguma outra ferramenta que eu deveria estar usando? Comenta aí.',
       source_links: [], inspiration: [],
-      attachments: [stored('items/t01/v1/ferramentas.gif', GIF, { kind: 'image', mime: 'image/gif', order: 0, width: 1080, height: 1080 })],
+      attachments: [stored('items/t01/v1/ferramentas.gif', toolsArt, { kind: 'image', mime: 'image/gif', order: 0, width: 1080, height: 1080 })],
     },
     {
       id: ids.transacional2, code: 'T02', content_kind: 'post_linkedin', origin_bot: 'Post LinkedIn', title: 'Second Brain em 4 camadas',
@@ -122,7 +138,7 @@ function seed() {
       script: null,
       caption: 'Meu maior problema com o Claude era a falta de contexto entre as sessões.\n\nHoje eu enxergo o Second Brain em 4 camadas:\n\n1. CLAUDE.md → DNA\n2. Memória → percepção\n3. Skills + rotinas → ação\n4. Conectores + MCPs → integração',
       source_links: [], inspiration: [],
-      attachments: [stored('items/t02/v2/camadas.gif', GIF, { kind: 'image', mime: 'image/gif', order: 0, width: 1080, height: 1080 })],
+      attachments: [stored('items/t02/v2/camadas.gif', layersArt, { kind: 'image', mime: 'image/gif', order: 0, width: 1080, height: 1080 })],
     },
     {
       id: ids.carrossel, code: 'C12', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C12 - Cursor 3 em 7 slides',

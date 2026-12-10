@@ -1688,7 +1688,7 @@ it('o detalhe do vídeo diz o que tira ele da fase atual', async () => {
 
 describe('página Transacional (post do LinkedIn)', () => {
   const POST = '55555555-5555-4555-8555-555555555555';
-  const COPY = 'Essas são as 10 ferramentas que mais usamos aqui na Playbook Lab.';
+  const COPY = 'Essas são as 10 ferramentas que mais usamos aqui na Playbook Lab.\nCom elas mantemos a agência enxuta.\n\n↳ Claude\nÉ o cérebro da operação.';
   const post = card({
     id: POST, code: 'T01', content_kind: 'post_linkedin', origin_bot: 'Post LinkedIn', title: 'As 10 ferramentas da Playbook',
     platform: 'LinkedIn', version: 1, media_kind: 'image', media_count: 1, cover_url: 'https://signed/t01.gif', review_count: 0,
@@ -1707,21 +1707,38 @@ describe('página Transacional (post do LinkedIn)', () => {
     const tabs = within(screen.getByRole('navigation', { name: 'Status' }));
     expect(tabs.queryByRole('button', { name: /Gravação|Edição|Material/ })).not.toBeInTheDocument();
     expect(tabs.getByRole('button', { name: /Aprovado/ })).toBeInTheDocument();
+    expect(tabs.queryByRole('button', { name: /Agendado|Publicado/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Tipo')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Mandar referência/ })).not.toBeInTheDocument();
   });
 
-  it('o detalhe mostra a copy (sem roteiro) com o botão de copiar', async () => {
+  it('o detalhe mostra o post como fica no feed, cortado no …mais, com copiar e baixar ao lado', async () => {
     const writeText = vi.fn(async () => {});
     Object.assign(navigator, { clipboard: { writeText } });
     render(<BotReviewQueue api={api()} currentUser="Victor" page="linkedin" />);
     const article = await openCard('As 10 ferramentas da Playbook');
-    expect(within(article).getByText('Copy do post')).toBeInTheDocument();
+    const feed = within(article).getByRole('region', { name: 'Como fica no LinkedIn' });
+    expect(within(feed).getByText('Victor Baggio')).toBeInTheDocument();
+    expect(within(feed).getByText(/Essas são as 10 ferramentas/)).toBeInTheDocument();
+    expect(within(feed).queryByText(/É o cérebro/)).not.toBeInTheDocument();
+    fireEvent.click(within(feed).getByRole('button', { name: '…mais' }));
+    expect(within(feed).getByText(/É o cérebro/)).toBeInTheDocument();
+    expect(within(feed).getByRole('img', { name: 'GIF do post' })).toHaveAttribute('src', 'https://signed/t01.gif');
     expect(within(article).queryByText('Roteiro')).not.toBeInTheDocument();
+    expect(within(article).queryByText(/sem data sugerida/)).not.toBeInTheDocument();
     fireEvent.click(within(article).getByRole('button', { name: 'Copiar a copy' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(COPY));
     expect(await within(article).findByRole('button', { name: 'Copiado' })).toBeInTheDocument();
     expect(within(article).getByRole('link', { name: /Baixar o GIF/ })).toHaveAttribute('href', 'https://signed/t01.gif');
+  });
+
+  it('editar a copy abre o editor e salva como nos outros conteúdos', async () => {
+    const edit = vi.fn(async () => ({ ok: true, item: { ...post, caption: 'Nova copy', version: 2 } }));
+    render(<BotReviewQueue api={api({ edit })} currentUser="Victor" page="linkedin" />);
+    const article = await openCard('As 10 ferramentas da Playbook');
+    fireEvent.click(within(article).getByRole('button', { name: 'Editar a copy' }));
+    const box = within(article).getByRole('textbox', { name: /Copy do post/ });
+    expect(box).toHaveValue(COPY);
   });
 });
 

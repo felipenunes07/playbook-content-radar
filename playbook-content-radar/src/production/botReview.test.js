@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
   versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
-  materialTrack, phaseHint, wordDiff, kindLabel, downloadHref, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
+  materialTrack, phaseHint, wordDiff, kindLabel, downloadHref, feedFold, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
 } from './botReview.js';
 
 describe('links e embeds', () => {
@@ -523,5 +523,25 @@ describe('downloadHref: baixar o GIF do post', () => {
   it('link de fora fica como está; sem link, null', () => {
     expect(downloadHref({ kind: 'image', url: 'https://cdn.example/x.gif' }, 'T01')).toBe('https://cdn.example/x.gif');
     expect(downloadHref({ kind: 'image' }, 'T01')).toBeNull();
+  });
+});
+
+describe('feedFold: onde o feed do LinkedIn corta a copy', () => {
+  it('corta depois da 3ª linha (linha vazia conta)', () => {
+    const text = 'Gancho forte.\nSegunda linha.\n\nCorpo que só aparece no mais.';
+    expect(feedFold(text)).toEqual({ head: 'Gancho forte.\nSegunda linha.', folded: true });
+  });
+
+  it('linha longa corta perto de 210 caracteres, numa palavra inteira', () => {
+    const text = `${'palavra '.repeat(40)}fim`;
+    const { head, folded } = feedFold(text);
+    expect(folded).toBe(true);
+    expect(head.length).toBeLessThanOrEqual(210);
+    expect(head.endsWith('palavra')).toBe(true);
+  });
+
+  it('texto curto não corta', () => {
+    expect(feedFold('Só uma linha.')).toEqual({ head: 'Só uma linha.', folded: false });
+    expect(feedFold('')).toEqual({ head: '', folded: false });
   });
 });
