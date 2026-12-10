@@ -11,6 +11,7 @@ import React from 'react';
 import { RoomApiError } from './productionRoomApi.js';
 import { DERIVATIVE_BOTS, handleRoom, RECORDING_BOT, RECORDING_KIND } from '../../supabase/functions/_shared/productionRoom.ts';
 import { TEAM_MEMBERS } from '../teamConfig.js';
+import victorPhoto from '../assets/victor.png';
 import { createLinkedinReferencesApi, parseLinkedinLink, sortReferences } from './linkedinReferences.js';
 
 // Vídeo de exemplo público (MDN, licença CC0).
@@ -513,6 +514,7 @@ export function createDemoRoomApi() {
 // Referências do LinkedIn da página Transacional, em memória (mesmas regras do link).
 export function createDemoLinkedinRefsApi() {
   let rows = [
+    { id: 'lir-0', url: 'https://www.linkedin.com/in/victorzbaggio/', tipo: 'perfil', nome: 'Victor Baggio', observacao: 'Nossos próprios posts: voz e os transacionais que já funcionaram.', ativo: true, adicionado_por: 'Victor', created_at: ago(10), foto_url: victorPhoto },
     { id: 'lir-1', url: 'https://www.linkedin.com/in/zane-czepek/', tipo: 'perfil', nome: 'Zane Czepek', observacao: 'Listas de ferramentas com logo, ganchos com número.', ativo: true, adicionado_por: 'Felipe', created_at: ago(30) },
     { id: 'lir-2', url: 'https://www.linkedin.com/posts/fulano_stack-de-skills-activity-7400000000000000000-AbCd', tipo: 'post', nome: null, observacao: 'Formato do stack de skills em lista.', ativo: true, adicionado_por: 'Victor', created_at: ago(50) },
     { id: 'lir-3', url: 'https://www.linkedin.com/company/tracionei/', tipo: 'perfil', nome: 'Tracionei', observacao: null, ativo: false, adicionado_por: 'Felipe', created_at: ago(200) },

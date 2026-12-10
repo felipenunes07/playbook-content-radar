@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, AlignLeft, ArrowRightCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  Bell, BellRing, Bookmark, Bot, Copy, Download, Globe2, MessageSquare, Repeat2, ThumbsUp, Gift, Hand, Lightbulb, Maximize2, MapPin, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, X, XCircle,
+  Bell, BellRing, Bookmark, Bot, Copy, Download, Globe2, MessageSquare, Repeat2, ThumbsUp, Gift, Hand, Lightbulb, Maximize2, MapPin, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, User, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
@@ -591,18 +591,18 @@ function CoverCompare({ options, chosen, onPick, onClose, what = 'capa' }) {
 // Capa: miniaturas embaixo da prévia (pedido do Felipe em 07/12: o conteúdo
 // vem primeiro). Um clique escolhe; a escolhida vira o card 1 do carrossel ou a
 // imagem do Reels antes do play. "Ver todas" abre as opções grandes lado a lado.
-export function CoverPicker({ options, selected, onSelect, disabled, what = 'capa' }) {
+export function CoverPicker({ options, selected, onSelect, disabled, what = 'capa', children = null }) {
   const [comparing, setComparing] = useState(false);
   const closeCompare = useCallback(() => setComparing(false), []);
   if (!options.length) return null;
   const chosen = options.findIndex((o) => o.path === selected);
   const total = options.length;
   return (
-    <section className="brq-cover" aria-label={what === 'capa' ? 'Capa do post' : 'Estilo do post'}>
+    <section className={`brq-cover${what === 'capa' ? '' : ' is-style'}`} aria-label={what === 'capa' ? 'Capa do post' : 'Estilo do post'}>
       <div className="brq-cover-head">
         <div className="brq-cover-title">
           <strong><ImageIcon size={14} /> {what === 'capa' ? 'Capa' : 'Estilo'}</strong>
-          <span>{chosen >= 0 ? `Opção ${chosen + 1} de ${total}` : `Escolha uma das ${total} opções`}</span>
+          <span className={chosen >= 0 ? 'is-chosen' : 'is-pending'}>{chosen >= 0 ? `Opção ${chosen + 1} de ${total}` : `Escolha uma das ${total} opções`}</span>
         </div>
         <div className="brq-cover-tools">
           {chosen >= 0 && <button type="button" className="brq-cover-link" onClick={() => onSelect(null)} disabled={disabled}>Desfazer escolha</button>}
@@ -622,6 +622,7 @@ export function CoverPicker({ options, selected, onSelect, disabled, what = 'cap
           );
         })}
       </div>
+      {children}
       {comparing && (
         <CoverCompare options={options} chosen={chosen} onClose={closeCompare} what={what}
           onPick={(path) => { setComparing(false); onSelect(path); }} />
@@ -1120,6 +1121,7 @@ function LinkedinFeedPost({ text, media, expanded = false, label = 'Como fica no
         <button type="button" className={`lfp-media${onPin ? ' is-pinning' : ''}`} aria-label={onPin ? 'Marcar um ponto na imagem' : 'Ver o GIF grande'}
           onClick={(e) => (onPin ? onPin(pinPoint(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY)) : setZoom(true))}>
           <img src={mediaSrc(image)} alt="GIF do post" />
+          {onPin && <span className="lfp-pin-hint" aria-hidden="true">Clique onde você quer mudar</span>}
           {pins.map((p, i) => <span key={i} className="lfp-pin" style={{ left: `${p.x}%`, top: `${p.y}%` }} aria-hidden="true">{i + 1}</span>)}
         </button>
       )}
@@ -1160,6 +1162,34 @@ function LinkedinCompare({ posts, onClose }) {
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+// O que dá para pedir ao bot a partir do estilo, como os botões do LinkedIn:
+// um principal, um de contorno e um só de texto.
+function StyleActions({ styleNumber, busy, pinning, canMakeGif, canPin, canVary, onMakeGif, onTogglePin, onVary }) {
+  if (!canMakeGif && !canPin && !canVary) return null;
+  return (
+    <div className="lsa">
+      {canMakeGif && (
+        <button type="button" className="lsa-pill is-primary" disabled={busy || !styleNumber} onClick={onMakeGif}
+          aria-label="Fazer o GIF neste estilo" title={styleNumber ? `O bot anima a opção ${styleNumber} e manda de volta` : 'Escolha uma opção primeiro'}>
+          Fazer o GIF
+        </button>
+      )}
+      {canPin && (
+        <button type="button" className={`lsa-pill is-outline${pinning ? ' is-on' : ''}`} aria-pressed={pinning} onClick={onTogglePin}
+          title="Clique num ponto da imagem e diga o que mudar">
+          {pinning ? 'Parar de marcar' : 'Marcar na imagem'}
+        </button>
+      )}
+      {canVary && (
+        <button type="button" className="lsa-pill is-text" disabled={busy} onClick={onVary}
+          aria-label="Pedir outras variações" title="Não gostou de nenhuma? O bot faz novas">
+          Outras variações
+        </button>
+      )}
     </div>
   );
 }
@@ -1481,22 +1511,31 @@ const AUTOMATION_STATUS = { rascunho: 'rascunho, desligada', ligado: 'ligada', d
 const NAME_VARS = /\{\{\s*(?:first_name|nome|name|primeiro_nome|contact\.first_name)\s*\}\}|\{(?:nome|first_name|contact\.first_name)\}/gi;
 const withExampleName = (text) => text.split(NAME_VARS).flatMap((part, i) => (i === 0 ? [part] : [<mark key={i} className="brq-dm-var">Maria</mark>, part]));
 
-// Prévia do Instagram: o comentário com a palavra, a resposta pública e a DM com o botão.
+// Prévia do Instagram: o comentário com a palavra, a resposta pública e a DM
+// com o botão, no desenho do próprio Instagram (foto do Victor, bolha cinza).
 function DmPreview({ rule }) {
   return (
     <div className="brq-dm-phone" aria-label="Prévia da DM no Instagram">
+      <span className="brq-dm-cap">No post</span>
       <div className="brq-dm-comment">
-        <span className="brq-dm-avatar" aria-hidden="true">M</span>
-        <p><strong>maria.silva</strong> {rule.keyword}</p>
+        <span className="brq-dm-avatar" aria-hidden="true"><User size={15} /></span>
+        <div>
+          <p><strong>maria.silva</strong> {rule.keyword}</p>
+          <small>agora · Responder</small>
+        </div>
       </div>
       {rule.comment_reply && (
         <div className="brq-dm-comment is-reply">
-          <span className="brq-dm-avatar is-victor" aria-hidden="true">V</span>
-          <p><strong>victor.baggio.ai</strong> {withExampleName(rule.comment_reply)}</p>
+          <img className="brq-dm-avatar" src={victorPhoto} alt="" />
+          <div>
+            <p><strong>victor.baggio.ai</strong> {withExampleName(rule.comment_reply)}</p>
+            <small>agora · Responder</small>
+          </div>
         </div>
       )}
+      <span className="brq-dm-cap is-direct">No Direct</span>
       <div className="brq-dm-thread">
-        <span className="brq-dm-thread-head">Direct de @victor.baggio.ai para @maria.silva</span>
+        <img className="brq-dm-avatar" src={victorPhoto} alt="" />
         <div className="brq-dm-bubble">
           <p>{withExampleName(rule.dm_text)}</p>
           <a href={rule.button_url} target="_blank" rel="noreferrer noopener" className="brq-dm-button">
@@ -1591,6 +1630,11 @@ function DmSection({ item, rule, track, canAsk, api, run, busy }) {
                 onClick={() => setDraft({ dm_text: rule.dm_text || '', comment_reply: rule.comment_reply || '' })}>
                 <PenLine size={14} /> Editar o texto
               </button>
+              {api.adjustDm && !asking && (
+                <button type="button" className="brq-mat-link-btn" onClick={() => setAsking(true)} aria-label="Pedir mudança ao Social Media">
+                  Pedir mudança ao bot
+                </button>
+              )}
             </div>
           )}
           {!draft && canAsk && api.adjustDm && (asking ? (
@@ -1607,9 +1651,9 @@ function DmSection({ item, rule, track, canAsk, api, run, busy }) {
                 <button type="button" className="ipw-secondary-action" disabled={busy} onClick={() => setAsking(false)}>Cancelar</button>
               </div>
             </>
-          ) : (
-            <button type="button" className="brq-mat-link-btn" onClick={() => setAsking(true)}>
-              <Send size={13} /> Pedir mudança ao Social Media
+          ) : !canApprove && (
+            <button type="button" className="brq-mat-link-btn" onClick={() => setAsking(true)} aria-label="Pedir mudança ao Social Media">
+              Pedir mudança ao bot
             </button>
           ))}
         </div>
@@ -2284,28 +2328,17 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
               pins={shownOld ? [] : pins} onPin={!shownOld && pinning ? (point) => setPins((list) => [...list, { ...point, text: '' }]) : null} />
             {!hasMedia && <Notice tone="warn">O bot ainda não enviou o GIF.</Notice>}
             {!shownOld && <PinList pins={pins} onText={(i, text) => setPins((list) => list.map((p, n) => (n === i ? { ...p, text } : p)))} onRemove={(i) => setPins((list) => list.filter((_, n) => n !== i))} />}
-            {!shownOld && <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} what="estilo" />}
-            {!shownOld && canDecide && (
-              <div className="lfp-style-actions">
-                {options.length > 0 && !hasGif && (
-                  <button type="button" className="lft-btn is-primary" disabled={Boolean(busy) || !styleNumber} title={styleNumber ? undefined : 'Escolha um estilo primeiro'}
-                    onClick={() => decide('adjust', { comment: joinComment(gifComment(styleNumber), comment, pinnedText) })}>
-                    <Sparkles size={14} /> Fazer o GIF neste estilo
-                  </button>
-                )}
-                {media.some((a) => a.kind === 'image') && (
-                  <button type="button" className={`lft-btn${pinning ? ' is-on' : ''}`} aria-pressed={pinning} onClick={() => setPinning((v) => !v)}>
-                    <MapPin size={14} /> {pinning ? 'Parar de marcar' : 'Marcar na imagem'}
-                  </button>
-                )}
-                {options.length > 0 && (
-                  <button type="button" className="lft-btn" disabled={Boolean(busy)}
-                    onClick={() => decide('adjust', { cover: null, comment: joinComment(VARIATIONS_COMMENT, comment) })}>
-                    <RefreshCw size={14} /> Pedir outras variações
-                  </button>
-                )}
-              </div>
-            )}
+            {!shownOld && (() => {
+              const actions = canDecide ? (
+                <StyleActions styleNumber={styleNumber} busy={Boolean(busy)} pinning={pinning}
+                  canMakeGif={options.length > 0 && !hasGif} canPin={media.some((a) => a.kind === 'image')} canVary={options.length > 0}
+                  onMakeGif={() => decide('adjust', { comment: joinComment(gifComment(styleNumber), comment, pinnedText) })}
+                  onTogglePin={() => setPinning((v) => !v)}
+                  onVary={() => decide('adjust', { cover: null, comment: joinComment(VARIATIONS_COMMENT, comment) })} />
+              ) : null;
+              if (options.length) return <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} what="estilo">{actions}</CoverPicker>;
+              return actions && <section className="brq-cover is-style is-bare" aria-label="Ajuste na imagem">{actions}</section>;
+            })()}
           </div>
           <div className="lfp-side">
             <LinkedinTools item={item} media={media} canEdit={!editBlock(item, currentUser)} onEdit={() => startEdit('caption')} />
@@ -2627,32 +2660,34 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
           )}
         </div>
         <div className="brq-header-side">
-          {linkedin && linkedinRefsApi && (
-            <button type="button" className="brq-reference-btn" onClick={() => setLinkedinRefsOpen(true)}>
-              <Bookmark size={15} /> Referências do LinkedIn
-            </button>
-          )}
           {!linkedin && referenceApi && canReview(currentUser) && (
             <button type="button" className="brq-reference-btn" onClick={() => setReferenceOpen(true)}>
               <Lightbulb size={15} /> Mandar referência
             </button>
           )}
           {!linkedin && <NewsBell api={api} currentUser={currentUser} onOpenItem={openFromNews} refreshKey={newsKey} />}
-          <div className="brq-layout-toggle" role="group" aria-label="Visualização">
+{!linkedinRefsOpen && (
+                    <div className="brq-layout-toggle" role="group" aria-label="Visualização">
             <button type="button" aria-pressed={layout === 'lista'} className={layout === 'lista' ? 'active' : ''} onClick={() => setLayout('lista')}><List size={15} /> Lista</button>
             <button type="button" aria-pressed={layout === 'grade'} className={layout === 'grade' ? 'active' : ''} onClick={() => setLayout('grade')}><LayoutGrid size={15} /> Grade</button>
           </div>
+          )}
           <div className="ipw-user-mode"><span>{canReview(currentUser) ? 'Revisando como' : 'Vendo como'}</span><strong>{currentUser}</strong></div>
         </div>
       </header>
 
       <nav className="ipw-stage-nav brq-stage-nav" aria-label="Status">
         {tabs.map(({ key, label, icon: Icon, count }) => (
-          <button type="button" key={key || 'todos'} aria-pressed={status === key} className={status === key ? 'active' : ''}
-            onClick={() => { setStatus(key); setSelectedId(null); }}>
+          <button type="button" key={key || 'todos'} aria-pressed={!linkedinRefsOpen && status === key} className={!linkedinRefsOpen && status === key ? 'active' : ''}
+            onClick={() => { setStatus(key); setSelectedId(null); setLinkedinRefsOpen(false); }}>
             <Icon size={15} /><span>{label}</span><strong className={count ? '' : 'is-zero'}>{count}</strong>
           </button>
         ))}
+        {linkedin && linkedinRefsApi && (
+          <button type="button" aria-pressed={linkedinRefsOpen} className={`brq-refs-tab${linkedinRefsOpen ? ' active' : ''}`} onClick={() => setLinkedinRefsOpen(true)}>
+            <Bookmark size={15} /><span>Referências</span>
+          </button>
+        )}
       </nav>
 
       {toast && (
@@ -2663,11 +2698,6 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
       )}
       {error && <Notice tone="error" onRetry={load}>Não consegui carregar os conteúdos dos bots: {error}</Notice>}
 
-      {linkedinRefsOpen && (
-        <GridModal title="Referências do LinkedIn" onClose={() => setLinkedinRefsOpen(false)}>
-          <LinkedinReferences api={linkedinRefsApi} currentUser={currentUser} />
-        </GridModal>
-      )}
 
       {referenceOpen && (
         <GridModal title="Mandar referência" onClose={closeReference}>
@@ -2679,7 +2709,9 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
         </GridModal>
       )}
 
-      {layout === 'grade' ? (
+      {linkedinRefsOpen ? (
+        <LinkedinReferences api={linkedinRefsApi} currentUser={currentUser} />
+      ) : layout === 'grade' ? (
         <div className="brq-grid-view">
           <div className="brq-grid-toolbar">
             <div className="ipw-rail-header"><div><span>Fila</span><strong>{activeLabel}</strong></div><span>{data.items.length}</span></div>

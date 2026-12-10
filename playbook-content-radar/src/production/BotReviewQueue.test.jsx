@@ -1871,19 +1871,27 @@ describe('página Transacional (post do LinkedIn)', () => {
 });
 
 describe('página Transacional: referências do LinkedIn', () => {
-  it('o botão do topo abre o painel das referências salvas', async () => {
+  it('a aba Referências, no fim das abas, abre a página das referências salvas no lugar da fila', async () => {
     const refs = { list: vi.fn(async () => [{ id: '1', url: 'https://www.linkedin.com/in/zane-czepek/', tipo: 'perfil', nome: 'Zane Czepek', observacao: null, ativo: true, adicionado_por: 'Felipe', created_at: '2026-12-09T10:00:00Z' }]), add: vi.fn(), update: vi.fn() };
     const api = fakeApi({ list: vi.fn(async () => ({ ok: true, items: [], facets: { counts: {}, total: 0, origin_bots: [], platforms: [], content_kinds: [] } })) });
     render(<BotReviewQueue api={api} currentUser="Victor" page="linkedin" linkedinRefsApi={refs} />);
-    fireEvent.click(await screen.findByRole('button', { name: /Referências do LinkedIn/ }));
-    const dialog = await screen.findByRole('dialog', { name: 'Referências do LinkedIn' });
-    expect(await within(dialog).findByText('Zane Czepek')).toBeInTheDocument();
-    expect(within(dialog).getByLabelText('Link do LinkedIn')).toBeInTheDocument();
+    const tabs = within(await screen.findByRole('navigation', { name: 'Status' }));
+    const buttons = tabs.getAllByRole('button');
+    expect(buttons.at(-1)).toHaveTextContent('Referências');
+    fireEvent.click(buttons.at(-1));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const page = await screen.findByRole('region', { name: 'Referências do LinkedIn' });
+    expect(await within(page).findByText('Zane Czepek')).toBeInTheDocument();
+    expect(within(page).getByLabelText('Link do LinkedIn')).toBeInTheDocument();
+    expect(buttons.at(-1)).toHaveAttribute('aria-pressed', 'true');
+    // voltar para um status fecha a página e mostra a fila de novo
+    fireEvent.click(tabs.getByRole('button', { name: /Aguardando Victor/ }));
+    expect(screen.queryByRole('region', { name: 'Referências do LinkedIn' })).not.toBeInTheDocument();
   });
 
   it('a Revisão dos bots não tem esse botão', async () => {
     render(<BotReviewQueue api={fakeApi()} currentUser="Victor" linkedinRefsApi={{ list: vi.fn(async () => []) }} />);
     await screen.findByText('R03 reels');
-    expect(screen.queryByRole('button', { name: /Referências do LinkedIn/ })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('navigation', { name: 'Status' })).queryByRole('button', { name: /Referências/ })).not.toBeInTheDocument();
   });
 });
