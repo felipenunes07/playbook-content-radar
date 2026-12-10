@@ -16,7 +16,7 @@ import {
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
-  returnedLabel, revisionNotice, LINKEDIN_KIND, downloadHref, feedFold,
+  returnedLabel, revisionNotice, LINKEDIN_KIND, downloadHref, feedFold, versionPosts,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
@@ -1054,14 +1054,14 @@ const NO_SCRIPT_KINDS = ['carrossel', 'post_tweet', LINKEDIN_KIND];
 // Post do LinkedIn: a prévia como o post aparece no feed (foto, nome, a copy
 // cortada no "…mais" do LinkedIn e o GIF), para o Victor julgar o gancho como
 // quem rola o feed.
-function LinkedinFeedPost({ text, media }) {
-  const [open, setOpen] = useState(false);
+function LinkedinFeedPost({ text, media, expanded = false, label = 'Como fica no LinkedIn' }) {
+  const [open, setOpen] = useState(expanded);
   const { head, folded } = feedFold(text);
   const image = media.find((a) => a.kind === 'image');
   const video = !image && media.find((a) => a.kind === 'video');
   const [zoom, setZoom] = useState(false);
   return (
-    <section className="lfp" aria-label="Como fica no LinkedIn">
+    <section className="lfp" aria-label={label}>
       <header className="lfp-head">
         <img src={victorPhoto} alt="" />
         <div>
@@ -1074,7 +1074,7 @@ function LinkedinFeedPost({ text, media }) {
         <p className="lfp-text">
           {open || !folded ? text : head}
           {folded && !open && <>{' '}<button type="button" onClick={() => setOpen(true)}>…mais</button></>}
-          {folded && open && <><br /><button type="button" onClick={() => setOpen(false)}>ver menos</button></>}
+          {folded && open && !expanded && <><br /><button type="button" onClick={() => setOpen(false)}>ver menos</button></>}
         </p>
       ) : <p className="lfp-text is-empty">O bot não mandou a copy.</p>}
       {image && (
@@ -1095,6 +1095,31 @@ function LinkedinFeedPost({ text, media }) {
         </GridModal>
       )}
     </section>
+  );
+}
+
+// Versões do post lado a lado: cada coluna é o post inteiro daquela versão
+// (legenda aberta e o GIF), para comparar sem ler o texto riscado.
+function LinkedinCompare({ posts, onClose }) {
+  useOverlayKeys(onClose);
+  return (
+    <div className="brq-overlay" role="dialog" aria-modal="true" aria-label="Comparar versões"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="brq-overlay-panel is-wide">
+        <header className="brq-overlay-head">
+          <div><strong>Comparar versões</strong><small>{posts.map((v) => `v${v.version}`).join(' × ')}</small></div>
+          <button type="button" className="brq-overlay-close" onClick={onClose} aria-label="Fechar"><X size={18} /></button>
+        </header>
+        <div className="lfp-compare">
+          {posts.map((v) => (
+            <div key={v.version} className={`lfp-compare-col${v.current ? ' is-current' : ''}`}>
+              <strong>Versão {v.version}{v.current ? ' · atual' : ' · anterior'}</strong>
+              <LinkedinFeedPost text={v.caption} media={postMedia(v.attachments)} expanded label={`Versão ${v.version}`} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -2126,6 +2151,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       )}
     </div>
   );
+  const posts = useMemo(() => (isLinkedin && data ? versionPosts(data.item, data.versions) : []), [isLinkedin, data]);
   const shownCaption = shownOld ? (data?.versions?.find((v) => v.version === shownOld.version)?.snapshot?.caption ?? item?.caption) : item?.caption;
 
   return (
@@ -2189,6 +2215,12 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
           </div>
           <div className="lfp-side">
             <LinkedinTools item={item} media={media} canEdit={!editBlock(item, currentUser)} onEdit={() => startEdit('caption')} />
+            {posts.length > 1 && (
+              <button type="button" className="lft-btn lft-compare-btn" onClick={() => setComparing(true)}>
+                <GitCompare size={14} /> Lado a lado: {posts.map((v) => `V${v.version}`).join(' e ')}
+              </button>
+            )}
+            {comparing && posts.length > 1 && <LinkedinCompare posts={posts} onClose={() => setComparing(false)} />}
             <WhatChanged diff={diff} sectionRef={diffRef} />
             <Timeline events={data.timeline} item={item} />
             <TextBlocks item={item} currentUser={currentUser} draft={draft} setDraft={setDraft} saving={saving}

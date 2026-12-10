@@ -1732,6 +1732,31 @@ describe('página Transacional (post do LinkedIn)', () => {
     expect(within(article).getByRole('link', { name: /Baixar o GIF/ })).toHaveAttribute('href', 'https://signed/t01.gif');
   });
 
+  it('com versão anterior, "Lado a lado" abre a V1 e a V2 inteiras, cada uma com a legenda e o GIF', async () => {
+    const get = vi.fn(async () => detail(
+      { ...post, version: 2, caption: COPY, attachments: [{ kind: 'image', provider: 'storage', path: 'items/t01/v2/gif.gif', order: 0, signed_url: 'https://signed/t01-v2.gif' }] },
+      { versions: [{ version: 1, created_by: 'Post LinkedIn', created_at: '2026-12-10T10:00:00Z', snapshot: { caption: 'Legenda da primeira versão.', attachments: [{ kind: 'image', provider: 'storage', path: 'items/t01/v1/gif.gif', order: 0, signed_url: 'https://signed/t01-v1.gif' }] } }] },
+    ));
+    render(<BotReviewQueue api={api({ get })} currentUser="Victor" page="linkedin" />);
+    const article = await openCard('As 10 ferramentas da Playbook');
+    fireEvent.click(within(article).getByRole('button', { name: /Lado a lado/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Comparar versões' });
+    const v1 = within(dialog).getByRole('region', { name: 'Versão 1' });
+    const v2 = within(dialog).getByRole('region', { name: 'Versão 2' });
+    expect(within(v1).getByText('Legenda da primeira versão.')).toBeInTheDocument();
+    expect(within(v1).getByRole('img', { name: 'GIF do post' })).toHaveAttribute('src', 'https://signed/t01-v1.gif');
+    expect(within(v2).getByText(/É o cérebro da operação/)).toBeInTheDocument();
+    expect(within(v2).getByRole('img', { name: 'GIF do post' })).toHaveAttribute('src', 'https://signed/t01-v2.gif');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    expect(screen.queryByRole('dialog', { name: 'Comparar versões' })).not.toBeInTheDocument();
+  });
+
+  it('na primeira versão não há botão de lado a lado', async () => {
+    render(<BotReviewQueue api={api()} currentUser="Victor" page="linkedin" />);
+    const article = await openCard('As 10 ferramentas da Playbook');
+    expect(within(article).queryByRole('button', { name: /Lado a lado/ })).not.toBeInTheDocument();
+  });
+
   it('editar a copy abre o editor e salva como nos outros conteúdos', async () => {
     const edit = vi.fn(async () => ({ ok: true, item: { ...post, caption: 'Nova copy', version: 2 } }));
     render(<BotReviewQueue api={api({ edit })} currentUser="Victor" page="linkedin" />);

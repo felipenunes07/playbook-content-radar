@@ -807,3 +807,13 @@
   .idea-production-workspace.brq .lfp-col{padding:12px}
   .idea-production-workspace.brq .lfp-bar span{font-size:0;gap:0}
 }
+
+/* Transacional: versões do post lado a lado */
+.idea-production-workspace.brq .lfp-compare,.brq-overlay .lfp-compare{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(300px,1fr);gap:20px;align-items:start;padding:20px;overflow:auto;background:#f4f2ee}
+.brq-overlay .lfp-compare-col{display:grid;gap:10px;justify-items:center;min-width:0}
+.brq-overlay .lfp-compare-col>strong{justify-self:start;padding:4px 10px;border-radius:999px;background:#e3e8ef;color:#42526a;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+.brq-overlay .lfp-compare-col.is-current>strong{background:#0a66c2;color:#fff}
+.idea-production-workspace.brq .lft-compare-btn{width:100%}
+@media(max-width:760px){
+  .brq-overlay .lfp-compare{grid-auto-flow:row;grid-auto-columns:auto;padding:12px}
+}

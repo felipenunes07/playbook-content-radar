@@ -183,6 +183,14 @@ function seed() {
     },
   ];
   const versions = [{
+    item_id: ids.transacional2, version: 1, created_by: 'Post LinkedIn', created_at: ago(28),
+    snapshot: {
+      title: 'Second Brain em 4 camadas', script: null,
+      caption: 'O Claude esquece tudo entre uma sessão e outra.\n\nPor isso eu organizo o Second Brain em camadas:\n\n1. CLAUDE.md\n2. Memória\n3. Skills\n4. Contexto\n\nQual delas você já usa?',
+      source_links: [],
+      attachments: [stored('items/t02/v1/camadas.gif', toolsArt, { kind: 'image', mime: 'image/gif', order: 0, width: 1080, height: 1080 })],
+    },
+  }, {
     item_id: ids.reels, version: 1, created_by: 'Reels Editor', created_at: ago(20),
     snapshot: {
       title: 'R03 - O que muda no Cursor 3 (Reels)', script: null, publish_date: '2026-12-10',

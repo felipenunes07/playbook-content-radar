@@ -420,6 +420,21 @@ export function versionMedia(item, versions) {
   return [{ version: item.version, current: true, attachments: item.attachments || [] }, ...older];
 }
 
+/**
+ * As versões de um post para pôr lado a lado, da mais antiga para a atual, cada
+ * uma com a legenda e a mídia que tinha. Entra versão que mudou só o texto. Sem
+ * versão anterior guardada devolve vazio: não há o que comparar.
+ */
+export function versionPosts(item, versions) {
+  if (!item || item.version <= 1) return [];
+  const older = (versions || [])
+    .filter((v) => v.version < item.version && v.snapshot && (v.snapshot.caption || v.snapshot.attachments?.length))
+    .sort((a, b) => a.version - b.version)
+    .map((v) => ({ version: v.version, current: false, caption: v.snapshot.caption ?? null, attachments: v.snapshot.attachments || [] }));
+  if (!older.length) return [];
+  return [...older, { version: item.version, current: true, caption: item.caption ?? null, attachments: item.attachments || [] }];
+}
+
 // ─── formatos ───────────────────────────────────────────────────────────────
 
 export function formatDay(value) {
