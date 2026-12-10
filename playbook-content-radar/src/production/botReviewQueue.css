@@ -886,3 +886,34 @@
 
 /* Transacional: aba Referências no fim das abas de status */
 .idea-production-workspace.brq .brq-stage-nav .brq-refs-tab{margin-left:auto}
+
+/* Resposta automática no Gaio: prévia no desenho do Instagram e painel enxuto */
+.idea-production-workspace.brq .brq-dm{padding:18px 20px 20px;gap:16px;background:#fff}
+.idea-production-workspace.brq .brq-dm-body{grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:24px}
+.idea-production-workspace.brq .brq-dm-phone{gap:14px;padding:16px;border:1px solid #dbdbdb;border-radius:12px;background:#fff;color:#000;font-family:-apple-system,system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.4}
+.idea-production-workspace.brq .brq-dm-cap{color:#737373;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.idea-production-workspace.brq .brq-dm-cap.is-direct{margin-top:4px;padding-top:14px;border-top:1px solid #efefef}
+.idea-production-workspace.brq .brq-dm-comment{grid-template-columns:32px 1fr;gap:10px}
+.idea-production-workspace.brq .brq-dm-comment.is-reply{margin-left:42px}
+.idea-production-workspace.brq .brq-dm-comment p{margin:0;overflow-wrap:anywhere}
+.idea-production-workspace.brq .brq-dm-comment small{display:block;margin-top:3px;color:#737373;font-size:12px}
+.idea-production-workspace.brq .brq-dm-avatar{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;object-fit:cover;background:#dbdbdb;color:#fff}
+.idea-production-workspace.brq .brq-dm-thread{display:grid;grid-template-columns:28px minmax(0,1fr);gap:8px;align-items:end;padding-top:0;border-top:0}
+.idea-production-workspace.brq .brq-dm-thread .brq-dm-avatar{width:28px;height:28px}
+.idea-production-workspace.brq .brq-dm-bubble{max-width:100%;padding:10px 14px 12px;border-radius:20px 20px 20px 6px;background:#efefef;gap:10px}
+.idea-production-workspace.brq .brq-dm-bubble p{color:#000}
+.idea-production-workspace.brq .brq-dm-button{padding:8px 12px;border:0;border-radius:8px;background:#fff;color:#000;font-size:14px;font-weight:600}
+.idea-production-workspace.brq .brq-dm-button:hover{background:#fafafa}
+.idea-production-workspace.brq .brq-dm-var{background:#fff3c4;border-radius:3px}
+.idea-production-workspace.brq .brq-dm-side{gap:16px}
+.idea-production-workspace.brq .brq-dm-facts{grid-template-columns:1fr;gap:0}
+.idea-production-workspace.brq .brq-dm-facts>div{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid #eef1f5}
+.idea-production-workspace.brq .brq-dm-facts>div:first-child{padding-top:0}
+.idea-production-workspace.brq .brq-dm-facts dt{flex:none;font-size:13px;color:#64748b}
+.idea-production-workspace.brq .brq-dm-facts dd{margin:0;min-width:0;font-size:13.5px;font-weight:600;text-align:right;white-space:normal;overflow-wrap:anywhere}
+.idea-production-workspace.brq .brq-dm-warnings{padding:0;border:0;background:none;gap:8px;color:#8a5a00;font-size:13px;line-height:1.45}
+.idea-production-workspace.brq .brq-dm-warnings svg{color:#d97706}
+.idea-production-workspace.brq .brq-dm .brq-mat-actions{align-items:center;gap:10px}
+.idea-production-workspace.brq .brq-dm .brq-mat-actions .brq-mat-link-btn{margin-left:4px;color:#475569;font-weight:600}
+.idea-production-workspace.brq .brq-dm .brq-mat-actions .brq-mat-link-btn:hover{color:#0a66c2}
+.idea-production-workspace.brq .brq-dm .brq-mat-actions .brq-material-ask{flex:1 1 100%;justify-content:center}

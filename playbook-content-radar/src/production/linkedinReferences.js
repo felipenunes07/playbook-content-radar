@@ -46,7 +46,7 @@ export function referenceInitials(ref) {
   return letters.toUpperCase();
 }
 
-const COLUMNS = 'id, url, tipo, nome, observacao, ativo, adicionado_por, created_at';
+const COLUMNS = 'id, url, tipo, nome, observacao, ativo, adicionado_por, created_at, foto_url';
 const blank = (value) => (String(value ?? '').trim() || null);
 
 export function createLinkedinReferencesApi(client) {
@@ -69,5 +69,11 @@ export function createLinkedinReferencesApi(client) {
       return one(table().insert({ ...parsed, nome: blank(nome), observacao: blank(observacao), adicionado_por: adicionadoPor || null }));
     },
     update: (id, patch) => one(table().update(patch).eq('id', id)),
+    /** Pede à função linkedin-ref-photos as fotos que faltam. Devolve { saved }. */
+    refreshPhotos: async () => {
+      const { data, error } = await client.functions.invoke('linkedin-ref-photos', { body: {} });
+      if (error) throw error;
+      return data || { saved: 0 };
+    },
   };
 }

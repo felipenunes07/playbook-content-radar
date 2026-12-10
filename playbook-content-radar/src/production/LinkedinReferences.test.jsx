@@ -54,6 +54,27 @@ describe('LinkedinReferences', () => {
     expect(screen.getByLabelText('Link do LinkedIn')).toHaveValue('linkedin.com/in/zane-czepek');
   });
 
+  it('mostra a foto de quem já tem; sem foto, as iniciais; foto quebrada volta para as iniciais', async () => {
+    const rows = [{ ...ROWS[0], foto_url: 'https://storage/linkedin/in-zane-czepek.jpg' }, { ...ROWS[1] }, { id: '9', url: 'https://www.linkedin.com/in/alex-vacca/', tipo: 'perfil', nome: 'Alex Vacca', observacao: null, ativo: true, adicionado_por: 'Felipe', created_at: '2026-12-07T10:00:00Z', foto_url: null }];
+    render(<LinkedinReferences api={fakeApi({ list: vi.fn(async () => rows) })} currentUser="Felipe" />);
+    const photo = await screen.findByRole('img', { name: 'Foto de Zane Czepek' });
+    expect(photo).toHaveAttribute('src', 'https://storage/linkedin/in-zane-czepek.jpg');
+    expect(screen.getByText('AV')).toBeInTheDocument();
+    fireEvent.error(photo);
+    expect(screen.queryByRole('img', { name: 'Foto de Zane Czepek' })).not.toBeInTheDocument();
+    expect(screen.getByText('ZC')).toBeInTheDocument();
+  });
+
+  it('ao abrir pede as fotos que faltam e recarrega a lista quando alguma chegou', async () => {
+    const withPhoto = [{ ...ROWS[0], foto_url: 'https://storage/linkedin/in-zane-czepek.jpg' }, ROWS[1]];
+    const list = vi.fn().mockResolvedValueOnce(ROWS).mockResolvedValueOnce(withPhoto);
+    const refreshPhotos = vi.fn(async () => ({ saved: 1 }));
+    render(<LinkedinReferences api={fakeApi({ list, refreshPhotos })} currentUser="Felipe" />);
+    expect(await screen.findByRole('img', { name: 'Foto de Zane Czepek' })).toBeInTheDocument();
+    expect(refreshPhotos).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
   it('pausar e ativar gravam na hora', async () => {
     const api = fakeApi();
     render(<LinkedinReferences api={api} currentUser="Felipe" />);

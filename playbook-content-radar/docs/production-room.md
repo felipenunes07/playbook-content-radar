@@ -70,7 +70,7 @@ Item próprio no menu lateral, abaixo de Lead Magnet. É a mesma tela da revisã
 - **Pedidos prontos** embaixo do estilo: "Fazer o GIF neste estilo", "Marcar na imagem" (clica nos pontos, escreve o que mudar em cada um; vai no comentário do ajuste com a posição em %) e "Pedir outras variações". Todos são ajuste; nada novo no banco.
 - **Lado a lado**: com versão anterior, o botão "Lado a lado: V1 e V2" abre cada versão inteira (legenda e GIF) numa coluna. No bloco "O que mudou", o botão "Lado a lado" da legenda abre o texto antigo e o novo em duas colunas, com o que saiu e o que entrou marcado.
 - Decisão: acorda só o bot dono do post (`decisao_do_victor`), nunca o Showrunner nem o Social Media.
-- **Referências do LinkedIn** (aba "Referências", a última da página): links de perfis e posts para o bot ler toda semana, na tabela `linkedin_references`, gravados direto pela chave pública como a `reference_creators`. Regras em production-inbox.md, "Post transacional do LinkedIn".
+- **Referências do LinkedIn** (aba "Referências", a última da página): links de perfis e posts para o bot ler toda semana, na tabela `linkedin_references`, gravados direto pela chave pública como a `reference_creators`. Regras em production-inbox.md, "Post transacional do LinkedIn". A foto de cada perfil vem da função `linkedin-ref-photos` (Bright Data), chamada quando a página abre; a cópia fica no bucket `creator-photos`, pasta `linkedin/`, e renova a cada 30 dias. Post e perfil sem foto mostram as iniciais.
 
 ## Prévia na tela
 

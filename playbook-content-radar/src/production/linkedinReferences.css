@@ -111,3 +111,6 @@
 }
 .app-shell.theme-dark .lir-save { background: #0a66c2; }
 .app-shell.theme-dark .lir-save:hover:not(:disabled) { background: #1f7fd6; }
+
+.lir-avatar.has-photo { overflow: hidden; background: none; }
+.lir-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }

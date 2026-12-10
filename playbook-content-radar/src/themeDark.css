@@ -493,3 +493,14 @@
 .app-shell.theme-dark .idea-production-workspace.brq .lsa-pill.is-text:hover:not(:disabled) { background: rgba(255,255,255,.08); color: var(--cl-text); }
 .app-shell.theme-dark .idea-production-workspace.brq .lfp-pins > strong { color: var(--cl-text); }
 .app-shell.theme-dark .idea-production-workspace.brq .lfp-pin-row input { border-color: var(--cl-line-strong); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-dm { background: var(--cl-panel); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-dm-phone { background: #000; border-color: #262626; color: #f5f5f5; }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-dm-cap, .app-shell.theme-dark .idea-production-workspace.brq .brq-dm-comment small { color: #a8a8a8; }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-dm-cap.is-direct { border-top-color: #262626; }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-dm-avatar { background: #363636; }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-dm-bubble { background: #262626; }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-dm-bubble p { color: #f5f5f5; }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-dm-button { background: #363636; border: 0; color: #f5f5f5; }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-dm-facts > div { border-bottom-color: var(--cl-line); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-dm-warnings { background: none; border: 0; color: var(--cl-amber); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-dm .brq-mat-actions .brq-mat-link-btn { color: var(--cl-text-2); }

@@ -11,11 +11,21 @@ const day = (value) => {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }).replace('.', '');
 };
 
+// Foto do perfil quando o hub já buscou; sem foto (ou se o link quebrar), as iniciais.
+function Avatar({ item, name }) {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [item.foto_url]);
+  if (item.foto_url && !broken) {
+    return <span className="lir-avatar has-photo"><img src={item.foto_url} alt={`Foto de ${name}`} referrerPolicy="no-referrer" onError={() => setBroken(true)} /></span>;
+  }
+  return <span className="lir-avatar" aria-hidden="true">{item.tipo === 'post' ? <FileText size={18} /> : referenceInitials(item)}</span>;
+}
+
 function ReferenceRow({ item, onToggle, busy }) {
   const name = item.nome || referenceLabel(item);
   return (
     <li className={`lir-row${item.ativo ? '' : ' is-paused'}`}>
-      <span className="lir-avatar" aria-hidden="true">{item.tipo === 'post' ? <FileText size={18} /> : referenceInitials(item)}</span>
+      <Avatar item={item} name={name} />
       <div className="lir-body">
         <strong>{name}</strong>
         <a href={item.url} target="_blank" rel="noreferrer">{item.nome ? referenceLabel(item) : 'Abrir no LinkedIn'} <ExternalLink size={11} /></a>
@@ -43,10 +53,23 @@ export default function LinkedinReferences({ api, currentUser }) {
   useEffect(() => {
     let alive = true;
     api.list()
-      .then((data) => { if (alive) setRows(data); })
+      .then((data) => {
+        if (!alive) return;
+        setRows(data);
+        fetchPhotos(() => alive);
+      })
       .catch((err) => { if (alive) setLoadError(err?.message || String(err)); });
     return () => { alive = false; };
   }, [api]);
+
+  // Foto que falta chega pela função linkedin-ref-photos (Bright Data). Sem
+  // foto, a linha mostra as iniciais; erro aqui não atrapalha nada.
+  async function fetchPhotos(isAlive = () => true) {
+    try {
+      const { saved } = (await api.refreshPhotos?.()) || {};
+      if (saved > 0 && isAlive()) setRows(await api.list());
+    } catch { /* fica com as iniciais */ }
+  }
 
   const field = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
@@ -59,6 +82,7 @@ export default function LinkedinReferences({ api, currentUser }) {
       const saved = await api.add({ link: form.link.trim(), nome: form.nome, observacao: form.observacao, adicionadoPor: currentUser });
       setRows((list) => sortReferences([saved, ...(list || [])]));
       setForm({ link: '', nome: '', observacao: '' });
+      fetchPhotos();
     } catch (err) {
       setError(err?.message || String(err));
     } finally {

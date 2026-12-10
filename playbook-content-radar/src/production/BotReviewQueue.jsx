@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, AlignLeft, ArrowRightCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  Bell, BellRing, Bookmark, Bot, Copy, Download, Globe2, MessageSquare, Repeat2, ThumbsUp, Gift, Hand, Lightbulb, Maximize2, MapPin, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, X, XCircle,
+  Bell, BellRing, Bookmark, Bot, Copy, Download, Globe2, MessageSquare, Repeat2, ThumbsUp, Gift, Hand, Lightbulb, Maximize2, MapPin, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, User, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
@@ -1511,22 +1511,31 @@ const AUTOMATION_STATUS = { rascunho: 'rascunho, desligada', ligado: 'ligada', d
 const NAME_VARS = /\{\{\s*(?:first_name|nome|name|primeiro_nome|contact\.first_name)\s*\}\}|\{(?:nome|first_name|contact\.first_name)\}/gi;
 const withExampleName = (text) => text.split(NAME_VARS).flatMap((part, i) => (i === 0 ? [part] : [<mark key={i} className="brq-dm-var">Maria</mark>, part]));
 
-// Prévia do Instagram: o comentário com a palavra, a resposta pública e a DM com o botão.
+// Prévia do Instagram: o comentário com a palavra, a resposta pública e a DM
+// com o botão, no desenho do próprio Instagram (foto do Victor, bolha cinza).
 function DmPreview({ rule }) {
   return (
     <div className="brq-dm-phone" aria-label="Prévia da DM no Instagram">
+      <span className="brq-dm-cap">No post</span>
       <div className="brq-dm-comment">
-        <span className="brq-dm-avatar" aria-hidden="true">M</span>
-        <p><strong>maria.silva</strong> {rule.keyword}</p>
+        <span className="brq-dm-avatar" aria-hidden="true"><User size={15} /></span>
+        <div>
+          <p><strong>maria.silva</strong> {rule.keyword}</p>
+          <small>agora · Responder</small>
+        </div>
       </div>
       {rule.comment_reply && (
         <div className="brq-dm-comment is-reply">
-          <span className="brq-dm-avatar is-victor" aria-hidden="true">V</span>
-          <p><strong>victor.baggio.ai</strong> {withExampleName(rule.comment_reply)}</p>
+          <img className="brq-dm-avatar" src={victorPhoto} alt="" />
+          <div>
+            <p><strong>victor.baggio.ai</strong> {withExampleName(rule.comment_reply)}</p>
+            <small>agora · Responder</small>
+          </div>
         </div>
       )}
+      <span className="brq-dm-cap is-direct">No Direct</span>
       <div className="brq-dm-thread">
-        <span className="brq-dm-thread-head">Direct de @victor.baggio.ai para @maria.silva</span>
+        <img className="brq-dm-avatar" src={victorPhoto} alt="" />
         <div className="brq-dm-bubble">
           <p>{withExampleName(rule.dm_text)}</p>
           <a href={rule.button_url} target="_blank" rel="noreferrer noopener" className="brq-dm-button">
@@ -1621,6 +1630,11 @@ function DmSection({ item, rule, track, canAsk, api, run, busy }) {
                 onClick={() => setDraft({ dm_text: rule.dm_text || '', comment_reply: rule.comment_reply || '' })}>
                 <PenLine size={14} /> Editar o texto
               </button>
+              {api.adjustDm && !asking && (
+                <button type="button" className="brq-mat-link-btn" onClick={() => setAsking(true)} aria-label="Pedir mudança ao Social Media">
+                  Pedir mudança ao bot
+                </button>
+              )}
             </div>
           )}
           {!draft && canAsk && api.adjustDm && (asking ? (
@@ -1637,9 +1651,9 @@ function DmSection({ item, rule, track, canAsk, api, run, busy }) {
                 <button type="button" className="ipw-secondary-action" disabled={busy} onClick={() => setAsking(false)}>Cancelar</button>
               </div>
             </>
-          ) : (
-            <button type="button" className="brq-mat-link-btn" onClick={() => setAsking(true)}>
-              <Send size={13} /> Pedir mudança ao Social Media
+          ) : !canApprove && (
+            <button type="button" className="brq-mat-link-btn" onClick={() => setAsking(true)} aria-label="Pedir mudança ao Social Media">
+              Pedir mudança ao bot
             </button>
           ))}
         </div>
