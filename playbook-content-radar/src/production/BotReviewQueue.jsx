@@ -591,7 +591,7 @@ function CoverCompare({ options, chosen, onPick, onClose, what = 'capa' }) {
 // Capa: miniaturas embaixo da prévia (pedido do Felipe em 07/12: o conteúdo
 // vem primeiro). Um clique escolhe; a escolhida vira o card 1 do carrossel ou a
 // imagem do Reels antes do play. "Ver todas" abre as opções grandes lado a lado.
-export function CoverPicker({ options, selected, onSelect, disabled, what = 'capa', children = null }) {
+export function CoverPicker({ options, selected, onSelect, disabled, what = 'capa', children = null, tools = null }) {
   const [comparing, setComparing] = useState(false);
   const closeCompare = useCallback(() => setComparing(false), []);
   if (!options.length) return null;
@@ -605,6 +605,7 @@ export function CoverPicker({ options, selected, onSelect, disabled, what = 'cap
           <span className={chosen >= 0 ? 'is-chosen' : 'is-pending'}>{chosen >= 0 ? `Opção ${chosen + 1} de ${total}` : `Escolha uma das ${total} opções`}</span>
         </div>
         <div className="brq-cover-tools">
+          {tools}
           {chosen >= 0 && <button type="button" className="brq-cover-link" onClick={() => onSelect(null)} disabled={disabled}>Desfazer escolha</button>}
           <button type="button" className="brq-cover-link" onClick={() => setComparing(true)} disabled={disabled}><LayoutGrid size={14} /> Ver todas</button>
         </div>
@@ -1918,7 +1919,10 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const [shownVersion, setShownVersion] = useState(null);
   const [pins, setPins] = useState([]);
   const [pinning, setPinning] = useState(false);
-  useEffect(() => { setPins([]); setPinning(false); }, [id, cover]);
+  // Post com GIF e opções de estilo: abre no GIF; clicar numa opção mostra a opção.
+  const [viewStyle, setViewStyle] = useState(false);
+  useEffect(() => { setViewStyle(false); }, [id]);
+  useEffect(() => { setPins([]); setPinning(false); }, [id, cover, viewStyle]);
   const [comparing, setComparing] = useState(false);
   useEffect(() => { setShownVersion(null); setComparing(false); }, [id]);
   const [requesting, setRequesting] = useState(null);
@@ -2212,9 +2216,10 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const options = item ? coverOptions(item.attachments) : [];
   const styleNumber = options.findIndex((o) => o.path === cover) + 1;
   const hasGif = Boolean(item?.attachments?.some((a) => !isCoverOption(a)));
-  const pinnedText = pinsComment(pins, hasGif ? 'no GIF' : styleNumber ? `no estilo ${styleNumber}` : 'no estilo 1');
+  const showsGif = hasGif && !(viewStyle && styleNumber);
+  const pinnedText = pinsComment(pins, showsGif ? 'no GIF' : styleNumber ? `no estilo ${styleNumber}` : 'no estilo 1');
   const canDecide = Boolean(item) && canReview(currentUser) && DECIDABLE_STATUSES.includes(item.status);
-  const media = !item ? [] : isLinkedin ? linkedinMedia(item.attachments, cover) : postMedia(item.attachments, cover, options[0]?.path);
+  const media = !item ? [] : isLinkedin ? linkedinMedia(item.attachments, cover, viewStyle) : postMedia(item.attachments, cover, options[0]?.path);
   const waiting = useMemo(() => (data ? waitingNotice(data.item, data.reviews) : null), [data]);
   const byVersion = useMemo(() => (data ? versionMedia(data.item, data.versions) : []), [data]);
   const shownOld = byVersion.find((v) => !v.current && v.version === shownVersion) || null;
@@ -2331,12 +2336,19 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             {!shownOld && (() => {
               const actions = canDecide ? (
                 <StyleActions styleNumber={styleNumber} busy={Boolean(busy)} pinning={pinning}
-                  canMakeGif={options.length > 0 && !hasGif} canPin={media.some((a) => a.kind === 'image')} canVary={options.length > 0}
+                  canMakeGif={options.length > 0 && !showsGif} canPin={media.some((a) => a.kind === 'image')} canVary={options.length > 0}
                   onMakeGif={() => decide('adjust', { comment: joinComment(gifComment(styleNumber), comment, pinnedText) })}
                   onTogglePin={() => setPinning((v) => !v)}
                   onVary={() => decide('adjust', { cover: null, comment: joinComment(VARIATIONS_COMMENT, comment) })} />
               ) : null;
-              if (options.length) return <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} what="estilo">{actions}</CoverPicker>;
+              if (options.length) {
+                return (
+                  <CoverPicker options={options} selected={cover} onSelect={(path) => { setCover(path); setViewStyle(Boolean(path)); }} disabled={Boolean(busy)} what="estilo"
+                    tools={hasGif && !showsGif ? <button type="button" className="brq-cover-link" onClick={() => setViewStyle(false)}>Ver o GIF</button> : null}>
+                    {actions}
+                  </CoverPicker>
+                );
+              }
               return actions && <section className="brq-cover is-style is-bare" aria-label="Ajuste na imagem">{actions}</section>;
             })()}
           </div>

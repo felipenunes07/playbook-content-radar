@@ -1793,6 +1793,32 @@ describe('página Transacional (post do LinkedIn)', () => {
     })));
   });
 
+  it('post que já chegou com o GIF e as 4 opções: abre no GIF, clicar numa opção mostra a opção e "Ver o GIF" volta', async () => {
+    const styles = [1, 2, 3, 4].map((n) => ({ kind: 'image', provider: 'storage', role: 'cover_option', path: `items/t01/v1/estilo${n}.png`, order: n, signed_url: `https://signed/estilo${n}.png` }));
+    const gif = { kind: 'image', provider: 'storage', path: 'items/t01/v1/post.gif', order: 9, signed_url: 'https://signed/post.gif' };
+    const review = vi.fn(async () => ({ ok: true, notified: { 'Post LinkedIn': true } }));
+    const get = vi.fn(async () => detail({ ...post, caption: COPY, attachments: [...styles, gif] }));
+    render(<BotReviewQueue api={api({ get, review })} currentUser="Victor" page="linkedin" />);
+    const article = await openCard('As 10 ferramentas da Playbook');
+    const feed = within(article).getByRole('region', { name: 'Como fica no LinkedIn' });
+    const picker = within(article).getByRole('region', { name: 'Estilo do post' });
+    const shown = () => within(feed).getByRole('img', { name: 'GIF do post' });
+    expect(shown()).toHaveAttribute('src', 'https://signed/post.gif');
+    expect(within(picker).queryByRole('button', { name: 'Fazer o GIF neste estilo' })).not.toBeInTheDocument();
+
+    fireEvent.click(within(picker).getByRole('button', { name: 'Usar a opção 3 como estilo' }));
+    expect(shown()).toHaveAttribute('src', 'https://signed/estilo3.png');
+    fireEvent.click(within(picker).getByRole('button', { name: 'Usar a opção 1 como estilo' }));
+    expect(shown()).toHaveAttribute('src', 'https://signed/estilo1.png');
+    // olhando um estilo, dá para pedir o GIF nele
+    expect(within(picker).getByRole('button', { name: 'Fazer o GIF neste estilo' })).toBeEnabled();
+
+    fireEvent.click(within(picker).getByRole('button', { name: 'Ver o GIF' }));
+    expect(shown()).toHaveAttribute('src', 'https://signed/post.gif');
+    expect(within(picker).queryByRole('button', { name: 'Ver o GIF' })).not.toBeInTheDocument();
+    expect(within(picker).getByRole('button', { name: 'Usar a opção 1 como estilo' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   describe('estilos: pedidos prontos e pontos na imagem', () => {
     const styles = [1, 2, 3, 4].map((n) => ({ kind: 'image', provider: 'storage', role: 'cover_option', path: `items/t01/v1/estilo${n}.png`, order: n, signed_url: `https://signed/estilo${n}.png` }));
     const open = async () => {

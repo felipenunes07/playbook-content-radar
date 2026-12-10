@@ -582,6 +582,10 @@ describe('linkedinMedia: o que a prévia do post mostra', () => {
   it('com GIF, mostra o GIF mesmo com estilo escolhido', () => {
     expect(linkedinMedia([opt(1), opt(2), gif], opt(2).path)).toEqual([gif]);
   });
+  it('com GIF, quem clicou numa opção vê a opção; sem opção escolhida continua no GIF', () => {
+    expect(linkedinMedia([opt(1), opt(2), gif], opt(2).path, true)).toEqual([opt(2)]);
+    expect(linkedinMedia([opt(1), opt(2), gif], null, true)).toEqual([gif]);
+  });
   it('sem GIF, mostra o estilo escolhido; sem escolha, o primeiro', () => {
     expect(linkedinMedia([opt(1), opt(2)], opt(2).path)).toEqual([opt(2)]);
     expect(linkedinMedia([opt(2), opt(1)], null)).toEqual([opt(1)]);

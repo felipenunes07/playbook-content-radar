@@ -447,11 +447,13 @@ export const gifComment = (n) => `Faça o GIF animado no estilo ${n}.`;
  * O que a prévia do post do LinkedIn mostra: o GIF (ou outra mídia) se o bot já
  * mandou; senão o estilo escolhido; senão o primeiro estilo.
  */
-export function linkedinMedia(attachments, chosenPath) {
+export function linkedinMedia(attachments, chosenPath, viewStyle = false) {
   const cards = sortMedia(attachments).filter((a) => !isCoverOption(a));
-  if (cards.length) return cards;
   const options = coverOptions(attachments);
-  const chosen = options.find((a) => a.path === chosenPath) ?? options[0];
+  const picked = options.find((a) => a.path === chosenPath);
+  // Post que já tem GIF e ainda traz as opções: clicar numa opção mostra a opção.
+  if (cards.length && !(viewStyle && picked)) return cards;
+  const chosen = picked ?? options[0];
   return chosen ? [chosen] : [];
 }
 
