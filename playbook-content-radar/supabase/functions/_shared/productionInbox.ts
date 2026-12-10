@@ -905,8 +905,21 @@ function driveDownloadUrl(viewUrl: string): string | null {
   return id ? `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t` : null;
 }
 
+/**
+ * O corpo como texto. No Windows, `curl -d '{...}'` manda o JSON em Windows-1252
+ * ("ó" vira o byte 0xF3), que não é UTF-8. Lido como UTF-8, cada letra acentuada
+ * virava "�" no banco. Texto UTF-8 válido nunca cai na segunda leitura.
+ */
+export function decodeBody(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
 export async function handleInbox(
-  input: { method: string; botKey: string | null; body: string },
+  input: { method: string; botKey: string | null; body: string | Uint8Array },
   deps: InboxDeps,
 ): Promise<InboxResponse> {
   if (input.method !== 'POST') return fail(405, 'Use POST');
@@ -914,13 +927,14 @@ export async function handleInbox(
   const bot = botForKey(input.botKey, deps.keys);
   if (!bot) return fail(401, 'Chave do bot ausente ou inválida (cabeçalho x-bot-key)');
 
-  if (input.body.length > MAX_BODY_CHARS) return fail(413, 'Corpo maior que 512 KB');
+  const text = typeof input.body === 'string' ? input.body : decodeBody(input.body);
+  if (text.length > MAX_BODY_CHARS) return fail(413, 'Corpo maior que 512 KB');
 
   let req: InboxRequest;
   try {
     let body: unknown;
     try {
-      body = JSON.parse(input.body);
+      body = JSON.parse(text);
     } catch {
       throw new InboxError('O corpo não é um JSON válido');
     }
