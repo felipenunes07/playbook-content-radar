@@ -12,7 +12,7 @@ import {
 import './ideaProduction.css';
 import './botReviewQueue.css';
 import {
-  DECIDABLE_STATUSES, DECISION_LABELS, EDIT_QUEUE, MATERIAL_QUEUE, NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MIMES, formatVideoTime, materialTrack, phaseHint, wordDiff, parseVideoTime, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
+  airLabel, airSlot, monthGrid, DECIDABLE_STATUSES, DECISION_LABELS, EDIT_QUEUE, MATERIAL_QUEUE, NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MIMES, formatVideoTime, materialTrack, phaseHint, wordDiff, parseVideoTime, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
@@ -60,13 +60,23 @@ function mediaHint(card) {
 }
 
 // Andamento que o bot marcou na versão atual. Bloqueado chama atenção.
-function ProgressBadge({ progress }) {
+function ProgressBadge({ progress, status }) {
   if (!progress) return null;
+  const blocked = progress.status === 'bloqueado';
+  // Agendado ou publicado: andamento antigo não diz mais nada. Só trava aparece.
+  if (!blocked && ['Agendado', 'Published'].includes(status)) return null;
   return (
     <span className={`brq-progress is-${progress.status}`} title={progress.message || undefined}>
-      {progress.status === 'bloqueado' && <AlertTriangle size={11} />} {PROGRESS_LABELS[progress.status] || progress.status}
+      {blocked && <AlertTriangle size={11} />} {blocked && progress.bot ? `${progress.bot} travou` : PROGRESS_LABELS[progress.status] || progress.status}
+      {blocked && progress.message ? <span className="brq-progress-why">: {progress.message}</span> : null}
     </span>
   );
+}
+
+// Agendado: quando vai ao ar, no lugar do "sem data".
+function AirLine({ card }) {
+  const when = card.status === 'Agendado' ? airLabel(card) : null;
+  return when ? <span className="brq-air"><CalendarDays size={12} /> Vai ao ar {when}</span> : null;
 }
 
 // Roteiro e vídeo editado são um conteúdo só: a faixa mostra a etapa
@@ -179,8 +189,9 @@ function BotCard({ card, selected, onOpen, showStatus }) {
           {card.review_count > 0 && ` · ${card.review_count} ${card.review_count === 1 ? 'revisão' : 'revisões'}`}
         </small>
         )}
+        <AirLine card={card} />
         <ReturnedBadge card={card} />
-        <ProgressBadge progress={card.progress} />
+        <ProgressBadge progress={card.progress} status={card.status} />
       </span>
       <ChevronRight size={16} className="ipw-chevron" />
     </button>
@@ -206,11 +217,64 @@ function GridCard({ card, onOpen }) {
           <strong>{card.title}</strong>
           <Journey journey={card.journey} status={card.status} materialReady={card.material_ready} />
           <span className="brq-grid-foot"><span className="brq-grid-bot"><BotAvatar name={card.origin_bot} size={18} /><span>{card.origin_bot}</span></span><StatusText status={card.status} /></span>
+          <AirLine card={card} />
           <ReturnedBadge card={card} />
-          <ProgressBadge progress={card.progress} />
+          <ProgressBadge progress={card.progress} status={card.status} />
         </span>
       </button>
     </li>
+  );
+}
+
+// Agendado em calendário: cada post no dia em que vai ao ar (Brasília).
+const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const WEEKDAYS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
+
+function ScheduleCalendar({ items, onOpen }) {
+  const placed = items.map((c) => ({ card: c, slot: airSlot(c) }));
+  const byDay = {};
+  for (const p of placed) if (p.slot) (byDay[p.slot.day] ||= []).push(p);
+  for (const list of Object.values(byDay)) list.sort((a, b) => (a.slot.time || '').localeCompare(b.slot.time || ''));
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  const first = Object.keys(byDay).filter((d) => d >= today).sort()[0] || today;
+  const [month, setMonth] = useState(() => ({ y: Number(first.slice(0, 4)), m: Number(first.slice(5, 7)) - 1 }));
+  const move = (delta) => setMonth(({ y, m }) => ({ y: m + delta < 0 ? y - 1 : m + delta > 11 ? y + 1 : y, m: (m + delta + 12) % 12 }));
+  const title = `${MONTHS[month.m]} de ${month.y}`;
+  const heading = title[0].toUpperCase() + title.slice(1);
+  const undated = placed.filter((p) => !p.slot);
+  return (
+    <div className="brq-cal">
+      <div className="brq-cal-head">
+        <button type="button" className="brq-cal-nav" onClick={() => move(-1)} aria-label="Mês anterior"><ChevronLeft size={16} /></button>
+        <strong>{heading}</strong>
+        <button type="button" className="brq-cal-nav" onClick={() => move(1)} aria-label="Próximo mês"><ChevronRight size={16} /></button>
+      </div>
+      <div className="brq-cal-grid" role="grid" aria-label={`Calendário de ${title}`}>
+        <div className="brq-cal-week is-head" role="row">
+          {WEEKDAYS.map((w) => <span key={w} role="columnheader">{w}</span>)}
+        </div>
+        {monthGrid(month.y, month.m).map((week, i) => (
+          <div className="brq-cal-week" role="row" key={i}>
+            {week.map((day, j) => (day ? (
+              <div key={day} role="gridcell" aria-label={`${Number(day.slice(8))} de ${MONTHS[month.m]}`}
+                className={`brq-cal-day${day === today ? ' is-today' : ''}${day < today ? ' is-past' : ''}`}>
+                <span className="brq-cal-num">{Number(day.slice(8))}</span>
+                {(byDay[day] || []).map(({ card, slot }) => (
+                  <button type="button" key={card.id} className="brq-cal-post" onClick={() => onOpen(card.id)}
+                    aria-label={`${card.code || ''} ${card.title} ${slot.time || ''}`.trim()} title={card.title}>
+                    {card.cover_url ? <img src={card.cover_url} alt="" /> : <span className="brq-cal-post-ph" />}
+                    <span className="brq-cal-post-text"><strong>{slot.time || 'sem hora'}</strong><small>{card.code} · {card.title}</small></span>
+                  </button>
+                ))}
+              </div>
+            ) : <div key={`v${j}`} role="gridcell" aria-label="" className="brq-cal-day is-out" />))}
+          </div>
+        ))}
+      </div>
+      {undated.length > 0 && (
+        <p className="brq-cal-undated">Sem dia: {undated.map((p) => <button type="button" key={p.card.id} className="brq-mat-link-btn" onClick={() => onOpen(p.card.id)}>{p.card.code || p.card.title}</button>)}</p>
+      )}
+    </div>
   );
 }
 
@@ -1479,7 +1543,7 @@ function materialHistory(events, progress, scheduleProgress = []) {
       if (e.kind === 'entregue') return { at: e.created_at, who: e.actor, text: 'entregou', keyword: e.keyword, url: e.notion_url };
       if (e.kind === 'agendar') {
         const slot = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/.exec(e.comment || '');
-        const text = slot ? `marcou o Reels para ${formatDay(slot[1])} às ${slot[2]}` : 'mandou o Social Media agendar';
+        const text = slot ? `marcou o Reels para ${formatDay(slot[1])} às ${slot[2]}` : e.comment === 'cancelado' ? 'cancelou o agendamento' : 'mandou o Social Media agendar';
         return { at: e.created_at, who: e.actor, text, extra: e.notified === false ? notReached(e) : null };
       }
       if (e.kind === 'automacao') return { at: e.created_at, who: e.actor, text: `montou a DM no Gaio (${AUTOMATION_STATUS[e.comment] || e.comment || 'sem status'})`, keyword: e.keyword };
@@ -1555,6 +1619,8 @@ function DmPreview({ rule }) {
 
 // Dia e hora do Reels: quem revisa escolhe aqui; só então o Social Media age.
 const SLOT_DEFAULT_TIME = '11:00';
+// Horários de 30 em 30 min: uma lista curta é mais fácil que o relógio do navegador.
+const SLOT_TIMES = Array.from({ length: 36 }, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
 function PublishSlot({ item, currentUser, api, run, busy, delivered, needed }) {
   const scheduled = item.status === 'Agendado';
   // Agendado sem dia no hub (o bot agendou antes do campo existir): o dia vem do agendamento, em Brasília.
@@ -1562,9 +1628,15 @@ function PublishSlot({ item, currentUser, api, run, busy, delivered, needed }) {
   const savedDate = item.publish_date || (at ? at.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) : '');
   const savedTime = item.publish_time || (at ? at.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }) : SLOT_DEFAULT_TIME);
   const [editing, setEditing] = useState(false);
+  const [canceling, setCanceling] = useState(false);
   const [date, setDate] = useState(savedDate);
   const [time, setTime] = useState(savedTime.slice(0, 5));
+  const times = SLOT_TIMES.includes(time) ? SLOT_TIMES : [...SLOT_TIMES, time].sort();
   const open = !savedDate || editing;
+  const cancel = () => run(() => api.cancelPublishSlot({ id: item.id, reviewer: currentUser }),
+    scheduled ? `Agendamento cancelado. O Social Media apaga o post do Zernio (avisado às ${clock(new Date())}).` : 'Dia apagado. O Reels fica aqui até você escolher outro.',
+    'Agendamento cancelado no hub, mas o Social Media não respondeu agora. Use "Cobrar o Social Media".',
+    () => { setCanceling(false); setDate(''); setTime(SLOT_DEFAULT_TIME); });
   const today = new Date().toLocaleDateString('en-CA');
   const save = () => run(() => api.setPublishSlot({ id: item.id, reviewer: currentUser, publish_date: date, publish_time: time }),
     scheduled ? `Dia trocado. O Social Media tira o agendamento antigo do Zernio e agenda no dia novo (avisado às ${clock(new Date())}).`
@@ -1577,16 +1649,30 @@ function PublishSlot({ item, currentUser, api, run, busy, delivered, needed }) {
       {open ? (
         <div className="brq-mat-slot-form">
           <label><span>Dia</span><input type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)} aria-label="Dia" /></label>
-          <label><span>Hora</span><input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Hora" /></label>
+          <label><span>Hora</span>
+            <select value={time} onChange={(e) => setTime(e.target.value)} aria-label="Hora">
+              {times.map((t) => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </label>
           <button type="button" className="ipw-primary-action" disabled={busy || !date || !time} onClick={save}>
             {busy ? <Loader2 size={14} className="brq-spin" /> : <Check size={14} />} Agendar
           </button>
-          {editing && <button type="button" className="ipw-secondary-action" disabled={busy} onClick={() => setEditing(false)}>Cancelar</button>}
+          {editing && <button type="button" className="ipw-secondary-action" disabled={busy} onClick={() => setEditing(false)}>Voltar</button>}
         </div>
       ) : (
         <div className="brq-mat-slot-saved">
-          <strong>{scheduled ? 'Agendado para ' : ''}{formatDay(savedDate)} às {savedTime.slice(0, 5)}</strong>
-          <button type="button" className="brq-mat-link-btn" onClick={() => setEditing(true)}>Trocar</button>
+          <strong>{scheduled ? 'Agendado para ' : ''}{airLabel({ publish_date: savedDate, publish_time: savedTime })}</strong>
+          {!canceling && <button type="button" className="brq-mat-link-btn" onClick={() => setEditing(true)}>Trocar</button>}
+          {!canceling && api.cancelPublishSlot && <button type="button" className="brq-mat-link-btn is-danger" onClick={() => setCanceling(true)}>Cancelar agendamento</button>}
+        </div>
+      )}
+      {canceling && !open && (
+        <div className="brq-mat-slot-confirm" role="alert">
+          <span>{scheduled ? 'O Social Media apaga o post do Zernio e o Reels volta a esperar um dia.' : 'O dia escolhido é apagado e o Reels volta a esperar um dia.'}</span>
+          <button type="button" className="ipw-secondary-action is-danger" disabled={busy} onClick={cancel}>
+            {busy ? <Loader2 size={14} className="brq-spin" /> : null} Sim, cancelar
+          </button>
+          <button type="button" className="brq-mat-link-btn" disabled={busy} onClick={() => setCanceling(false)}>Não</button>
         </div>
       )}
       <small className="brq-mat-hint">O Social Media só age depois do dia escolhido. Se achar problema, o Reels fica aqui, travado, com o motivo; se não, vai para Agendado.</small>
@@ -1726,6 +1812,27 @@ function NotionLogo() {
 }
 const hostOf = (url) => { try { return new URL(url).host.replace(/^www\./, ''); } catch { return url; } };
 
+// Última olhada antes de postar: o que já está pronto e o que falta, sem ordem fixa.
+function checklistRows(item, track, rule) {
+  const step = (key) => track.steps.find((st) => st.key === key);
+  const prep = step('preparando');
+  const material = track.delivered ? 'done' : prep.state === 'blocked' ? 'blocked' : track.preparing ? 'now' : 'todo';
+  const slot = airLabel(item.status === 'Agendado' ? item : { publish_date: item.publish_date, publish_time: item.publish_time || SLOT_DEFAULT_TIME });
+  const dm = step('dm').state;
+  const sched = step('agendado').state;
+  const blockedWhy = track.headline.tone === 'blocked' ? track.headline.text.replace(/^Social Media travou: /, '') : null;
+  return [
+    { key: 'material', label: 'Material no Notion', state: material,
+      detail: { done: `Entregue ${formatDateTime(item.material?.delivered_at)}`, now: 'O Instagram Magnet está montando', blocked: 'O Instagram Magnet travou', todo: 'Ainda não pedido' }[material] },
+    { key: 'dia', label: 'Dia e hora', state: slot ? 'done' : track.needsSlot ? 'now' : 'todo',
+      detail: slot || (track.needsSlot ? 'Você escolhe acima' : 'Depois do material') },
+    { key: 'dm', label: 'DM no Gaio', state: dm === 'todo' && rule?.status === 'ligado' ? 'done' : dm,
+      detail: rule?.status === 'ligado' ? `Ligada · palavra ${rule.keyword}` : rule && !track.dmApproved ? 'Confira e aprove abaixo' : rule ? 'O Social Media está ligando' : dm === 'todo' ? 'Depois do dia escolhido' : 'O Social Media está montando' },
+    { key: 'agendado', label: 'Agendado no Zernio', state: sched,
+      detail: sched === 'done' ? `Vai ao ar ${slot || ''}`.trim() : sched === 'blocked' ? blockedWhy : sched === 'now' ? 'O Social Media está agendando' : rule?.status === 'ligado' ? 'Depois do dia escolhido' : 'Depois do dia e da DM' },
+  ];
+}
+
 function MaterialBlock({ item, currentUser, api, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null);
@@ -1841,17 +1948,17 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
         <PublishSlot item={item} currentUser={currentUser} api={api} run={run} busy={busy} delivered={track.delivered} needed={track.needsSlot} />
       )}
 
-      <ol className="brq-mat-steps" aria-label="Andamento do material">
-        {track.steps.map((st) => (
-          <li key={st.key} data-state={st.state} aria-current={st.state === 'now' || st.state === 'blocked' ? 'step' : undefined}>
+      <ul className="brq-mat-check" aria-label="Antes de postar">
+        {checklistRows(item, track, rule).map((row) => (
+          <li key={row.key} data-state={row.state} aria-current={row.state === 'now' || row.state === 'blocked' ? 'step' : undefined}>
             <span className="brq-mat-dot" aria-hidden="true">
-              {st.state === 'done' ? <Check size={14} /> : st.state === 'blocked' ? <AlertTriangle size={14} /> : null}
+              {row.state === 'done' ? <Check size={13} /> : row.state === 'blocked' ? <AlertTriangle size={13} /> : null}
             </span>
-            <strong>{st.label}</strong>
-            <small>{st.at ? formatDateTime(st.at) : st.state === 'now' ? 'agora' : ''}</small>
+            <strong>{row.label}</strong>
+            <small>{row.detail}</small>
           </li>
         ))}
-      </ol>
+      </ul>
 
       {m && (
         <div className="brq-mat-row">
@@ -2584,6 +2691,7 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   const [toast, setToast] = useState('');
   const [newsKey, setNewsKey] = useState(0);
   const [layout, setLayoutState] = useState(readLayout);
+  const [calendar, setCalendar] = useState(false);
   const [modalId, setModalId] = useState(() => (focusId && readLayout() === 'grade' ? focusId : null));
   const [referenceOpen, setReferenceOpen] = useState(false);
   const [linkedinRefsOpen, setLinkedinRefsOpen] = useState(false);
@@ -2708,6 +2816,7 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
     </div>
   );
   const modalCard = modalId ? data.items.find((c) => c.id === modalId) : null;
+  const calendarOn = calendar && status === 'Agendado' && !linkedinRefsOpen;
 
   return (
     <section className="idea-production-workspace brq" aria-labelledby="brq-title">
@@ -2736,8 +2845,11 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
           {!linkedin && <NewsBell api={api} currentUser={currentUser} onOpenItem={openFromNews} refreshKey={newsKey} />}
 {!linkedinRefsOpen && (
                     <div className="brq-layout-toggle" role="group" aria-label="Visualização">
-            <button type="button" aria-pressed={layout === 'lista'} className={layout === 'lista' ? 'active' : ''} onClick={() => setLayout('lista')}><List size={15} /> Lista</button>
-            <button type="button" aria-pressed={layout === 'grade'} className={layout === 'grade' ? 'active' : ''} onClick={() => setLayout('grade')}><LayoutGrid size={15} /> Grade</button>
+            <button type="button" aria-pressed={layout === 'lista' && !calendarOn} className={layout === 'lista' && !calendarOn ? 'active' : ''} onClick={() => { setLayout('lista'); setCalendar(false); }}><List size={15} /> Lista</button>
+            <button type="button" aria-pressed={layout === 'grade' && !calendarOn} className={layout === 'grade' && !calendarOn ? 'active' : ''} onClick={() => { setLayout('grade'); setCalendar(false); }}><LayoutGrid size={15} /> Grade</button>
+            {status === 'Agendado' && (
+              <button type="button" aria-pressed={calendarOn} className={calendarOn ? 'active' : ''} onClick={() => { setCalendar(true); setModalId(null); }}><CalendarDays size={15} /> Calendário</button>
+            )}
           </div>
           )}
           <div className="ipw-user-mode"><span>{canReview(currentUser) ? 'Revisando como' : 'Vendo como'}</span><strong>{currentUser}</strong></div>
@@ -2779,6 +2891,22 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
 
       {linkedinRefsOpen ? (
         <LinkedinReferences api={linkedinRefsApi} currentUser={currentUser} />
+      ) : calendarOn ? (
+        <div className="brq-grid-view">
+          <div className="brq-grid-toolbar">
+            <div className="ipw-rail-header"><div><span>Fila</span><strong>{activeLabel}</strong></div><span>{data.items.length}</span></div>
+            {filtersBar}
+          </div>
+          {loading && !data.items.length ? (
+            <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando…</strong></div>
+          ) : <ScheduleCalendar items={data.items} onOpen={setModalId} />}
+          {modalId && (
+            <GridModal title={modalCard?.title || 'Conteúdo'} onClose={closeModal}>
+              <BotReviewDetail key={modalId} id={modalId} api={api} currentUser={currentUser}
+                onDecided={onDecided} onChanged={load} onOpenItem={setModalId} onToast={setToast} />
+            </GridModal>
+          )}
+        </div>
       ) : layout === 'grade' ? (
         <div className="brq-grid-view">
           <div className="brq-grid-toolbar">

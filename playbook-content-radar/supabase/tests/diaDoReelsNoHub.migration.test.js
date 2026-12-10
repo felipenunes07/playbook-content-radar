@@ -18,6 +18,7 @@ const BASE = [
 ].map(read);
 const MIGRACAO = read('../migrations/20261210160000_dia_do_reels_no_hub.sql');
 const REAGENDAR = read('../migrations/20261210170000_reagendar_pelo_hub.sql');
+const CANCELAR = read('../migrations/20261210180000_cancelar_agendamento_pelo_hub.sql');
 
 const PAPEIS = `
   create role anon nologin;
@@ -36,6 +37,7 @@ describe('migração — dia e hora do Reels escolhidos no hub', { timeout: 30_0
     for (const sql of BASE) await db.exec(sql);
     await db.exec(MIGRACAO);
     await db.exec(REAGENDAR);
+    await db.exec(CANCELAR);
   };
   const one = async (sql, params) => (await db.query(sql, params)).rows[0];
   const criar = async (code, kind = 'reels_editado') => {
@@ -82,6 +84,19 @@ describe('migração — dia e hora do Reels escolhidos no hub', { timeout: 30_0
     const e = await erro(marcarDia(id, '2026-12-13'));
     expect(e.code).toBe('55000');
     expect(e.message).toMatch(/R21 está Published/);
+  });
+
+  it('cancelar pelo hub: Reels agendado volta para Aprovado sem dia; publicado não cancela', async () => {
+    await montar();
+    const id = await criar('R19');
+    await marcarDia(id, '2026-12-15', '11:00');
+    await agendar('R19', '2026-12-15T11:00:00-03:00');
+    await db.query(`select * from public.clear_publish_slot($1, 'Felipe')`, [id]);
+    expect(await estado(id)).toMatchObject({ status: 'Aprovado', publish_date: null, publish_time: null, scheduled_at: null });
+    const e = await erro(agendar('R19', '2026-12-15T11:00:00-03:00'));
+    expect(e.code).toBe('55000');
+    await db.query(`update public.content_production_items set status = 'Published' where id = $1`, [id]);
+    expect((await erro(db.query(`select * from public.clear_publish_slot($1, 'Felipe')`, [id]))).code).toBe('55000');
   });
 
   it('R19: Reels já agendado pelo bot, o time troca o dia no hub e ele volta para Aprovado esperando o reagendamento', async () => {

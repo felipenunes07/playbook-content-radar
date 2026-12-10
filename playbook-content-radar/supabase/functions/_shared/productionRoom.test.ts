@@ -588,6 +588,31 @@ describe('handleRoom', () => {
       expect(sent(deps, URL_SOC)[0]).toMatchObject({ event: 'aprovado_para_agendar', publish_date: '2026-12-15', publish_time: '11:00', reagendar: true, scheduled_before: '2026-12-11T14:00:00+00:00' });
     });
 
+    it('cancel_publish_slot em Reels agendado: limpa o dia e manda o Social Media apagar no Zernio', async () => {
+      const add = vi.fn(async () => undefined);
+      const antes = row({ status: 'Agendado', scheduled_at: '2026-12-11T14:00:00+00:00', publish_date: '2026-12-11', publish_time: '11:00' });
+      const depois = row({ status: 'Aprovado', scheduled_at: null, publish_date: null, publish_time: null });
+      const clear = vi.fn(async () => depois);
+      const deps = fakeDeps({ webhooks: hooks, addMaterialEvent: add, getItem: vi.fn(async () => antes), clearPublishSlot: clear, getMaterial: vi.fn(async () => MAT) });
+      const res = await call({ action: 'cancel_publish_slot', id: ID, reviewer: 'Felipe' }, deps);
+      expect(res).toMatchObject({ status: 200, body: { ok: true, notified: true, publish_date: null } });
+      expect(clear).toHaveBeenCalledWith({ id: ID, reviewer: 'Felipe' });
+      expect(sent(deps, URL_SOC)[0]).toMatchObject({ event: 'cancelar_agendamento', code: 'R03', content_kind: 'reels_editado', scheduled_before: '2026-12-11T14:00:00+00:00' });
+      expect(add).toHaveBeenCalledWith(expect.objectContaining({ kind: 'agendar', actor: 'Felipe', comment: 'cancelado' }));
+    });
+
+    it('cancel_publish_slot sem material: só limpa o dia, sem avisar ninguém', async () => {
+      const deps = fakeDeps({ webhooks: hooks, getItem: vi.fn(async () => row({ status: 'Aprovado', publish_date: '2026-12-12' })), clearPublishSlot: vi.fn(async () => row({ status: 'Aprovado', publish_date: null })), getMaterial: vi.fn(async () => null) });
+      const res = await call({ action: 'cancel_publish_slot', id: ID, reviewer: 'Victor' }, deps);
+      expect(res).toMatchObject({ status: 200, body: { ok: true, publish_date: null } });
+      expect(sent(deps, URL_SOC)).toHaveLength(0);
+    });
+
+    it('toCard: o cartão traz quando vai ao ar (calendário do Agendado)', () => {
+      const card = toCard(row({ status: 'Agendado', publish_date: '2026-12-11', publish_time: '11:00', scheduled_at: '2026-12-11T14:00:00+00:00' }), null, 0);
+      expect(card).toMatchObject({ publish_date: '2026-12-11', publish_time: '11:00', scheduled_at: '2026-12-11T14:00:00+00:00' });
+    });
+
     it('get: o vídeo traz o dia e a hora escolhidos no hub', async () => {
       const deps = fakeDeps({ webhooks: hooks, getItem: vi.fn(async () => row({ status: 'Aprovado', publish_date: '2026-12-12', publish_time: '09:30' })), getMaterial: vi.fn(async () => MAT) });
       const res = await call({ action: 'get', id: ID }, deps);

@@ -318,6 +318,7 @@ export type RoomRequest =
   | { action: 'adjust_dm'; id: string; reviewer: string; comment: string }
   | { action: 'request_schedule'; id: string; reviewer: string }
   | { action: 'set_publish_slot'; id: string; reviewer: string; publish_date: string; publish_time: string }
+  | { action: 'cancel_publish_slot'; id: string; reviewer: string }
   | { action: 'edit_material'; id: string; reviewer: string; notion_url: string; keyword: string | null }
   | { action: 'add_edit_note'; item_id: string; version: number; at_seconds: number | null; comment: string; image_path: string | null; reviewer: string }
   | { action: 'edit_note_upload'; item_id: string; mime: string; size: number; reviewer: string }
@@ -326,7 +327,7 @@ export type RoomRequest =
   | { action: 'news'; since: string }
   | ({ action: 'edit' } & EditInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'approve_dm', 'adjust_dm', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'cancel_publish_slot', 'approve_dm', 'adjust_dm', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue'],
   get: ['id'],
@@ -344,6 +345,7 @@ const FIELDS: Record<string, string[]> = {
   adjust_dm: ['id', 'reviewer', 'comment'],
   request_schedule: ['id', 'reviewer'],
   set_publish_slot: ['id', 'reviewer', 'publish_date', 'publish_time'],
+  cancel_publish_slot: ['id', 'reviewer'],
   edit_material: ['id', 'reviewer', 'notion_url', 'keyword'],
   add_edit_note: ['item_id', 'version', 'at_seconds', 'comment', 'image_path', 'reviewer'],
   edit_note_upload: ['item_id', 'mime', 'size', 'reviewer'],
@@ -513,7 +515,7 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     return { action, id: uuid(body.id), version: currentVersion(body.version), reviewer: reviewerOf(body) };
   }
 
-  if (action === 'reopen_edit' || action === 'request_material' || action === 'request_schedule') {
+  if (action === 'reopen_edit' || action === 'request_material' || action === 'request_schedule' || action === 'cancel_publish_slot') {
     return { action, id: uuid(body.id), reviewer: reviewerOf(body) };
   }
 
@@ -719,9 +721,9 @@ export type FacetRow = { id?: string; status: string; content_kind: string | nul
 
 /** Colunas da lista: sem links; script e caption só viram o trecho do cartão. */
 export const LIST_COLUMNS =
-  'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, created_at, updated_at, parent_id, attachments, cover_path, script, caption, inspiration';
+  'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, publish_time, scheduled_at, created_at, updated_at, parent_id, attachments, cover_path, script, caption, inspiration';
 export const DETAIL_COLUMNS =
-  `${LIST_COLUMNS}, source_links, scheduled_at, published_url, status_changed_at, caption_options, publish_time`;
+  `${LIST_COLUMNS}, source_links, published_url, status_changed_at, caption_options`;
 
 const EXCERPT_MAX = 240;
 
@@ -865,6 +867,9 @@ export function toCard(item: ItemRow, coverUrl: string | null, reviewCount: numb
     platform: item.platform,
     version: item.version,
     publish_date: item.publish_date,
+    // O calendário do Agendado e o "vai ao ar" do cartão.
+    publish_time: item.publish_time ?? null,
+    scheduled_at: item.scheduled_at ?? null,
     created_at: item.created_at,
     updated_at: item.updated_at ?? null,
     parent_id: item.parent_id,
@@ -1164,6 +1169,8 @@ export type RoomDeps = {
   editMaterial?(input: { id: string; reviewer: string; notion_url: string; keyword: string | null }): Promise<MaterialRow>;
   /** set_publish_slot: grava o dia e a hora do post aprovado (RPC set_publish_slot). */
   setPublishSlot?(input: { id: string; reviewer: string; publish_date: string; publish_time: string }): Promise<ItemRow>;
+  /** cancel_publish_slot: apaga o dia e tira de Agendado (RPC clear_publish_slot). */
+  clearPublishSlot?(input: { id: string; reviewer: string }): Promise<ItemRow>;
   /** reopen_edit: vídeo editado Aprovado volta para Aguardando Victor. */
   reopenEdit?(input: { id: string; reviewer: string }): Promise<ItemRow>;
   /** Ajustes de edição ainda não mandados da versão. */
@@ -1523,6 +1530,9 @@ function notifiedBody(sent: { ok: boolean; reason: string | null }) {
 }
 
 /** Aviso ao Social Media: Reels aprovado com o material pronto para agendar. */
+/** Aviso ao Social Media de que o time cancelou o agendamento no hub. */
+const CANCEL_EVENT = 'cancelar_agendamento';
+
 function materialReadyPayload(item: ItemRow, material: MaterialRow): ApprovedPayload {
   return {
     type: APPROVED_EVENT, event: APPROVED_EVENT, timestamp: new Date().toISOString(), item_id: item.id, code: item.code,
@@ -1894,6 +1904,26 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       if (!material) return { status: 200, body: { ok: true, ...slot } };
       const sent = await notifyBotWhy(deps, SCHEDULING_BOT, { ...materialReadyPayload(item, material), ...replaces } as ApprovedPayload);
       await logMaterial(deps, { item_id: item.id, kind: 'agendar', actor: req.reviewer, comment: `${req.publish_date} ${req.publish_time}`, notified: sent.ok, notify_error: sent.reason });
+      return { status: 200, body: { ...notifiedBody(sent), ...slot } };
+    }
+    case 'cancel_publish_slot': {
+      if (!deps.clearPublishSlot) return fail(501, 'Cancelar o agendamento pelo hub ainda não está ligado');
+      const before = await deps.getItem(req.id).catch(() => null);
+      let item: ItemRow;
+      try {
+        item = await deps.clearPublishSlot({ id: req.id, reviewer: req.reviewer });
+      } catch (error) {
+        return reviewErrorToResponse(error, 'Não consegui cancelar o agendamento');
+      }
+      const slot = { publish_date: null, publish_time: null };
+      // Sem material o Social Media ainda não fez nada: não há o que apagar.
+      const material = deps.getMaterial ? await deps.getMaterial(item.id) : null;
+      if (!material) return { status: 200, body: { ok: true, ...slot } };
+      const sent = await notifyBotWhy(deps, SCHEDULING_BOT, {
+        type: CANCEL_EVENT, event: CANCEL_EVENT, timestamp: new Date().toISOString(), item_id: item.id, code: item.code,
+        content_kind: item.content_kind, title: item.title, scheduled_before: before?.scheduled_at ?? null,
+      } as unknown as ApprovedPayload);
+      await logMaterial(deps, { item_id: item.id, kind: 'agendar', actor: req.reviewer, comment: 'cancelado', notified: sent.ok, notify_error: sent.reason });
       return { status: 200, body: { ...notifiedBody(sent), ...slot } };
     }
     case 'request_schedule': {
