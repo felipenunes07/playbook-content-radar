@@ -19,6 +19,8 @@ export const FEED_MAX_LIMIT = 200;
 export const APPROVED_DEFAULT_LIMIT = 50;
 export const APPROVED_MAX_LIMIT = 100;
 
+/** Bot do vídeo longo semanal com repositórios: tem página própria no hub e posta ele mesmo na comunidade. */
+export const REPOS_BOT = 'Repositórios da Semana';
 export const CONTENT_KINDS = ['roteiro', 'reels_editado', 'reels_avatar', 'carrossel', 'post_tweet', 'video_longo', 'post_linkedin', 'post_linkedin_fundo'] as const;
 export type ContentKind = typeof CONTENT_KINDS[number];
 
@@ -1092,8 +1094,9 @@ export async function handleInbox(
       case 'list_approved': {
         // Roteiro é só texto: aprovado, vira Reels ou carrossel, não post.
         // Reels só sai com o dia escolhido no hub: quem decide o dia é o time, não o bot.
+        // Repositórios da Semana também não: o bot dele posta na comunidade, não o Social Media.
         const approved = (await deps.listApproved(req.limit))
-          .filter((i) => i.content_kind !== 'roteiro' && (i.content_kind !== 'reels_editado' || i.publish_date));
+          .filter((i) => i.content_kind !== 'roteiro' && i.origin_bot !== REPOS_BOT && (i.content_kind !== 'reels_editado' || i.publish_date));
         // Vídeo do Reels só sai para agendar com o material do Instagram Magnet pronto.
         const mats = deps.materials ? await deps.materials(approved.map((i) => i.id)) : null;
         const matOf = (id: string) => mats?.find((m) => m.item_id === id) ?? null;
