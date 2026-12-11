@@ -42,6 +42,7 @@ function fakeDeps(opts: {
 } = {}) {
   const calls: Array<{ bot: string; item: Record<string, unknown> }> = [];
   const options: Array<{ bot: string; code: string; kind: string; options: string[] }> = [];
+  const metas: Array<{ bot: string; code: string; kind: string; meta: Record<string, string> }> = [];
   const signed: string[] = [];
   let current = opts.item === undefined ? null : opts.item;
   const deps: InboxDeps = {
@@ -64,6 +65,7 @@ function fakeDeps(opts: {
     statObject: async (path) => opts.objects?.[path] ?? null,
     uuid: () => FILE_UUID,
     setCaptionOptions: async (bot, code, kind, list) => { options.push({ bot, code, kind, options: list }); },
+    setMeta: async (bot, code, kind, meta) => { metas.push({ bot, code, kind, meta }); },
     // Ações da Fase 4: testadas em productionInbox.saida.test.ts.
     feed: async () => [],
     requests: async () => [],
@@ -72,7 +74,7 @@ function fakeDeps(opts: {
     markScheduled: async () => { throw new Error('não usado aqui'); },
     markPublished: async () => { throw new Error('não usado aqui'); },
   };
-  return { deps, calls, signed, options };
+  return { deps, calls, signed, options, metas };
 }
 
 const ownItem = (over: Partial<InboxItem> = {}): InboxItem => ({
@@ -234,6 +236,47 @@ describe('productionInbox: opções de post (caption_options)', () => {
     const res = await call(deps, { action: 'upsert_item', item: { ...base, caption_options: ['a', 'b'] } });
     expect(res.status).toBe(403);
     expect(options).toEqual([]);
+  });
+});
+
+describe('productionInbox: fundo de funil (meta e referência de LinkedIn)', () => {
+  const base = { code: 'F01', content_kind: 'post_linkedin_fundo', title: 'F01', caption: 'post' };
+
+  it('grava meta depois do item, sem mandar meta para a inbox_upsert_item', async () => {
+    const { deps, calls, metas } = fakeDeps();
+    const res = await call(deps, { action: 'upsert_item', item: { ...base, meta: { angulo: ' objeção ', modelo: 'PAS', pedido: 'DM' } } });
+    expect(res.status).toBe(201);
+    expect(calls[0].item).not.toHaveProperty('meta');
+    expect(metas).toEqual([{ bot: 'Reels Editor', code: 'F01', kind: 'post_linkedin_fundo', meta: { angulo: 'objeção', modelo: 'PAS', pedido: 'DM' } }]);
+  });
+
+  it('null ou {} apaga; ausente não mexe', async () => {
+    for (const vazio of [null, {}]) {
+      const { deps, metas } = fakeDeps();
+      await call(deps, { action: 'upsert_item', item: { ...base, meta: vazio } });
+      expect(metas[0].meta).toEqual({});
+    }
+    const { deps, metas } = fakeDeps();
+    await call(deps, { action: 'upsert_item', item: base });
+    expect(metas).toEqual([]);
+  });
+
+  it('meta com chave estranha, texto vazio ou longo é recusada', () => {
+    for (const bad of [{ tema: 'x' }, { angulo: '  ' }, { angulo: 'x'.repeat(81) }, { pedido: 2 }, ['x'], 'texto']) {
+      rejects({ action: 'upsert_item', item: { ...base, meta: bad } }, /meta/);
+    }
+  });
+
+  it('referência aceita author, excerpt e model (opcionais) e recusa formato errado', () => {
+    const req = parseInboxRequest({ action: 'upsert_item', item: { ...base, inspiration: [{
+      url: 'https://www.linkedin.com/feed/update/urn:li:activity:1', platform: 'LinkedIn', creator: 'gteijeira',
+      author: ' Gabriel Teijeira ', excerpt: 'Começo do post...', model: 'antes e depois',
+    }] } }) as any;
+    expect(req.item.inspiration[0]).toMatchObject({ author: 'Gabriel Teijeira', excerpt: 'Começo do post...', model: 'antes e depois' });
+    const semExtras = parseInboxRequest({ action: 'upsert_item', item: { ...base, inspiration: [{ url: 'https://x.com/a' }] } }) as any;
+    expect(semExtras.item.inspiration[0]).not.toHaveProperty('author');
+    rejects({ action: 'upsert_item', item: { ...base, inspiration: [{ url: 'https://x.com/a', excerpt: 'x'.repeat(1001) }] } }, /excerpt/);
+    rejects({ action: 'upsert_item', item: { ...base, inspiration: [{ url: 'https://x.com/a', author: 3 }] } }, /author/);
   });
 });
 

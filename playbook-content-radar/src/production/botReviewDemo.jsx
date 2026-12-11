@@ -76,10 +76,19 @@ const ids = {
   transacional: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
   transacional2: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
   fundo: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaf1',
+  fundo2: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaf2',
+  fundoPub: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaf0',
   agendado: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
 };
 
 const ago = (h) => new Date(Date.now() - h * 3600_000).toISOString();
+
+// Variações de copy do post de fundo de funil (o bot manda de 2 a 4).
+const FUNNEL_OPTIONS = [
+  'Seu time comercial perde 2 horas por dia preenchendo CRM.\n\nNa semana passada montamos para um partner um agente que lê a reunião, preenche o CRM e já deixa o follow-up pronto.\n\nResultado em 30 dias: 9 horas por semana de volta para cada vendedor.\n\nSe você lidera um time comercial de 5 pessoas ou mais, me chama aqui na DM.',
+  'Quanto custa um vendedor preenchendo CRM?\n\nFizemos a conta com um partner: 2 horas por dia, por pessoa. Num time de 8, é um vendedor inteiro parado.\n\nMontamos um agente que escuta a reunião e preenche tudo sozinho. Em 30 dias, 9 horas por semana voltaram para cada vendedor.\n\nQuer a mesma conta para o seu time? Me manda CRM na DM que eu faço com você.',
+  'Ninguém entrou em vendas para preencher planilha.\n\nMesmo assim, é o que mais ocupa o dia do seu time.\n\nUm agente de IA resolve isso: lê a reunião, atualiza o CRM, escreve o follow-up.\n\nAgenda 30 minutos comigo e eu te mostro rodando. Link nos comentários.',
+];
 
 // URL "assinada" do demo: o path do bucket aponta para um arquivo público.
 const FILES = {};
@@ -164,9 +173,34 @@ function seed() {
       id: ids.fundo, code: 'F01', content_kind: 'post_linkedin_fundo', origin_bot: 'LinkedIn Fundo de Funil', title: 'Seu time comercial perde 2 horas por dia no CRM',
       status: 'Aguardando Victor', platform: 'LinkedIn', version: 1, publish_date: null, created_at: ago(2), updated_at: ago(2), parent_id: null,
       script: null,
-      caption: 'Seu time comercial perde 2 horas por dia preenchendo CRM.\n\nNa semana passada montamos para um partner um agente que lê a reunião, preenche o CRM e já deixa o follow-up pronto.\n\nResultado em 30 dias: 9 horas por semana de volta para cada vendedor.\n\nSe você lidera um time comercial de 5 pessoas ou mais e quer ver isso rodando na sua operação, me chama aqui ou agenda 30 minutos comigo. Link nos comentários.',
-      source_links: [], inspiration: [],
-      attachments: [stored('items/f01/v1/post.png', layersArt, { kind: 'image', mime: 'image/png', order: 0, width: 1080, height: 1080 })],
+      caption: FUNNEL_OPTIONS[1],
+      caption_options: FUNNEL_OPTIONS,
+      meta: { angulo: 'Dor operacional (tempo perdido no CRM)', modelo: 'Caso + resultado + convite', pedido: 'DM' },
+      source_links: [],
+      inspiration: [{
+        url: 'https://www.linkedin.com/feed/update/urn:li:activity:7425192361544171520', platform: 'LinkedIn', creator: 'gteijeira',
+        author: 'Gabriel Teijeira', posted_at: '2026-11-20', views: null, model: 'Caso + resultado + convite',
+        excerpt: 'Meu time comercial gastava 1 dia por semana atualizando o CRM.\n\nColocamos um agente pra fazer isso depois de cada call. Em 3 semanas, o pipeline ficou em dia sem ninguém pedir.\n\nSe você quer ver como funciona, comenta CRM que eu te mostro.',
+      }],
+      // Como o F01 de verdade: só opções de imagem (role cover_option), sem GIF.
+      attachments: [layersArt, toolsArt].map((art, i) => stored(`items/f01/v1/imagem${i + 1}.png`, art, { kind: 'image', mime: 'image/png', order: i + 1, role: 'cover_option', width: 1080, height: 1080 })),
+    },
+    {
+      id: ids.fundo2, code: 'F02', content_kind: 'post_linkedin_fundo', origin_bot: 'LinkedIn Fundo de Funil', title: 'Diagnóstico de 30 minutos do processo comercial',
+      status: 'Aguardando Victor', platform: 'LinkedIn', version: 1, publish_date: null, created_at: ago(1.5), updated_at: ago(1.5), parent_id: null,
+      script: null,
+      caption: 'Quase todo time comercial que eu converso tem o mesmo problema: o vendedor vende de dia e preenche planilha de noite.\n\nEsse mês eu abri 5 horários para um diagnóstico de 30 minutos. Eu olho o seu processo e te mostro onde um agente de IA tira trabalho do time.\n\nSem apresentação comercial. Se fizer sentido, a gente conversa depois.\n\nQuer um dos horários? Me manda DIAGNÓSTICO aqui na DM.',
+      caption_options: [],
+      meta: { angulo: 'Oferta direta', modelo: 'Convite com escassez', pedido: 'Diagnóstico' },
+      source_links: [], inspiration: [], attachments: [],
+    },
+    {
+      id: ids.fundoPub, code: 'F00', content_kind: 'post_linkedin_fundo', origin_bot: 'LinkedIn Fundo de Funil', title: 'O follow-up que ninguém faz',
+      status: 'Published', platform: 'LinkedIn', version: 1, publish_date: '2026-12-08', created_at: ago(90), updated_at: ago(70), parent_id: null,
+      script: null, published_url: 'https://www.linkedin.com/feed/update/urn:li:activity:7400000000000000001', conversations_opened: 4,
+      caption: '80% das vendas pedem 5 follow-ups. A maioria dos vendedores desiste no segundo.\n\nA gente colocou um agente que faz o terceiro, o quarto e o quinto por eles.\n\nQuer ver rodando? Me chama na DM.',
+      caption_options: [], meta: { angulo: 'Dado de mercado', modelo: 'Número + solução', pedido: 'DM' },
+      source_links: [], inspiration: [], attachments: [],
     },
     {
       id: ids.carrossel, code: 'C12', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C12 - Cursor 3 em 7 slides',
@@ -461,6 +495,14 @@ export function createDemoRoomApi() {
     webhooks: Object.fromEntries([...Object.values(DERIVATIVE_BOTS), RECORDING_BOT, 'Showrunner', 'Social Media', 'Post LinkedIn'].map((bot) => [bot, { url: 'https://demo.invalid/rotina', secret: 'demo' }])),
     async postWebhook() { return { status: 200 }; },
     warn() {},
+    // Mesmas regras de set_content_result (migração 20261211120000).
+    async setResult({ id, reviewer, conversations_opened: n, published_url: url }) {
+      const item = db.items.find((i) => i.id === id);
+      if (!item) throw dbError('P0002', 'item não existe');
+      if (!['Aprovado', 'Agendado', 'Published'].includes(item.status)) throw dbError('55000', `o ${item.code} está ${item.status}; o resultado vem depois de aprovado`);
+      Object.assign(item, { conversations_opened: n, published_url: url ?? item.published_url ?? null, result_by: reviewer, updated_at: new Date().toISOString() });
+      return item;
+    },
     // Mesmas regras de edit_content_text.
     async editText({ id, version, script, caption, editor }) {
       const item = db.items.find((i) => i.id === id);
@@ -567,6 +609,7 @@ export function createDemoRoomApi() {
     }),
     news: (since) => call({ action: 'news', since }),
     edit: (payload) => call({ action: 'edit', ...payload }),
+    setResult: (payload) => call({ action: 'set_result', ...payload }),
   };
 }
 

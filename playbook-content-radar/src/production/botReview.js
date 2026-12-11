@@ -60,7 +60,7 @@ export function decisionBlock(item, decision, comment, user, cover = chosenCover
   if (!canReview(user)) return `Só ${BOT_REVIEWERS.join(' ou ')} decidem.`;
   if (!item || !DECIDABLE_STATUSES.includes(item.status)) return `Item ${statusLabel(item?.status)} não aceita decisão.`;
   if (decision === 'approve' && item.status === 'Aprovado') return 'Já está aprovado.';
-  if (decision === 'approve' && coverOptions(item.attachments).length && !cover) return `Escolha ${isLinkedinKind(item.content_kind) ? 'o estilo' : 'a capa'} antes de aprovar.`;
+  if (decision === 'approve' && coverOptions(item.attachments).length && !cover) return `Escolha ${item.content_kind === LINKEDIN_FUNNEL_KIND ? 'a imagem' : isLinkedinKind(item.content_kind) ? 'o estilo' : 'a capa'} antes de aprovar.`;
   if (decision !== 'approve' && !String(comment || '').trim()) return 'Escreva o comentário.';
   return null;
 }

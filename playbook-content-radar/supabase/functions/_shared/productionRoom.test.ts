@@ -878,6 +878,29 @@ describe('handleRoom', () => {
     expect(((await call({ action: 'get', id: ID }, sem)).body as any).item.caption_options).toEqual([]);
   });
 
+  it('get: devolve meta e conversas abertas (fundo de funil), com padrão {} e null', async () => {
+    const com = fakeDeps({ getItem: vi.fn(async () => row({ parent_id: null, meta: { angulo: 'objeção', pedido: 'DM' }, conversations_opened: 4 })) });
+    const a = ((await call({ action: 'get', id: ID }, com)).body as any).item;
+    expect(a).toMatchObject({ meta: { angulo: 'objeção', pedido: 'DM' }, conversations_opened: 4 });
+    const sem = fakeDeps({ getItem: vi.fn(async () => row({ parent_id: null })) });
+    const b = ((await call({ action: 'get', id: ID }, sem)).body as any).item;
+    expect(b).toMatchObject({ meta: {}, conversations_opened: null });
+  });
+
+  it('set_result: grava conversas e link; valida o pedido e traduz o erro do banco', async () => {
+    const setResult = vi.fn(async () => row({ conversations_opened: 3, published_url: 'https://www.linkedin.com/feed/update/x' }));
+    const res = await call({ action: 'set_result', id: ID, reviewer: 'Victor', conversations_opened: 3, published_url: ' https://www.linkedin.com/feed/update/x ' }, fakeDeps({ setResult }));
+    expect(res.status).toBe(200);
+    expect(setResult).toHaveBeenCalledWith({ id: ID, reviewer: 'Victor', conversations_opened: 3, published_url: 'https://www.linkedin.com/feed/update/x' });
+    expect(res.body).toMatchObject({ ok: true, conversations_opened: 3 });
+    for (const bad of [{ conversations_opened: -1 }, { conversations_opened: 1.5 }, { conversations_opened: '3' }, { published_url: 'http://x' }]) {
+      expect((await call({ action: 'set_result', id: ID, reviewer: 'Victor', ...bad }, fakeDeps({ setResult }))).status).toBe(400);
+    }
+    expect((await call({ action: 'set_result', id: ID, reviewer: 'Bot', conversations_opened: 1 }, fakeDeps({ setResult }))).status).toBe(403);
+    const travado = fakeDeps({ setResult: vi.fn(async () => { throw Object.assign(new Error('o F01 está Aguardando Victor'), { code: '55000' }); }) });
+    expect((await call({ action: 'set_result', id: ID, reviewer: 'Felipe', conversations_opened: 1 }, travado)).status).toBe(409);
+  });
+
   it('get: mídia que não assinou fica com signed_url null', async () => {
     const deps = fakeDeps({
       getItem: vi.fn(async () => row({ parent_id: null, attachments: [{ kind: 'image', provider: 'storage', path: 'sumiu.png' }] })),

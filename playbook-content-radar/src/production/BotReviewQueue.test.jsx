@@ -2064,3 +2064,123 @@ describe('página Transacional: referências do LinkedIn', () => {
     expect(within(screen.getByRole('navigation', { name: 'Status' })).queryByRole('button', { name: /Referências/ })).not.toBeInTheDocument();
   });
 });
+
+describe('página Fundo de funil: copy primeiro, referência como post, resultado', () => {
+  const ID = '66666666-6666-4666-8666-666666666666';
+  const OPTS = [
+    'Seu time perde 2 horas por dia no CRM.\nOpção um.',
+    'Fechamos o mês com 3 reuniões a mais.\nOpção dois.',
+    'Quanto custa um vendedor preenchendo planilha?\nOpção três.',
+  ];
+  const fundo = card({
+    id: ID, code: 'F01', content_kind: 'post_linkedin_fundo', origin_bot: 'LinkedIn Fundo de Funil', title: 'Seu time perde 2 horas no CRM',
+    platform: 'LinkedIn', version: 1, media_kind: null, media_count: 0, cover_url: null, review_count: 0,
+  });
+  const REF = {
+    url: 'https://www.linkedin.com/feed/update/urn:li:activity:7400000000000000000/', platform: 'LinkedIn', creator: 'gteijeira',
+    author: 'Gabriel Teijeira', posted_at: '2026-11-20', model: 'Caso + resultado + convite', excerpt: 'Um cliente perdia 2 horas por dia no CRM.',
+  };
+  const META = { angulo: 'Dor operacional', modelo: 'Caso + resultado + convite', pedido: 'DM' };
+  const open = async (item = {}, over = {}) => {
+    const a = fakeApi({
+      list: vi.fn(async () => ({ ok: true, items: [fundo], facets: { counts: { 'Aguardando Victor': 1 }, total: 1, origin_bots: ['LinkedIn Fundo de Funil'], platforms: ['LinkedIn'], content_kinds: ['post_linkedin_fundo'] } })),
+      get: vi.fn(async () => detail({ ...fundo, caption: OPTS[1], caption_options: OPTS, inspiration: [REF], meta: META, ...item })),
+      ...over,
+    });
+    render(<BotReviewQueue api={a} currentUser="Victor" page="linkedin-fundo" />);
+    const article = await openCard('Seu time perde 2 horas no CRM');
+    return { a, article };
+  };
+
+  it('mostra as variações de copy em abas e "Escolher esta" salva a opção como a copy (versão nova)', async () => {
+    const edit = vi.fn(async () => ({ ok: true }));
+    const { article } = await open({}, { edit });
+    const copy = within(article).getByRole('region', { name: 'Variações de copy' });
+    expect(within(copy).getByText('Copy · 3 variações')).toBeInTheDocument();
+    expect(within(copy).getByText('No post: opção 2')).toBeInTheDocument();
+    expect(within(copy).getAllByRole('tab')).toHaveLength(3);
+    // abre na opção que está no post, e nela o botão é editar
+    expect(within(copy).getByRole('tabpanel')).toHaveTextContent('Fechamos o mês com 3 reuniões a mais.');
+    expect(within(copy).getByRole('button', { name: /Editar esta/ })).toBeInTheDocument();
+    fireEvent.click(within(copy).getByRole('tab', { name: 'Opção 3' }));
+    expect(within(copy).getByRole('tabpanel')).toHaveTextContent('Quanto custa um vendedor');
+    fireEvent.click(within(copy).getByRole('button', { name: /Escolher esta/ }));
+    await waitFor(() => expect(edit).toHaveBeenCalledWith({ id: ID, version: 1, script: null, caption: OPTS[2], editor: 'Victor' }));
+    expect(await within(article).findByText(/Opção 3 escolhida/)).toBeInTheDocument();
+  });
+
+  it('a referência aparece como post de LinkedIn: autor, data, modelo, trecho e link', async () => {
+    const { article } = await open();
+    const ref = within(article).getByRole('region', { name: 'Referência' });
+    expect(within(ref).getByText(/Post de LinkedIn/)).toBeInTheDocument();
+    expect(within(ref).getByText('Gabriel Teijeira')).toBeInTheDocument();
+    expect(within(ref).getByText(/@gteijeira · postado em/)).toBeInTheDocument();
+    expect(within(ref).getByText('Modelo: Caso + resultado + convite')).toBeInTheDocument();
+    expect(within(ref).getByText('Um cliente perdia 2 horas por dia no CRM.')).toBeInTheDocument();
+    expect(within(ref).getByRole('link', { name: /Abrir o post no LinkedIn/ })).toHaveAttribute('href', REF.url);
+  });
+
+  it('post só de texto: prévia do feed normal, sem o aviso do GIF e com os chips do post', async () => {
+    const { article } = await open();
+    const feed = within(article).getByRole('region', { name: 'Como fica no LinkedIn' });
+    expect(within(feed).getByText('Victor Baggio')).toBeInTheDocument();
+    expect(within(feed).getByText(/Fechamos o mês/)).toBeInTheDocument();
+    expect(within(article).queryByText(/ainda não enviou o GIF/)).not.toBeInTheDocument();
+    expect(within(article).queryByRole('region', { name: /Imagem do post|Estilo do post/ })).not.toBeInTheDocument();
+    const chips = within(article).getByRole('list', { name: 'Sobre o post' });
+    expect(chips).toHaveTextContent('ÂnguloDor operacional');
+    expect(chips).toHaveTextContent('Modelo de copyCaso + resultado + convite');
+    expect(chips).toHaveTextContent('PedidoDM');
+    // Resultado só depois de aprovado
+    expect(within(article).queryByRole('region', { name: 'Resultado' })).not.toBeInTheDocument();
+  });
+
+  it('com imagens do bot, a escolha de imagem fica abaixo da copy, sem "Fazer o GIF"', async () => {
+    const imgs = [1, 2].map((n) => ({ kind: 'image', provider: 'storage', role: 'cover_option', path: `items/f01/v1/img${n}.png`, order: n, signed_url: `https://signed/img${n}.png` }));
+    const { article } = await open({ attachments: imgs });
+    const picker = within(article).getByRole('region', { name: 'Imagem do post' });
+    expect(within(picker).queryByRole('button', { name: /Fazer o GIF/ })).not.toBeInTheDocument();
+    const copy = within(article).getByRole('region', { name: 'Variações de copy' });
+    expect(copy.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(within(picker).getByRole('button', { name: /Usar a opção 2/ }));
+    const feed = within(article).getByRole('region', { name: 'Como fica no LinkedIn' });
+    expect(within(feed).getByRole('img', { name: 'Imagem do post' })).toHaveAttribute('src', 'https://signed/img2.png');
+  });
+
+  it('depois de aprovado, Resultado guarda as conversas abertas e o link publicado', async () => {
+    const setResult = vi.fn(async () => ({ ok: true, conversations_opened: 4, published_url: 'https://www.linkedin.com/feed/update/x/' }));
+    const { article } = await open({ status: 'Aprovado' }, { setResult });
+    const box = within(article).getByRole('region', { name: 'Resultado' });
+    fireEvent.change(within(box).getByLabelText(/Conversas abertas/), { target: { value: '-1' } });
+    fireEvent.click(within(box).getByRole('button', { name: /Salvar resultado/ }));
+    expect(await within(box).findByRole('alert')).toHaveTextContent(/número inteiro de 0 a/);
+    expect(setResult).not.toHaveBeenCalled();
+    fireEvent.change(within(box).getByLabelText(/Conversas abertas/), { target: { value: '4' } });
+    fireEvent.change(within(box).getByLabelText(/Link do post publicado/), { target: { value: 'http://inseguro.com' } });
+    fireEvent.click(within(box).getByRole('button', { name: /Salvar resultado/ }));
+    expect(await within(box).findByRole('alert')).toHaveTextContent(/https:\/\//);
+    fireEvent.change(within(box).getByLabelText(/Link do post publicado/), { target: { value: 'https://www.linkedin.com/feed/update/x/' } });
+    fireEvent.click(within(box).getByRole('button', { name: /Salvar resultado/ }));
+    await waitFor(() => expect(setResult).toHaveBeenCalledWith({ id: ID, reviewer: 'Victor', conversations_opened: 4, published_url: 'https://www.linkedin.com/feed/update/x/' }));
+    expect(await within(box).findByRole('status')).toHaveTextContent('Resultado salvo.');
+  });
+
+  it('sem setResult na API (só leitura), mostra o número salvo', async () => {
+    const { article } = await open({ status: 'Published', conversations_opened: 7 });
+    const box = within(article).getByRole('region', { name: 'Resultado' });
+    expect(box).toHaveTextContent('Conversas abertas7');
+    expect(within(box).queryByRole('button', { name: /Salvar resultado/ })).not.toBeInTheDocument();
+  });
+
+  it('a página Transacional continua com o aviso do GIF quando falta a mídia', async () => {
+    const post = card({ id: ID, code: 'T09', content_kind: 'post_linkedin', origin_bot: 'Post LinkedIn', title: 'Post sem GIF', platform: 'LinkedIn', version: 1 });
+    const a = fakeApi({
+      list: vi.fn(async () => ({ ok: true, items: [post], facets: { counts: { 'Aguardando Victor': 1 }, total: 1, origin_bots: ['Post LinkedIn'], platforms: ['LinkedIn'], content_kinds: ['post_linkedin'] } })),
+      get: vi.fn(async () => detail({ ...post, caption: 'Texto', caption_options: OPTS, meta: META })),
+    });
+    render(<BotReviewQueue api={a} currentUser="Victor" page="linkedin" />);
+    const article = await openCard('Post sem GIF');
+    expect(within(article).getByText('O bot ainda não enviou o GIF.')).toBeInTheDocument();
+    expect(within(article).queryByRole('region', { name: 'Variações de copy' })).not.toBeInTheDocument();
+  });
+});

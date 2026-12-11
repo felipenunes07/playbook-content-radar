@@ -87,10 +87,13 @@ Erro:
 | `caption` | não | 5.000 |
 | `caption_options` | não | de 2 a 5 textos de até 5.000 cada; `[]` apaga |
 | `source_links` | não | até 20 itens `{url, label}` |
-| `inspiration` | não | até 20 itens `{url, platform, posted_at, views, creator}`. `creator` é o @ de quem postou (ex.: `nick_saraev`); o hub mostra a foto do criador no cartão |
+| `inspiration` | não | até 20 itens `{url, platform, posted_at, views, creator}`. `creator` é o @ de quem postou (ex.: `nick_saraev`); o hub mostra a foto do criador no cartão. Opcionais: `author` (nome de quem postou, até 120), `excerpt` (trecho do post, até 1.000) e `model` (modelo de copy da referência, até 80) |
+| `meta` | não | `{angulo, modelo, pedido}`: textos de 1 a 80 caracteres. Outras chaves dão erro. `null` ou `{}` apaga |
 | `publish_date` | não | `AAAA-MM-DD` |
 
 Toda URL precisa começar com `http://` ou `https://`.
+
+**Fundo de funil (`post_linkedin_fundo`).** A página mostra primeiro as `caption_options` em abas, com "Escolher esta". `meta` vira os chips Ângulo, Modelo de copy e Pedido (ex.: `"pedido": "DM"`). A referência em `inspiration` aparece como um post de LinkedIn: mande `author`, `posted_at`, `model` e `excerpt` para ela ficar completa. O post pode ir só com texto; imagens (`role: "cover_option"`) são opcionais e aparecem abaixo da copy. Depois de aprovado, o Victor ou o Felipe registram no hub quantas conversas o post abriu e o link publicado (`conversations_opened`, `published_url`); o bot não manda isso.
 
 `caption_options` são versões do post para o time escolher na pauta. Sem `caption`, a legenda nasce com a primeira opção. Escolher outra opção na tela grava essa como `caption`, numa versão nova; as opções continuam guardadas. Mandar o item de novo sem `caption_options` mantém as que estão lá.
 

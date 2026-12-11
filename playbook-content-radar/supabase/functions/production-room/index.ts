@@ -223,6 +223,13 @@ function deps(): RoomDeps {
       if (error) throw error;
       return data as ItemRow;
     },
+    async setResult(input) {
+      const { data, error } = await client.rpc('set_content_result', {
+        p_item_id: input.id, p_by: input.reviewer, p_conversations: input.conversations_opened, p_published_url: input.published_url,
+      }).single();
+      if (error) throw error;
+      return data as ItemRow;
+    },
     async clearPublishSlot(input) {
       const { data, error } = await client.rpc('clear_publish_slot', { p_item_id: input.id, p_by: input.reviewer }).single();
       if (error) throw error;
