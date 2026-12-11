@@ -282,6 +282,9 @@
 .brq-grid-card:focus-visible{outline:2px solid var(--ipw-blue);outline-offset:2px}
 .brq-grid-cover{position:relative;display:grid;place-items:center;aspect-ratio:4/5;max-height:300px;width:100%;background:#eef2f7;color:#8a9ab0;overflow:hidden;border-bottom:1px solid var(--ipw-line)}
 .brq-grid-cover img{width:100%;height:100%;object-fit:cover;display:block}
+/* Vídeo longo é horizontal: capa 16:9 e, na página dele, cartões mais largos. */
+.brq-grid-cover.is-wide{aspect-ratio:16/9;max-height:none}
+.brq-grid.is-wide{grid-template-columns:repeat(auto-fill,minmax(360px,1fr))}
 .brq-grid-cover.has-text{place-items:stretch;background:linear-gradient(#fff 55%,#f3f6fa)}
 .brq-grid-badge{position:absolute;top:10px;right:10px;padding:3px 8px;border-radius:6px;background:rgba(20,32,51,.78);color:#fff;font-size:11px;font-weight:750}
 .brq-grid-body{display:flex;flex-direction:column;gap:5px;padding:12px 14px 14px;flex:1}
@@ -303,6 +306,7 @@
   .brq-grid-toolbar{display:block}
   .brq-grid-toolbar .ipw-rail-header{margin-bottom:10px}
   .brq-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .brq-grid.is-wide{grid-template-columns:1fr}
   .brq-grid-body strong{font-size:13px}
   .brq-modal-backdrop{padding:0;align-items:stretch}
   .brq-modal{max-height:100vh;border-radius:0}

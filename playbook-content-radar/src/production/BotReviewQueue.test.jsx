@@ -1826,13 +1826,20 @@ describe('página Transacional (post do LinkedIn)', () => {
     render(<BotReviewQueue api={a} currentUser="Victor" page="repositorios" />);
     expect(await screen.findByRole('heading', { name: 'Repositórios da Semana' })).toBeInTheDocument();
     await waitFor(() => expect(a.list).toHaveBeenCalledWith({ status: 'Aguardando Victor', origin_bot: 'Repositórios da Semana' }));
-    expect(screen.getByTestId('queue-count').parentElement).toHaveTextContent('1 vídeo aguarda o Victor.');
+    expect(screen.getByTestId('queue-count').parentElement).toHaveTextContent('1 vídeo aguarda o Victor. O bot publica na comunidade toda sexta.');
+    expect(screen.getByText('Comunidade')).toBeInTheDocument();
     const tabs = within(screen.getByRole('navigation', { name: 'Status' }));
     expect(tabs.queryByRole('button', { name: /Gravação|Edição|Material|Referências/ })).not.toBeInTheDocument();
     expect(tabs.getByRole('button', { name: /Aprovado/ })).toBeInTheDocument();
     expect(screen.queryByLabelText('Tipo')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Mandar referência/ })).not.toBeInTheDocument();
     expect(await screen.findByText('Repositórios da Semana #02')).toBeInTheDocument();
+
+    // Grade: o vídeo é horizontal, então o cartão e a capa também.
+    fireEvent.click(screen.getByRole('button', { name: 'Grade' }));
+    const grid = await screen.findByRole('list', { name: 'Conteúdos em grade' });
+    expect(grid).toHaveClass('is-wide');
+    expect(within(grid).getByRole('button', { name: /Repositórios da Semana #02/ }).querySelector('.brq-grid-cover')).toHaveClass('is-wide');
   });
 
   it('pede só os posts do LinkedIn, sem as abas do Reels e sem os filtros de tipo', async () => {

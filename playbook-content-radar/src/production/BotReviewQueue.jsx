@@ -206,7 +206,7 @@ function GridCard({ card, onOpen }) {
   return (
     <li>
       <button type="button" className="brq-grid-card" onClick={() => onOpen(card.id)}>
-        <span className={`brq-grid-cover ${card.cover_url ? 'has-image' : card.excerpt ? 'has-text' : ''}`}>
+        <span className={`brq-grid-cover ${card.cover_url ? 'has-image' : card.excerpt ? 'has-text' : ''}${card.content_kind === 'video_longo' ? ' is-wide' : ''}`}>
           {card.cover_url ? <img src={card.cover_url} alt={`Capa de ${card.title}`} loading="lazy" />
             : card.excerpt ? <ScriptCover card={card} />
               : <Icon size={26} />}
@@ -2678,8 +2678,8 @@ const PAGES = {
   linkedin: { ...LINKEDIN_POST, linkedin: true, scope: { content_kind: LINKEDIN_KIND }, title: 'Transacional', lead: 'O aprovado fica pronto para copiar e postar.' },
   'linkedin-fundo': { ...LINKEDIN_POST, linkedin: true, scope: { content_kind: LINKEDIN_FUNNEL_KIND }, title: 'Fundo de funil', lead: 'Post para trazer partner e marcar reunião. O aprovado fica pronto para copiar e postar.' },
   repositorios: {
-    linkedin: false, scope: { origin_bot: REPOS_BOT }, eyebrow: 'YouTube do Victor', title: 'Repositórios da Semana',
-    one: 'vídeo aguarda', many: 'vídeos aguardam', lead: 'O vídeo longo da semana com os repositórios: aprove, peça ajuste ou reprove.',
+    linkedin: false, wide: true, scope: { origin_bot: REPOS_BOT }, eyebrow: 'Comunidade', title: 'Repositórios da Semana',
+    one: 'vídeo aguarda', many: 'vídeos aguardam', lead: 'O bot publica na comunidade toda sexta.',
     emptyTitle: 'Nenhum vídeo aqui', empty: 'Quando o bot entregar o vídeo da semana, aparece aqui.',
   },
 };
@@ -2924,7 +2924,7 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
           {loading && !data.items.length ? (
             <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando…</strong></div>
           ) : data.items.length ? (
-            <ul className="brq-grid" aria-label="Conteúdos em grade" aria-busy={loading}>
+            <ul className={`brq-grid${ownPage?.wide ? ' is-wide' : ''}`} aria-label="Conteúdos em grade" aria-busy={loading}>
               {data.items.map((c) => <GridCard key={c.id} card={c} onOpen={setModalId} />)}
             </ul>
           ) : emptyList}
