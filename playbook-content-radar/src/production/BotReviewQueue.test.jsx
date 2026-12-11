@@ -1817,6 +1817,24 @@ describe('página Transacional (post do LinkedIn)', () => {
     expect(within(article).getByRole('button', { name: /Copiar a copy/ })).toBeInTheDocument();
   });
 
+  it('página Repositórios da Semana: pede só o vídeo do bot dela, sem as abas do Reels e sem filtros', async () => {
+    const rs = card({ id: VIDEO, code: 'RS-2026-12-09', content_kind: 'video_longo', origin_bot: 'Repositórios da Semana', title: 'Repositórios da Semana #02', media_kind: 'link', platform: 'YouTube' });
+    const a = api({
+      list: vi.fn(async () => ({ ok: true, items: [rs], facets: { counts: { 'Aguardando Victor': 1 }, total: 1, origin_bots: ['Repositórios da Semana'], platforms: ['YouTube'], content_kinds: ['video_longo'] } })),
+      get: vi.fn(async () => detail(rs)),
+    });
+    render(<BotReviewQueue api={a} currentUser="Victor" page="repositorios" />);
+    expect(await screen.findByRole('heading', { name: 'Repositórios da Semana' })).toBeInTheDocument();
+    await waitFor(() => expect(a.list).toHaveBeenCalledWith({ status: 'Aguardando Victor', origin_bot: 'Repositórios da Semana' }));
+    expect(screen.getByTestId('queue-count').parentElement).toHaveTextContent('1 vídeo aguarda o Victor.');
+    const tabs = within(screen.getByRole('navigation', { name: 'Status' }));
+    expect(tabs.queryByRole('button', { name: /Gravação|Edição|Material|Referências/ })).not.toBeInTheDocument();
+    expect(tabs.getByRole('button', { name: /Aprovado/ })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Tipo')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Mandar referência/ })).not.toBeInTheDocument();
+    expect(await screen.findByText('Repositórios da Semana #02')).toBeInTheDocument();
+  });
+
   it('pede só os posts do LinkedIn, sem as abas do Reels e sem os filtros de tipo', async () => {
     const a = api();
     render(<BotReviewQueue api={a} currentUser="Victor" page="linkedin" />);

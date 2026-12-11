@@ -25,7 +25,7 @@ const outline = (sections) => sections.map((section) => [section.title, section.
 describe('menu em blocos', () => {
   it('curador vê o Content Studio no topo, começando pela votação, e depois Comercial e Time', () => {
     expect(outline(navSectionsFor(VICTOR))).toEqual([
-      ['Content Studio', ['Votar ideias', 'Minhas Curadorias', 'Desenvolvimento', 'Lead Magnet', 'Transacional', 'Fundo de funil', 'Radar Conteúdo YouTube', 'Revisão dos bots', 'Calendário Editorial', 'Métricas', 'Metas', 'Referências']],
+      ['Content Studio', ['Votar ideias', 'Minhas Curadorias', 'Desenvolvimento', 'Lead Magnet', 'Transacional', 'Fundo de funil', 'Repositórios da Semana', 'Radar Conteúdo YouTube', 'Revisão dos bots', 'Calendário Editorial', 'Métricas', 'Metas', 'Referências']],
       ['Comercial', ['Prospecção', 'Leads ICP', 'Kanban']],
       ['Time', ['Tarefas & Notas']],
     ]);
@@ -33,7 +33,7 @@ describe('menu em blocos', () => {
 
   it('admin vê as telas dele no mesmo bloco e não vê a votação', () => {
     expect(outline(navSectionsFor(FELIPE))).toEqual([
-      ['Content Studio', ['Dashboard', 'Nova ideia', 'Listagem de Ideias', 'Desenvolvimento', 'Lead Magnet', 'Transacional', 'Fundo de funil', 'Radar Conteúdo YouTube', 'Revisão dos bots', 'Calendário Editorial', 'Métricas', 'Metas', 'Referências']],
+      ['Content Studio', ['Dashboard', 'Nova ideia', 'Listagem de Ideias', 'Desenvolvimento', 'Lead Magnet', 'Transacional', 'Fundo de funil', 'Repositórios da Semana', 'Radar Conteúdo YouTube', 'Revisão dos bots', 'Calendário Editorial', 'Métricas', 'Metas', 'Referências']],
       ['Comercial', ['Prospecção', 'Leads ICP', 'Kanban']],
       ['Time', ['Tarefas & Notas', 'Dados / Exportar']],
     ]);
@@ -119,7 +119,7 @@ describe('barra de baixo do celular', () => {
 
     const buttons = screen.getAllByRole('button');
     expect(buttons.map((button) => button.textContent)).toEqual([
-      'Votar', 'Curadorias', 'Dev', 'Lead Magnet', 'Transacional', 'Fundo funil', 'YouTube', 'Revisão bots', 'Agenda', 'Métricas', 'Metas', 'Referências',
+      'Votar', 'Curadorias', 'Dev', 'Lead Magnet', 'Transacional', 'Fundo funil', 'Repositórios', 'YouTube', 'Revisão bots', 'Agenda', 'Métricas', 'Metas', 'Referências',
       'Prospecção', 'Leads', 'Kanban',
       'Tarefas',
       'Trocar',
