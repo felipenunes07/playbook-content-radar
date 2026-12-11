@@ -219,7 +219,12 @@ function list(obj: Obj, field: string): unknown[] | undefined {
 }
 
 export type SourceLink = { url: string; label: string | null };
-export type Inspiration = { url: string; platform: string | null; posted_at: string | null; views: number | null; creator?: string };
+export type Inspiration = {
+  url: string; platform: string | null; posted_at: string | null; views: number | null; creator?: string;
+  /** Opcionais (post de LinkedIn de referência): nome de quem postou, trecho do post e modelo de copy usado. */
+  author?: string; excerpt?: string; model?: string;
+};
+export const INSPIRATION_TEXT_LIMITS = { author: 120, excerpt: 1000, model: 80 } as const;
 
 // @ do Instagram de quem postou a referência (ex.: nick_saraev), sem o @ e em minúsculas.
 const HANDLE = /^@?[A-Za-z0-9._]{1,40}$/;
@@ -255,8 +260,24 @@ function inspiration(obj: Obj): Inspiration[] | undefined {
       posted_at: postedAt,
       views: int(entry, 'views', 0, Number.MAX_SAFE_INTEGER, false) ?? null,
       ...creatorOf(entry.creator, i),
+      ...inspirationTexts(entry, i),
     };
   });
+}
+
+type InspirationTexts = Partial<Pick<Inspiration, 'author' | 'excerpt' | 'model'>>;
+
+function inspirationTexts(entry: Obj, i: number): InspirationTexts {
+  const out: InspirationTexts = {};
+  for (const key of Object.keys(INSPIRATION_TEXT_LIMITS) as (keyof typeof INSPIRATION_TEXT_LIMITS)[]) {
+    const value = entry[key];
+    const max = INSPIRATION_TEXT_LIMITS[key];
+    if (value === undefined || value === null || value === '') continue;
+    if (typeof value !== 'string' || !value.trim()) throw new InboxError(`inspiration[${i}].${key} deve ser um texto`);
+    if (value.trim().length > max) throw new InboxError(`inspiration[${i}].${key} passa de ${max} caracteres`);
+    out[key] = value.trim();
+  }
+  return out;
 }
 
 export type ItemKey = { code: string; content_kind: ContentKind };
@@ -271,7 +292,28 @@ export type UpsertItem = ItemKey & {
   publish_date?: string | null;
   /** Versões do post para o time escolher (2 a 5). [] apaga. Gravadas à parte, depois do item. */
   caption_options?: string[];
+  /** Rótulos do post (ângulo, modelo de copy, tipo de pedido). {} apaga. Gravados à parte, depois do item. */
+  meta?: ItemMeta;
 };
+
+export const META_KEYS = ['angulo', 'modelo', 'pedido'] as const;
+export type ItemMeta = Partial<Record<typeof META_KEYS[number], string>>;
+export const META_MAX = 80;
+
+/** null ou {} = apagar; senão objeto só com angulo, modelo e pedido, cada um texto de 1 a 80 caracteres. */
+function itemMeta(value: unknown): ItemMeta {
+  if (value === null) return {};
+  if (!isObj(value)) throw new InboxError('meta deve ser um objeto {angulo, modelo, pedido}');
+  const out: ItemMeta = {};
+  for (const [key, v] of Object.entries(value)) {
+    if (!(META_KEYS as readonly string[]).includes(key)) throw new InboxError(`meta só aceita ${META_KEYS.join(', ')} (veio ${key})`);
+    if (v === null || v === undefined || v === '') continue;
+    if (typeof v !== 'string' || !v.trim()) throw new InboxError(`meta.${key} deve ser um texto`);
+    if (v.trim().length > META_MAX) throw new InboxError(`meta.${key} passa de ${META_MAX} caracteres`);
+    out[key as typeof META_KEYS[number]] = v.trim();
+  }
+  return out;
+}
 
 export const CAPTION_OPTIONS_MIN = 2;
 export const CAPTION_OPTIONS_MAX = 5;
@@ -385,6 +427,7 @@ function parseItem(raw: unknown): UpsertItem {
     // Sem legenda no envio, a primeira opção é o post até o time escolher outra.
     if (item.caption_options.length && !('caption' in raw)) item.caption = item.caption_options[0];
   }
+  if ('meta' in raw) item.meta = itemMeta(raw.meta);
   return item;
 }
 
@@ -720,6 +763,8 @@ export type InboxDeps = {
   uuid(): string;
   /** Chama public.inbox_set_caption_options: troca as opções de post do item do bot. */
   setCaptionOptions(bot: string, code: string, kind: string, options: string[]): Promise<void>;
+  /** Chama public.inbox_set_meta: troca os rótulos (ângulo, modelo, pedido) do item do bot. */
+  setMeta?(bot: string, code: string, kind: string, meta: ItemMeta): Promise<void>;
   /** v_content_review_feed com created_at > since, em ordem crescente. originBot null = todos. */
   feed(since: string, originBot: string | null, limit: number): Promise<FeedRow[]>;
   /** v_content_request_feed do bot com created_at > since, em ordem crescente. */
@@ -963,12 +1008,14 @@ export async function handleInbox(
   try {
     switch (req.action) {
       case 'upsert_item': {
-        const { caption_options: options, ...item } = req.item;
+        const { caption_options: options, meta, ...item } = req.item;
+        if (meta !== undefined && !deps.setMeta) return fail(501, 'meta ainda não está ligado');
         const before = await deps.findItem(item.code, item.content_kind);
         const saved = await upsert(deps, bot, item, before);
-        if (options === undefined || saved.status >= 300) return saved;
+        if ((options === undefined && meta === undefined) || saved.status >= 300) return saved;
         try {
-          await deps.setCaptionOptions(bot, item.code, item.content_kind, options);
+          if (options !== undefined) await deps.setCaptionOptions(bot, item.code, item.content_kind, options);
+          if (meta !== undefined) await deps.setMeta!(bot, item.code, item.content_kind, meta);
         } catch (error) {
           return dbErrorToResponse(error);
         }

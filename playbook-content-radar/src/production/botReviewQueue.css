@@ -800,6 +800,50 @@
   .idea-production-workspace.brq .lfp-bar span{font-size:0;gap:0}
 }
 
+/* Fundo de funil: copy primeiro, referência ao lado, resultado depois */
+.idea-production-workspace.brq .lfp-grid.is-funnel .lfp-col{justify-items:stretch;container:fnlcol/inline-size}
+.idea-production-workspace.brq .fnl-copy{display:grid;gap:10px;padding:16px;border:1px solid #d6dde6;border-radius:12px;background:#fff}
+.idea-production-workspace.brq .fnl-copy-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;align-items:baseline}
+.idea-production-workspace.brq .fnl-copy-head strong{color:#142033;font-size:14px;font-weight:800}
+.idea-production-workspace.brq .fnl-copy-head span{color:#6b7b8f;font-size:12px}
+.idea-production-workspace.brq .fnl-copy-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.idea-production-workspace.brq .fnl-copy-tabs button{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border:1px solid #d6dde6;border-radius:999px;background:#fff;color:#142033;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+.idea-production-workspace.brq .fnl-copy-tabs button:hover{border-color:#0a66c2;color:#0a66c2}
+.idea-production-workspace.brq .fnl-copy-tabs button:focus-visible{outline:2px solid #0a66c2;outline-offset:2px}
+.idea-production-workspace.brq .fnl-copy-tabs button.is-on{border-color:#0a66c2;background:#e8f1fb;color:#0a4a8c}
+.idea-production-workspace.brq .fnl-copy-mark{display:inline-flex;align-items:center;gap:3px;padding:1px 7px;border-radius:999px;background:#0f8a55;color:#fff;font-size:10.5px;font-weight:800}
+.idea-production-workspace.brq .fnl-copy-text{max-height:340px;overflow:auto;padding:12px 14px;border-radius:10px;background:#f7f8fa;color:#1d2633;font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.idea-production-workspace.brq .fnl-copy-actions{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.idea-production-workspace.brq .fnl-copy-actions small{color:#6b7b8f;font-size:12px}
+.idea-production-workspace.brq .fnl-pair{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start;justify-items:center}
+.idea-production-workspace.brq .fnl-pair .fnl-ref{justify-self:stretch;max-width:520px;width:100%;margin:0 auto}
+@container fnlcol (min-width:820px){.idea-production-workspace.brq .fnl-pair{grid-template-columns:minmax(0,1fr) minmax(0,1fr);justify-items:stretch}.idea-production-workspace.brq .fnl-pair .fnl-ref{margin:0}}
+.idea-production-workspace.brq .fnl-pair.is-single{grid-template-columns:minmax(0,1fr);justify-items:center}
+.idea-production-workspace.brq .fnl-pair-post{display:grid;gap:10px;justify-items:center;min-width:0}
+.idea-production-workspace.brq .fnl-pair-post .brq-version-tabs{justify-self:stretch;margin:0}
+.idea-production-workspace.brq .fnl-ref{display:grid;gap:10px;min-width:0}
+.idea-production-workspace.brq .fnl-ref h3{display:flex;align-items:center;gap:6px;margin:0;color:#7b899b;font-size:10px;font-weight:850;letter-spacing:.07em;text-transform:uppercase}
+.idea-production-workspace.brq .fnl-ref h3 svg{color:#0a66c2}
+.idea-production-workspace.brq .fnl-ref-card{display:grid;gap:8px;padding:14px 16px;border:1px solid #e0dfdc;border-left:3px solid #0a66c2;border-radius:10px;background:#fff;font-family:-apple-system,system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+.idea-production-workspace.brq .fnl-ref-card header{display:grid;gap:2px}
+.idea-production-workspace.brq .fnl-ref-card header strong{color:rgba(0,0,0,.9);font-size:14px;font-weight:650}
+.idea-production-workspace.brq .fnl-ref-card header small{color:rgba(0,0,0,.6);font-size:12px}
+.idea-production-workspace.brq .fnl-ref-model{justify-self:start;padding:2px 9px;border-radius:999px;background:#eef3f8;color:#0a4a8c;font-size:11.5px;font-weight:700}
+.idea-production-workspace.brq .fnl-ref-text{margin:0;color:rgba(0,0,0,.9);font-size:13.5px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.idea-production-workspace.brq .fnl-ref-text button{padding:0;border:0;background:none;color:rgba(0,0,0,.6);font:inherit;font-weight:600;cursor:pointer}
+.idea-production-workspace.brq .fnl-chips{display:grid;gap:8px;margin:0;padding:14px 16px;border:1px solid #e3e8ef;border-radius:12px;background:#fff;list-style:none}
+.idea-production-workspace.brq .fnl-chips li{display:grid;gap:2px}
+.idea-production-workspace.brq .fnl-chips span{color:#7b899b;font-size:10px;font-weight:850;letter-spacing:.07em;text-transform:uppercase}
+.idea-production-workspace.brq .fnl-chips strong{justify-self:start;padding:3px 10px;border-radius:999px;background:#e8f1fb;color:#0a4a8c;font-size:12.5px;font-weight:700}
+.idea-production-workspace.brq .fnl-result-form{display:grid;gap:10px}
+.idea-production-workspace.brq .fnl-result-form label{display:grid;gap:4px;color:#142033;font-size:12.5px;font-weight:700}
+.idea-production-workspace.brq .fnl-result-form small{color:#6b7b8f;font-size:11.5px;font-weight:500}
+.idea-production-workspace.brq .fnl-result-form input{min-height:38px;padding:0 10px;border:1px solid #d6dde6;border-radius:8px;font:inherit;font-size:13px;font-weight:500}
+.idea-production-workspace.brq .fnl-result-form input:focus-visible{outline:2px solid #0a66c2;outline-offset:1px}
+.idea-production-workspace.brq .fnl-result-msg{margin:0;font-size:12.5px;font-weight:650}
+.idea-production-workspace.brq .fnl-result-msg.is-ok{color:#0f8a55}
+.idea-production-workspace.brq .fnl-result-msg.is-error{color:#b42318}
+
 /* Transacional: versões do post lado a lado */
 .idea-production-workspace.brq .lfp-compare,.brq-overlay .lfp-compare{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(300px,1fr);gap:20px;align-items:start;padding:20px;overflow:auto;background:#f4f2ee}
 .brq-overlay .lfp-compare-col{display:grid;gap:10px;justify-items:center;min-width:0}

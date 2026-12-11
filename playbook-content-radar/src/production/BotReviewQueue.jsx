@@ -662,11 +662,12 @@ export function CoverPicker({ options, selected, onSelect, disabled, what = 'cap
   if (!options.length) return null;
   const chosen = options.findIndex((o) => o.path === selected);
   const total = options.length;
+  const name = what === 'capa' ? 'Capa' : what === 'imagem' ? 'Imagem' : 'Estilo';
   return (
-    <section className={`brq-cover${what === 'capa' ? '' : ' is-style'}`} aria-label={what === 'capa' ? 'Capa do post' : 'Estilo do post'}>
+    <section className={`brq-cover${what === 'capa' ? '' : ' is-style'}`} aria-label={`${name} do post`}>
       <div className="brq-cover-head">
         <div className="brq-cover-title">
-          <strong><ImageIcon size={14} /> {what === 'capa' ? 'Capa' : 'Estilo'}</strong>
+          <strong><ImageIcon size={14} /> {name}</strong>
           <span className={chosen >= 0 ? 'is-chosen' : 'is-pending'}>{chosen >= 0 ? `Opção ${chosen + 1} de ${total}` : `Escolha uma das ${total} opções`}</span>
         </div>
         <div className="brq-cover-tools">
@@ -1160,7 +1161,7 @@ const NO_SCRIPT_KINDS = ['carrossel', 'post_tweet', LINKEDIN_KIND, LINKEDIN_FUNN
 // Post do LinkedIn: a prévia como o post aparece no feed (foto, nome, a copy
 // cortada no "…mais" do LinkedIn e o GIF), para o Victor julgar o gancho como
 // quem rola o feed.
-function LinkedinFeedPost({ text, media, expanded = false, label = 'Como fica no LinkedIn', pins = [], onPin = null }) {
+function LinkedinFeedPost({ text, media, expanded = false, label = 'Como fica no LinkedIn', pins = [], onPin = null, mediaName = 'GIF' }) {
   const [open, setOpen] = useState(expanded);
   const { head, folded } = feedFold(text);
   const image = media.find((a) => a.kind === 'image');
@@ -1184,9 +1185,9 @@ function LinkedinFeedPost({ text, media, expanded = false, label = 'Como fica no
         </p>
       ) : <p className="lfp-text is-empty">O bot não mandou a copy.</p>}
       {image && (
-        <button type="button" className={`lfp-media${onPin ? ' is-pinning' : ''}`} aria-label={onPin ? 'Marcar um ponto na imagem' : 'Ver o GIF grande'}
+        <button type="button" className={`lfp-media${onPin ? ' is-pinning' : ''}`} aria-label={onPin ? 'Marcar um ponto na imagem' : `Ver ${mediaName === 'GIF' ? 'o GIF' : `a ${mediaName}`} grande`}
           onClick={(e) => (onPin ? onPin(pinPoint(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY)) : setZoom(true))}>
-          <img src={mediaSrc(image)} alt="GIF do post" />
+          <img src={mediaSrc(image)} alt={`${mediaName === 'GIF' ? 'GIF' : 'Imagem'} do post`} />
           {onPin && <span className="lfp-pin-hint" aria-hidden="true">Clique onde você quer mudar</span>}
           {pins.map((p, i) => <span key={i} className="lfp-pin" style={{ left: `${p.x}%`, top: `${p.y}%` }} aria-hidden="true">{i + 1}</span>)}
         </button>
@@ -1299,6 +1300,157 @@ function LinkedinTools({ item, media, canEdit, onEdit }) {
         <li><span>No feed</span><strong>{folded ? 'corta no …mais' : 'aparece inteira'}</strong></li>
         <li><span>Versão</span><strong>v{item.version}</strong></li>
       </ul>
+    </section>
+  );
+}
+
+// ─── fundo de funil ─────────────────────────────────────────────────────────
+// Post de fundo de funil: a copy vem primeiro (o bot manda de 2 a 4 variações),
+// a referência é um post de LinkedIn e o que conta depois é quantas conversas abriu.
+
+const RESULT_STATUSES = ['Aprovado', 'Agendado', 'Published'];
+const MAX_CONVERSATIONS = 10_000;
+const funnelOptions = (item) => (Array.isArray(item?.caption_options) ? item.caption_options : [])
+  .filter((t) => typeof t === 'string' && t.trim());
+
+// Ângulo, modelo de copy e tipo de pedido, como o bot mandou em `meta`.
+export function FunnelChips({ meta }) {
+  const m = meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : {};
+  const chips = [['Ângulo', m.angulo], ['Modelo de copy', m.modelo], ['Pedido', m.pedido]]
+    .filter(([, v]) => typeof v === 'string' && v.trim());
+  if (!chips.length) return null;
+  return (
+    <ul className="fnl-chips" aria-label="Sobre o post">
+      {chips.map(([k, v]) => <li key={k}><span>{k}</span><strong>{v}</strong></li>)}
+    </ul>
+  );
+}
+
+// As variações de copy em abas. "Escolher esta" vira a copy do post (versão nova).
+export function FunnelCopyOptions({ options, caption, canChoose, saving, onChoose, onEdit }) {
+  const current = options.findIndex((t) => t.trim() === String(caption ?? '').trim());
+  const [shown, setShown] = useState(current >= 0 ? current : 0);
+  useEffect(() => { if (current >= 0) setShown(current); }, [current]);
+  if (options.length < 2) return null;
+  const at = Math.min(shown, options.length - 1);
+  const isCurrent = at === current;
+  return (
+    <section className="fnl-copy" aria-label="Variações de copy">
+      <header className="fnl-copy-head">
+        <strong>Copy · {options.length} variações</strong>
+        <span>{current >= 0 ? `No post: opção ${current + 1}` : 'Nenhuma escolhida: a copy foi editada'}</span>
+      </header>
+      <div className="fnl-copy-tabs" role="tablist" aria-label="Variações">
+        {options.map((_, i) => (
+          <button type="button" role="tab" key={i} aria-selected={i === at} className={i === at ? 'is-on' : ''} onClick={() => setShown(i)}>
+            Opção {i + 1}{i === current && <span className="fnl-copy-mark"><Check size={11} aria-hidden="true" /> no post</span>}
+          </button>
+        ))}
+      </div>
+      <div className="fnl-copy-text" role="tabpanel" aria-label={`Opção ${at + 1}`}>{options[at]}</div>
+      <footer className="fnl-copy-actions">
+        <small>{options[at].length.toLocaleString('pt-BR')} caracteres · {feedFold(options[at]).folded ? 'corta no …mais' : 'aparece inteira no feed'}</small>
+        {canChoose && (isCurrent ? (
+          <button type="button" className="lft-btn" onClick={onEdit} disabled={saving}><PenLine size={14} /> Editar esta</button>
+        ) : (
+          <button type="button" className="lft-btn is-primary" onClick={() => onChoose(options[at], at + 1)} disabled={saving}>
+            {saving ? <Loader2 size={14} className="brq-spin" /> : <Check size={14} />} Escolher esta
+          </button>
+        ))}
+      </footer>
+    </section>
+  );
+}
+
+// A referência do post: outro post de LinkedIn (autor, data, modelo e trecho).
+export function FunnelReference({ items }) {
+  const list = (Array.isArray(items) ? items : []).filter((l) => safeHref(l?.url));
+  if (!list.length) return null;
+  return (
+    <section className="fnl-ref" aria-label="Referência">
+      <h3><LinkedinIcon size={13} /> Referência · Post de LinkedIn</h3>
+      {list.map((l, i) => <FunnelReferenceItem key={safeHref(l.url) + i} link={l} />)}
+    </section>
+  );
+}
+
+function FunnelReferenceItem({ link }) {
+  const [open, setOpen] = useState(false);
+  const href = safeHref(link.url);
+  const handle = typeof link.creator === 'string' && link.creator.trim() ? `@${link.creator.trim().replace(/^@/, '')}` : null;
+  const who = (typeof link.author === 'string' && link.author.trim()) || link.creator_nome || handle || 'Autor não informado';
+  const excerpt = typeof link.excerpt === 'string' ? link.excerpt.trim() : '';
+  const { head, folded } = feedFold(excerpt);
+  return (
+    <article className="fnl-ref-card">
+      <header>
+        <strong>{who}</strong>
+        <small>{[who !== handle && handle, link.posted_at ? `postado em ${formatDay(link.posted_at)}` : 'data não informada'].filter(Boolean).join(' · ')}</small>
+      </header>
+      {link.model && <span className="fnl-ref-model">Modelo: {link.model}</span>}
+      {excerpt && (
+        <p className="fnl-ref-text">
+          {open || !folded ? excerpt : head}
+          {folded && <>{' '}<button type="button" onClick={() => setOpen((o) => !o)}>{open ? 'ver menos' : '…mais'}</button></>}
+        </p>
+      )}
+      <a className="brq-ref-link" href={href} target="_blank" rel="noreferrer noopener"><ExternalLink size={12} /> Abrir o post no LinkedIn</a>
+    </article>
+  );
+}
+
+// Depois de aprovado: quantas conversas (DM, reunião, diagnóstico) o post abriu e o link publicado.
+export function FunnelResult({ item, currentUser, api, onSaved }) {
+  const [count, setCount] = useState(item.conversations_opened ?? '');
+  const [url, setUrl] = useState(item.published_url ?? '');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  useEffect(() => { setCount(item.conversations_opened ?? ''); setUrl(item.published_url ?? ''); }, [item.id, item.conversations_opened, item.published_url]);
+  if (!RESULT_STATUSES.includes(item.status)) return null;
+  const canEdit = Boolean(api?.setResult) && canReview(currentUser);
+  const save = async (e) => {
+    e.preventDefault();
+    const text = String(count).trim();
+    const n = text === '' ? null : Number(text);
+    if (n !== null && (!Number.isInteger(n) || n < 0 || n > MAX_CONVERSATIONS)) {
+      setMsg({ tone: 'error', text: `Conversas: um número inteiro de 0 a ${MAX_CONVERSATIONS.toLocaleString('pt-BR')}.` });
+      return;
+    }
+    const link = url.trim();
+    if (link && !/^https:\/\/\S+$/.test(link)) { setMsg({ tone: 'error', text: 'O link precisa começar com https://.' }); return; }
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api.setResult({ id: item.id, reviewer: currentUser, conversations_opened: n, published_url: link || null });
+      setMsg({ tone: 'ok', text: 'Resultado salvo.' });
+      onSaved?.();
+    } catch (err) {
+      setMsg({ tone: 'error', text: err?.message || 'Não consegui salvar o resultado. Tente de novo.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const published = safeHref(item.published_url);
+  return (
+    <section className="lft fnl-result" aria-label="Resultado">
+      <h3>Resultado</h3>
+      {canEdit ? (
+        <form onSubmit={save} className="fnl-result-form" noValidate>
+          <label>Conversas abertas<small>DMs, reuniões ou diagnósticos que vieram do post</small>
+            <input type="number" min="0" max={MAX_CONVERSATIONS} step="1" inputMode="numeric" value={count} onChange={(e) => setCount(e.target.value)} placeholder="0" />
+          </label>
+          <label>Link do post publicado
+            <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.linkedin.com/feed/update/…" />
+          </label>
+          <button type="submit" className="lft-btn is-primary" disabled={busy}>{busy ? <Loader2 size={14} className="brq-spin" /> : <Save size={14} />} Salvar resultado</button>
+        </form>
+      ) : (
+        <ul className="lft-facts">
+          <li><span>Conversas abertas</span><strong>{item.conversations_opened ?? 'ainda não informado'}</strong></li>
+        </ul>
+      )}
+      {published && !canEdit && <a className="brq-ref-link" href={published} target="_blank" rel="noreferrer noopener"><ExternalLink size={12} /> Ver o post publicado</a>}
+      {msg && <p className={`fnl-result-msg is-${msg.tone}`} role={msg.tone === 'error' ? 'alert' : 'status'}>{msg.text}</p>}
     </section>
   );
 }
@@ -1446,7 +1598,7 @@ function DecisionPanel({ item, currentUser, comment, setComment, busy, editing, 
       <div className="brq-decision-label">
         <label htmlFor="brq-comment">Comentário para o bot</label>
         <small>{editing ? 'Salve ou cancele a edição do texto antes de decidir' : <>Decidindo como <strong>{currentUser}</strong> · versão {item.version}</>}</small>
-        {needsCover && <p className="brq-cover-hint" data-testid="cover-hint"><ImageIcon size={13} /> {isLinkedinKind(item.content_kind) ? 'Escolha o estilo para aprovar. Para o bot fazer o GIF num deles, escolha e peça o ajuste.' : 'Escolha a capa para aprovar.'}</p>}
+        {needsCover && <p className="brq-cover-hint" data-testid="cover-hint"><ImageIcon size={13} /> {item.content_kind === LINKEDIN_FUNNEL_KIND ? 'Escolha a imagem para aprovar.' : isLinkedinKind(item.content_kind) ? 'Escolha o estilo para aprovar. Para o bot fazer o GIF num deles, escolha e peça o ajuste.' : 'Escolha a capa para aprovar.'}</p>}
       </div>
       <textarea id="brq-comment" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={5000}
         placeholder={notes ? 'Comentário para reprovar ou aprovar. Os ajustes vão na lista de ajustes da edição.' : 'O que o bot precisa mudar? Obrigatório para pedir ajuste ou reprovar.'} />
@@ -2356,6 +2508,30 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     }
   };
 
+  // Fundo de funil: a variação escolhida vira a copy do post (mesma regra do editar).
+  const chooseCaption = async (text, n) => {
+    if (!data?.item || saving) return;
+    setSaving(true);
+    setNotice(null);
+    try {
+      await api.edit(editPayload(data.item, { script: data.item.script ?? '', caption: text }, currentUser));
+      setDraft(null);
+      await load();
+      setNotice({ tone: 'ok', text: `Opção ${n} escolhida: agora é a copy do post (versão nova).` });
+      onChanged();
+    } catch (err) {
+      if (err?.code === 'version_conflict') {
+        const fresh = await load();
+        setNotice({ tone: 'warn', text: `O bot mandou a versão ${fresh?.item?.version ?? '?'} agora. Confira as opções e escolha de novo.` });
+        onChanged();
+      } else {
+        setNotice({ tone: 'error', text: err?.message || 'Não consegui trocar a copy. Tente de novo.' });
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const item = data?.item;
   const diff = useMemo(() => (data ? versionDiff(data.item, data.versions, data.reviews) : null), [data]);
   const revision = useMemo(() => (data ? revisionNotice(data.item, diff, data.reviews, data.timeline) : null), [data, diff]);
@@ -2370,6 +2546,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const editNotesOn = Boolean(item && item.content_kind === RECORDING_KIND && api.addEditNote && (item.status === 'Aguardando Victor' || data?.edit_notes?.length));
   const notesMode = editNotesOn && api.sendEditNotes ? { count: data?.edit_notes?.length || 0, onSend: () => sendNotes() } : null;
   const isLinkedin = isLinkedinKind(item?.content_kind);
+  const isFunnel = item?.content_kind === LINKEDIN_FUNNEL_KIND;
   const options = item ? coverOptions(item.attachments) : [];
   const styleNumber = options.findIndex((o) => o.path === cover) + 1;
   const hasGif = Boolean(item?.attachments?.some((a) => !isCoverOption(a)));
@@ -2482,7 +2659,50 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       {error && <Notice tone="error" onRetry={load}>{error}</Notice>}
       {loading && !item && <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando prévia…</strong></div>}
 
-      {item && isLinkedin && (
+      {item && isFunnel && (
+        <div className="lfp-grid is-funnel">
+          <div className="lfp-col">
+            <FunnelCopyOptions options={funnelOptions(item)} caption={item.caption} canChoose={!editBlock(item, currentUser) && !shownOld}
+              saving={saving} onChoose={chooseCaption} onEdit={() => startEdit('caption')} />
+            <div className={`fnl-pair${item.inspiration?.length ? '' : ' is-single'}`}>
+              <div className="fnl-pair-post">
+                {versionTabs}
+                <LinkedinFeedPost key={shownOld ? shownOld.version : 'atual'} text={shownCaption} media={shownOld ? shownOld.attachments : media} mediaName="imagem"
+                  pins={shownOld ? [] : pins}
+                  onPin={!shownOld && pinning ? (point) => setPins((list) => [...list, { ...point, text: '' }]) : null} />
+              </div>
+              <FunnelReference items={item.inspiration} />
+            </div>
+            {!shownOld && <PinList pins={pins} onText={(i, text) => setPins((list) => list.map((p, n) => (n === i ? { ...p, text } : p)))} onRemove={(i) => setPins((list) => list.filter((_, n) => n !== i))} />}
+            {!shownOld && options.length > 0 && (
+              <CoverPicker options={options} selected={cover} onSelect={(path) => { setCover(path); setViewStyle(Boolean(path)); }} disabled={Boolean(busy)} what="imagem">
+                {canDecide && (
+                  <StyleActions styleNumber={styleNumber} busy={Boolean(busy)} pinning={pinning} canMakeGif={false}
+                    canPin={media.some((a) => a.kind === 'image')} canVary onMakeGif={() => {}}
+                    onTogglePin={() => setPinning((v) => !v)}
+                    onVary={() => decide('adjust', { cover: null, comment: joinComment('Quero outras opções de imagem.', comment) })} />
+                )}
+              </CoverPicker>
+            )}
+          </div>
+          <div className="lfp-side">
+            <FunnelChips meta={item.meta} />
+            <FunnelResult item={item} currentUser={currentUser} api={api} onSaved={() => { load(); onChanged(); }} />
+            <LinkedinTools item={item} media={media} canEdit={!editBlock(item, currentUser)} onEdit={() => startEdit('caption')} />
+            {posts.length > 1 && (
+              <button type="button" className="lft-btn lft-compare-btn" onClick={() => setComparing(true)}>
+                <GitCompare size={14} /> Lado a lado: {posts.map((v) => `V${v.version}`).join(' e ')}
+              </button>
+            )}
+            {comparing && posts.length > 1 && <LinkedinCompare posts={posts} onClose={() => setComparing(false)} />}
+            <WhatChanged diff={diff} sectionRef={diffRef} />
+            <Timeline events={data.timeline} item={item} />
+            <TextBlocks item={item} currentUser={currentUser} draft={draft} setDraft={setDraft} saving={saving}
+              notice={draft ? notice : null} onStart={startEdit} onCancel={cancelEdit} onSave={saveText} editorOnly />
+          </div>
+        </div>
+      )}
+      {item && isLinkedin && !isFunnel && (
         <div className="lfp-grid">
           <div className="lfp-col">
             {versionTabs}

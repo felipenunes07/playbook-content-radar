@@ -55,6 +55,10 @@ function deps(keys: Array<[string, string]>): InboxDeps {
       const { error } = await client.rpc('inbox_set_caption_options', { p_bot: bot, p_code: code, p_kind: kind, p_options: options });
       if (error) throw error;
     },
+    async setMeta(bot, code, kind, meta) {
+      const { error } = await client.rpc('inbox_set_meta', { p_bot: bot, p_code: code, p_kind: kind, p_meta: meta });
+      if (error) throw error;
+    },
     async upsertItem(bot, item) {
       const { data, error } = await client.rpc('inbox_upsert_item', { p_bot: bot, p_item: item });
       if (error) throw error;

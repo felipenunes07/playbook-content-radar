@@ -324,6 +324,7 @@ export type RoomRequest =
   | { action: 'request_schedule'; id: string; reviewer: string }
   | { action: 'set_publish_slot'; id: string; reviewer: string; publish_date: string; publish_time: string }
   | { action: 'cancel_publish_slot'; id: string; reviewer: string }
+  | ({ action: 'set_result' } & ResultInput)
   | { action: 'edit_material'; id: string; reviewer: string; notion_url: string; keyword: string | null }
   | { action: 'add_edit_note'; item_id: string; version: number; at_seconds: number | null; comment: string; image_path: string | null; reviewer: string }
   | { action: 'edit_note_upload'; item_id: string; mime: string; size: number; reviewer: string }
@@ -332,7 +333,7 @@ export type RoomRequest =
   | { action: 'news'; since: string }
   | ({ action: 'edit' } & EditInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'cancel_publish_slot', 'approve_dm', 'adjust_dm', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'cancel_publish_slot', 'approve_dm', 'adjust_dm', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit', 'set_result'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue'],
   get: ['id'],
@@ -358,7 +359,12 @@ const FIELDS: Record<string, string[]> = {
   send_edit_notes: ['id', 'version', 'reviewer'],
   news: ['since'],
   edit: ['id', 'version', 'script', 'caption', 'editor'],
+  set_result: ['id', 'reviewer', 'conversations_opened', 'published_url'],
 };
+
+/** Resultado do post, anotado depois de publicar: conversas abertas e link. */
+export type ResultInput = { id: string; reviewer: string; conversations_opened: number | null; published_url: string | null };
+export const MAX_CONVERSATIONS = 10_000;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -534,6 +540,20 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     return { action, id: uuid(body.id), reviewer: reviewerOf(body), publish_date: date, publish_time: time };
   }
 
+  // Resultado do post (fundo de funil): quantas conversas abriu e o link publicado.
+  if (action === 'set_result') {
+    const n = body.conversations_opened;
+    if (n !== null && n !== undefined && (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > MAX_CONVERSATIONS)) {
+      throw new RoomError(`conversations_opened deve ser um número inteiro de 0 a ${MAX_CONVERSATIONS}`);
+    }
+    const raw = typeof body.published_url === 'string' ? body.published_url.trim() : '';
+    if (body.published_url !== undefined && body.published_url !== null && typeof body.published_url !== 'string') {
+      throw new RoomError('published_url deve ser texto');
+    }
+    if (raw && (!/^https:\/\/\S+$/.test(raw) || raw.length > 2000)) throw new RoomError('O link publicado precisa começar com https://');
+    return { action, id: uuid(body.id), reviewer: reviewerOf(body), conversations_opened: (n as number | null | undefined) ?? null, published_url: raw || null };
+  }
+
   // Aprovar a DM, com o texto que o Victor editou no hub se veio.
   if (action === 'approve_dm') {
     const base = { action, id: uuid(body.id), reviewer: reviewerOf(body) } as const;
@@ -682,6 +702,10 @@ export type ItemRow = {
   published_url?: string | null;
   status_changed_at?: string | null;
   caption_options?: unknown[] | null;
+  /** Rótulos do bot (fundo de funil): {angulo, modelo, pedido}. */
+  meta?: Record<string, unknown> | null;
+  /** Conversas/reuniões que o post abriu, anotado no hub. */
+  conversations_opened?: number | null;
 };
 
 export type VersionRow = { version: number; snapshot: Record<string, unknown>; created_by: string | null; created_at: string };
@@ -728,7 +752,7 @@ export type FacetRow = { id?: string; status: string; content_kind: string | nul
 export const LIST_COLUMNS =
   'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, publish_time, scheduled_at, created_at, updated_at, parent_id, attachments, cover_path, script, caption, inspiration';
 export const DETAIL_COLUMNS =
-  `${LIST_COLUMNS}, source_links, published_url, status_changed_at, caption_options`;
+  `${LIST_COLUMNS}, source_links, published_url, status_changed_at, caption_options, meta, conversations_opened`;
 
 const EXCERPT_MAX = 240;
 
@@ -1174,6 +1198,8 @@ export type RoomDeps = {
   editMaterial?(input: { id: string; reviewer: string; notion_url: string; keyword: string | null }): Promise<MaterialRow>;
   /** set_publish_slot: grava o dia e a hora do post aprovado (RPC set_publish_slot). */
   setPublishSlot?(input: { id: string; reviewer: string; publish_date: string; publish_time: string }): Promise<ItemRow>;
+  /** set_result: conversas abertas e link publicado (RPC set_content_result). */
+  setResult?(input: ResultInput): Promise<ItemRow>;
   /** cancel_publish_slot: apaga o dia e tira de Agendado (RPC clear_publish_slot). */
   clearPublishSlot?(input: { id: string; reviewer: string }): Promise<ItemRow>;
   /** reopen_edit: vídeo editado Aprovado volta para Aguardando Victor. */
@@ -1423,6 +1449,8 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
         scheduled_at: item.scheduled_at ?? null,
         publish_time: item.publish_time ?? null,
         published_url: item.published_url ?? null,
+        meta: isObj(item.meta) ? item.meta : {},
+        conversations_opened: typeof item.conversations_opened === 'number' ? item.conversations_opened : null,
         attachments: withSignedUrls(item.attachments, signed),
         progress: currentProgress(item, progress, reviews),
         ...(item.content_kind === RECORDING_KIND ? {
@@ -1910,6 +1938,16 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       const sent = await notifyBotWhy(deps, SCHEDULING_BOT, { ...materialReadyPayload(item, material), ...replaces } as ApprovedPayload);
       await logMaterial(deps, { item_id: item.id, kind: 'agendar', actor: req.reviewer, comment: `${req.publish_date} ${req.publish_time}`, notified: sent.ok, notify_error: sent.reason });
       return { status: 200, body: { ...notifiedBody(sent), ...slot } };
+    }
+    case 'set_result': {
+      if (!deps.setResult) return fail(501, 'Anotar o resultado pelo hub ainda não está ligado');
+      let item: ItemRow;
+      try {
+        item = await deps.setResult({ id: req.id, reviewer: req.reviewer, conversations_opened: req.conversations_opened, published_url: req.published_url });
+      } catch (error) {
+        return reviewErrorToResponse(error, 'Não consegui salvar o resultado');
+      }
+      return { status: 200, body: { ok: true, conversations_opened: item.conversations_opened ?? null, published_url: item.published_url ?? null } };
     }
     case 'cancel_publish_slot': {
       if (!deps.clearPublishSlot) return fail(501, 'Cancelar o agendamento pelo hub ainda não está ligado');

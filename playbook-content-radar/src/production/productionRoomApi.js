@@ -100,5 +100,6 @@ export function createProductionRoomApi(client) {
     sendEditNotes: (payload) => call({ action: 'send_edit_notes', ...payload }),
     news: (since) => call({ action: 'news', since }),
     edit: (payload) => call({ action: 'edit', ...payload }),
+    setResult: (payload) => call({ action: 'set_result', ...payload }),
   };
 }
