@@ -18,6 +18,8 @@ export const LINKEDIN_KIND = 'post_linkedin';
 /** Post de fundo de funil do LinkedIn: página própria (Fundo de funil), para trazer partner e marcar reunião. */
 export const LINKEDIN_FUNNEL_KIND = 'post_linkedin_fundo';
 /** Todo post de LinkedIn feito por bot: mesma tela de revisão, cada tipo na sua página. */
+/** Bot do vídeo longo semanal com repositórios: página própria (Repositórios da Semana), fora da Revisão dos bots. */
+export const REPOS_BOT = 'Repositórios da Semana';
 export const isLinkedinKind = (kind) => kind === LINKEDIN_KIND || kind === LINKEDIN_FUNNEL_KIND;
 
 export const kindLabel = (kind) => KIND_LABELS[kind] || kind || 'Conteúdo';

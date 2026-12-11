@@ -16,7 +16,7 @@ import {
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
-  returnedLabel, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment,
+  returnedLabel, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, REPOS_BOT, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
@@ -2672,15 +2672,22 @@ function NewsBell({ api, currentUser, onOpenItem, refreshKey }) {
 // que o bot faz a partir dos temas do Felipe. Sem Gravação, Edição e Material
 // (isso é do Reels) e sem filtros: é um bot, um tipo, uma plataforma.
 // Fundo de funil: a mesma tela, para o post que chama partner para uma reunião.
-const LINKEDIN_PAGES = {
-  linkedin: { kind: LINKEDIN_KIND, title: 'Transacional', lead: 'O aprovado fica pronto para copiar e postar.' },
-  'linkedin-fundo': { kind: LINKEDIN_FUNNEL_KIND, title: 'Fundo de funil', lead: 'Post para trazer partner e marcar reunião. O aprovado fica pronto para copiar e postar.' },
+// Repositórios da Semana: o vídeo longo semanal, fora da fila dos Reels.
+const LINKEDIN_POST = { eyebrow: 'LinkedIn do Victor', one: 'post aguarda', many: 'posts aguardam', emptyTitle: 'Nenhum post aqui', empty: 'Quando o bot entregar um post do LinkedIn, aparece aqui.' };
+const PAGES = {
+  linkedin: { ...LINKEDIN_POST, linkedin: true, scope: { content_kind: LINKEDIN_KIND }, title: 'Transacional', lead: 'O aprovado fica pronto para copiar e postar.' },
+  'linkedin-fundo': { ...LINKEDIN_POST, linkedin: true, scope: { content_kind: LINKEDIN_FUNNEL_KIND }, title: 'Fundo de funil', lead: 'Post para trazer partner e marcar reunião. O aprovado fica pronto para copiar e postar.' },
+  repositorios: {
+    linkedin: false, scope: { origin_bot: REPOS_BOT }, eyebrow: 'YouTube do Victor', title: 'Repositórios da Semana',
+    one: 'vídeo aguarda', many: 'vídeos aguardam', lead: 'O vídeo longo da semana com os repositórios: aprove, peça ajuste ou reprove.',
+    emptyTitle: 'Nenhum vídeo aqui', empty: 'Quando o bot entregar o vídeo da semana, aparece aqui.',
+  },
 };
 
 export default function BotReviewQueue({ api, currentUser, referenceApi = null, focusId = null, page = null, linkedinRefsApi = null }) {
-  const linkedinPage = LINKEDIN_PAGES[page] || null;
-  const linkedin = Boolean(linkedinPage);
-  const linkedinKind = linkedinPage?.kind;
+  const ownPage = PAGES[page] || null;
+  const linkedin = Boolean(ownPage?.linkedin);
+  const pageScope = ownPage?.scope;
   // focusId: atalho da página Referências para o roteiro que o bot entregou; abre em Todos.
   const [status, setStatus] = useState(focusId ? '' : QUEUE_STATUS);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
@@ -2712,9 +2719,9 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
 
   const query = useMemo(() => {
     const base = [RECORDING_QUEUE, EDIT_QUEUE, MATERIAL_QUEUE].includes(status) ? { queue: status } : { status };
-    const scope = linkedinKind ? { content_kind: linkedinKind } : filters;
+    const scope = pageScope || filters;
     return Object.fromEntries(Object.entries({ ...base, ...scope }).filter(([, v]) => v));
-  }, [status, filters, linkedinKind]);
+  }, [status, filters, pageScope]);
   const queryKey = JSON.stringify(query);
 
   const load = useCallback(async () => {
@@ -2779,6 +2786,7 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   const afterApproved = rest.findIndex((t) => t.key === 'Aprovado') + 1;
   const allTab = { key: '', label: 'Todos', icon: Layers, count: data.facets?.total ?? 0 };
   const tabs = linkedin ? [...statusTabs.filter((t) => !['Agendado', 'Published'].includes(t.key)), allTab]
+    : ownPage ? [...statusTabs, allTab]
     : [statusTabs[0], recordingTab, editTab, ...rest.slice(0, afterApproved), materialTab, ...rest.slice(afterApproved), allTab];
   const recording = status === RECORDING_QUEUE;
   const editing = status === EDIT_QUEUE;
@@ -2790,9 +2798,9 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   ) : editing ? (
     <div className="ipw-list-empty"><Scissors size={20} /><strong>Nada em edição agora</strong><span>Vídeo gravado fica aqui com o Reels Editor e volta aqui editado para os ajustes.</span></div>
   ) : (
-    <div className="ipw-list-empty"><CheckCircle2 size={20} /><strong>{status === QUEUE_STATUS ? 'Nada esperando o Victor agora' : linkedin ? 'Nenhum post aqui' : 'Nada com esses filtros'}</strong><span>{linkedin ? 'Quando o bot entregar um post do LinkedIn, aparece aqui.' : 'Quando um bot entregar, aparece aqui.'}</span></div>
+    <div className="ipw-list-empty"><CheckCircle2 size={20} /><strong>{status === QUEUE_STATUS ? 'Nada esperando o Victor agora' : ownPage ? ownPage.emptyTitle : 'Nada com esses filtros'}</strong><span>{ownPage ? ownPage.empty : 'Quando um bot entregar, aparece aqui.'}</span></div>
   ));
-  const filtersBar = linkedin ? null : (
+  const filtersBar = ownPage ? null : (
     <div className="brq-filters">
       <label className="ipw-search"><span>Tipo</span>
         <select value={filters.content_kind} onChange={setFilter('content_kind')}>
@@ -2822,12 +2830,12 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
     <section className="idea-production-workspace brq" aria-labelledby="brq-title">
       <header className="ipw-command-header">
         <div>
-          <span className="ipw-eyebrow">{linkedin ? 'LinkedIn do Victor' : 'Sala de produção'}</span>
-          <h1 id="brq-title">{linkedin ? linkedinPage.title : 'Revisão dos bots'}</h1>
-          {linkedin ? (
+          <span className="ipw-eyebrow">{ownPage ? ownPage.eyebrow : 'Sala de produção'}</span>
+          <h1 id="brq-title">{ownPage ? ownPage.title : 'Revisão dos bots'}</h1>
+          {ownPage ? (
             <p>
-              <strong data-testid="queue-count">{waiting}</strong> {waiting === 1 ? 'post aguarda' : 'posts aguardam'} o Victor.
-              {' '}{linkedinPage.lead}
+              <strong data-testid="queue-count">{waiting}</strong> {waiting === 1 ? ownPage.one : ownPage.many} o Victor.
+              {' '}{ownPage.lead}
             </p>
           ) : (
             <p>
@@ -2837,12 +2845,12 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
           )}
         </div>
         <div className="brq-header-side">
-          {!linkedin && referenceApi && canReview(currentUser) && (
+          {!ownPage && referenceApi && canReview(currentUser) && (
             <button type="button" className="brq-reference-btn" onClick={() => setReferenceOpen(true)}>
               <Lightbulb size={15} /> Mandar referência
             </button>
           )}
-          {!linkedin && <NewsBell api={api} currentUser={currentUser} onOpenItem={openFromNews} refreshKey={newsKey} />}
+          {!ownPage && <NewsBell api={api} currentUser={currentUser} onOpenItem={openFromNews} refreshKey={newsKey} />}
 {!linkedinRefsOpen && (
                     <div className="brq-layout-toggle" role="group" aria-label="Visualização">
             <button type="button" aria-pressed={layout === 'lista' && !calendarOn} className={layout === 'lista' && !calendarOn ? 'active' : ''} onClick={() => { setLayout('lista'); setCalendar(false); }}><List size={15} /> Lista</button>

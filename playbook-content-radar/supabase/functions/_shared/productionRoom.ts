@@ -66,6 +66,11 @@ export const LINKEDIN_KIND = 'post_linkedin';
 export const LINKEDIN_FUNNEL_KIND = 'post_linkedin_fundo';
 const LINKEDIN_KINDS: readonly (string | null | undefined)[] = [LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND];
 const isLinkedinPost = (row: { content_kind: string | null }) => LINKEDIN_KINDS.includes(row.content_kind);
+/** O vídeo longo semanal com repositórios: página própria no hub, separada dos Reels. */
+export const REPOS_BOT = 'Repositórios da Semana';
+type PageRow = { content_kind: string | null; origin_bot?: string | null };
+/** A página do hub onde o item mora; null = Revisão dos bots. */
+const pageOf = (row: PageRow) => (isLinkedinPost(row) ? row.content_kind : row.origin_bot === REPOS_BOT ? REPOS_BOT : null);
 export const RECORDING_BOT = 'Reels Editor';
 /** Tipo do vídeo -> extensão do path. O bucket bot-deliveries aceita os dois. */
 /**
@@ -1274,10 +1279,10 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
     deps.materialItemIds ? deps.materialItemIds() : [],
   ]);
   const withMaterial = new Set(materialIds);
-  // Transacional, Fundo de funil e Revisão dos bots não se misturam: cada página
-  // de LinkedIn vê só o seu tipo, e a Revisão dos bots não vê nenhum dos dois.
-  const pageKind = LINKEDIN_KINDS.includes(plain.content_kind) ? plain.content_kind : null;
-  const onPage = (r: { content_kind: string | null }) => (pageKind ? r.content_kind === pageKind : !isLinkedinPost(r));
+  // Transacional, Fundo de funil, Repositórios da Semana e Revisão dos bots não se
+  // misturam: cada página vê só o que é dela, e a Revisão dos bots, o resto.
+  const page = pageOf({ content_kind: plain.content_kind ?? null, origin_bot: plain.origin_bot });
+  const onPage = (r: PageRow) => pageOf(r) === page;
   const facets = allFacets.filter(onPage);
   const view = recordingView(facets, recordedIds, resets);
   const recorded = view.recorded;

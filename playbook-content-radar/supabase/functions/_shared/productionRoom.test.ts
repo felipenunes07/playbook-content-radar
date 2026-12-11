@@ -1906,6 +1906,21 @@ describe('post transacional do LinkedIn', () => {
     });
   });
 
+  it('Repositórios da Semana tem página própria: a Revisão dos bots não vê nem conta o vídeo dele', async () => {
+    const rs = row({ id: CHILD, code: 'RS-2026-12-09', content_kind: 'video_longo', origin_bot: 'Repositórios da Semana', platform: 'YouTube', parent_id: null, title: 'Repositórios da Semana #02' });
+    const deps = () => fakeDeps({
+      listItems: vi.fn(async () => [reels, rs]),
+      facetRows: vi.fn(async () => [facet(reels), facet(rs)]),
+    });
+    const list = async (body: Record<string, unknown>) => {
+      const res = await call({ action: 'list', ...body }, deps());
+      const facets = res.body.facets as any;
+      return { codes: (res.body.items as any[]).map((i) => i.code), total: facets.total, bots: facets.origin_bots };
+    };
+    expect(await list({ origin_bot: 'Repositórios da Semana' })).toEqual({ codes: ['RS-2026-12-09'], total: 1, bots: ['Repositórios da Semana'] });
+    expect(await list({})).toEqual({ codes: ['R03'], total: 1, bots: [reels.origin_bot] });
+  });
+
   it('pedir ajuste acorda o bot dono do post, não o Showrunner', async () => {
     const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => post({ status: 'Ajustar' })) });
     const res = await call({ action: 'review', id: LI, version: 1, decision: 'adjust', comment: 'Gancho mais curto', reviewer: 'Victor' }, deps);
