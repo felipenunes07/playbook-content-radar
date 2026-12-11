@@ -1298,6 +1298,13 @@ describe('aviso ao bot (rotina de webhook)', () => {
       expect(posts(deps).find((p: any) => p.url === URL_SHOW).body).toMatchObject({ decision: 'approve', comment: null });
     });
 
+    it('aprovar o Repositórios da Semana: acorda só o Showrunner; quem posta é o bot dele, não o Social Media', async () => {
+      const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => row({ content_kind: 'video_longo', origin_bot: 'Repositórios da Semana', platform: 'YouTube', status: 'Aprovado' })) });
+      const res = await decidir(deps, { decision: 'approve', comment: null });
+      expect(res.body.notified).toEqual({ Showrunner: true });
+      expect(posts(deps).some((p: any) => p.url === URL_SOCIAL)).toBe(false);
+    });
+
     it('aprovar o vídeo editado: acorda o Instagram Magnet com o roteiro e os links, não o Social Media', async () => {
       const URL_MAG = 'https://bots.example/rotinas/instagram-magnet';
       const deps = fakeDeps({

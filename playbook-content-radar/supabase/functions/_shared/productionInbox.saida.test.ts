@@ -207,6 +207,13 @@ describe('productionInbox: list_approved', () => {
     expect(item.media.map((m: any) => m.path)).toEqual([mp4, capa]);
   });
 
+  it('Repositórios da Semana aprovado não entra: quem posta na comunidade é o bot dele', async () => {
+    const rs: ApprovedItem = { ...approved[1], id: 'rs', code: 'RS-2026-12-09', origin_bot: 'Repositórios da Semana', publish_date: '2026-12-11' };
+    const { deps } = fakeDeps({ approved: [rs, approved[0]] });
+    const res = await call(deps, { action: 'list_approved' });
+    expect((res.body.items as Array<{ code: string }>).map((i) => i.code)).toEqual(['R03']);
+  });
+
   it('roteiro aprovado não entra: é só texto, não vai para o Instagram', async () => {
     const roteiro: ApprovedItem = { ...approved[1], id: 'r10', code: 'R10', content_kind: 'roteiro', attachments: [] };
     const { deps } = fakeDeps({ approved: [roteiro, approved[0]] });

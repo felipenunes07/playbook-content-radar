@@ -6,9 +6,9 @@
 // logado no app como `reviewer`, e ele precisa estar em REVIEWERS.
 
 import {
-  BUCKET, CONTENT_KINDS, type EditNoteForBot, MAX_UPLOAD_BYTES, noteTime, notesForBot, type SentNoteRow, type StoredObject, UPLOAD_URL_TTL_SECONDS,
+  BUCKET, CONTENT_KINDS, type EditNoteForBot, MAX_UPLOAD_BYTES, noteTime, notesForBot, REPOS_BOT, type SentNoteRow, type StoredObject, UPLOAD_URL_TTL_SECONDS,
 } from './productionInbox.ts';
-export { type EditNoteForBot, noteTime, notesForBot, type SentNoteRow };
+export { type EditNoteForBot, noteTime, notesForBot, REPOS_BOT, type SentNoteRow };
 import {
   handleIdeaRequest,
   IDEA_REQUEST_ACTIONS,
@@ -66,8 +66,6 @@ export const LINKEDIN_KIND = 'post_linkedin';
 export const LINKEDIN_FUNNEL_KIND = 'post_linkedin_fundo';
 const LINKEDIN_KINDS: readonly (string | null | undefined)[] = [LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND];
 const isLinkedinPost = (row: { content_kind: string | null }) => LINKEDIN_KINDS.includes(row.content_kind);
-/** O vídeo longo semanal com repositórios: página própria no hub, separada dos Reels. */
-export const REPOS_BOT = 'Repositórios da Semana';
 type PageRow = { content_kind: string | null; origin_bot?: string | null };
 /** A página do hub onde o item mora; null = Revisão dos bots. */
 const pageOf = (row: PageRow) => (isLinkedinPost(row) ? row.content_kind : row.origin_bot === REPOS_BOT ? REPOS_BOT : null);
@@ -1643,7 +1641,8 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
   } else if (input.decision === 'approve' && saved.content_kind === RECORDING_KIND) {
     // Vídeo do Reels: antes de agendar, o Instagram Magnet monta o material.
     events.push([MATERIAL_BOT, await materialPayload(deps, saved, input.reviewer)]);
-  } else if (input.decision === 'approve' && !NOT_POSTED_KINDS.includes(saved.content_kind ?? '')) {
+  } else if (input.decision === 'approve' && !NOT_POSTED_KINDS.includes(saved.content_kind ?? '') && saved.origin_bot !== REPOS_BOT) {
+    // Repositórios da Semana fica de fora: quem posta na comunidade é o bot dele.
     events.push([SCHEDULING_BOT, approvedPayload(saved, input)]);
   }
   const results = await Promise.all(events.map(([bot, payload]) => notifyBotWhy(deps, bot, payload)));
