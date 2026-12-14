@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { HUB_POST_KINDS as SERVER_POST_KINDS } from '../../supabase/functions/_shared/productionInbox.ts';
 import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
   versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
-  materialTrack, airSlot, airLabel, monthGrid, phaseHint, wordDiff, kindLabel, downloadHref, feedFold, versionPosts, linkedinMedia, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
+  HUB_POST_KINDS, airTag, isHubPost, slotPassed, materialTrack, airSlot, airLabel, monthGrid, phaseHint, wordDiff, kindLabel, downloadHref, feedFold, versionPosts, linkedinMedia, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
 } from './botReview.js';
 
 describe('links e embeds', () => {
@@ -121,6 +122,28 @@ describe('andamento e novidades', () => {
     expect(nextStep(item({ status: 'Published' }))).toBeNull();
   });
 
+  it('post aprovado: a etiqueta e o próximo passo seguem a escolha de quando publicar', () => {
+    const post = (over) => item({ content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', status: 'Aprovado', ...over });
+    expect(HUB_POST_KINDS).toEqual(SERVER_POST_KINDS);
+    expect(isHubPost(post())).toBe(true);
+    expect(isHubPost(post({ origin_bot: 'Repositórios da Semana' }))).toBe(false);
+    expect(isHubPost(item())).toBe(false);
+    expect(nextStep(post())).toBe('Falta escolher: Publicar agora ou Agendar');
+    expect(nextStep(post({ publish_mode: 'agora' }))).toBe('Esperando o Social Media publicar');
+    expect(nextStep(post({ publish_mode: 'agendar' }))).toBe('Esperando o Social Media agendar');
+    expect(airTag(post())).toEqual({ text: 'Falta escolher quando publicar', tone: 'todo' });
+    expect(airTag(post({ publish_mode: 'agora' })).text).toBe('Mandado publicar agora');
+    expect(airTag(post({ publish_mode: 'agendar', publish_date: '2099-01-15', publish_time: '11:00' })).text).toBe('Agendando para qui, 15/01 às 11:00');
+    expect(airTag(item({ status: 'Aprovado' }))).toBeNull();
+  });
+
+  it('slotPassed compara em Brasília', () => {
+    const now = new Date('2026-12-14T14:00:00Z'); // 11:00 em Brasília
+    expect(slotPassed('2026-12-14', '11:00', now)).toBe(true);
+    expect(slotPassed('2026-12-14', '11:30', now)).toBe(false);
+    expect(slotPassed('', '11:30', now)).toBe(false);
+  });
+
   it('decisionToast diz para quem foi e quando o bot vê', () => {
     const at = new Date(2026, 11, 5, 14, 32);
     expect(decisionToast('adjust', item(), at)).toMatch(/^R03 · Ajuste enviado ao Reels Editor às 14:32\./);
@@ -145,11 +168,13 @@ describe('andamento e novidades', () => {
     expect(decisionToast('adjust', item({ content_kind: 'roteiro', origin_bot: 'Showrunner' }), at, { Showrunner: true }))
       .toBe('R03 · Ajuste enviado às 14:32. O Showrunner foi avisado agora e já vai refazer; a linha do tempo mostra quando ele pegar.');
     expect(decisionToast('approve', item({ content_kind: 'carrossel' }), at, { Showrunner: true, 'Social Media': true }))
+      .toBe('R03 · Aprovado às 14:32. Agora escolha: Publicar agora ou Agendar. Nada sai sem isso.');
+    expect(decisionToast('approve', item({ content_kind: 'video_longo' }), at, { Showrunner: true, 'Social Media': true }))
       .toBe('R03 · Aprovado às 14:32. O Social Media foi avisado agora e vai agendar no Zernio.');
     expect(decisionToast('reject', item(), at, { Showrunner: true }))
       .toBe('R03 · Reprovado às 14:32. O Showrunner foi avisado agora e guarda o motivo para os próximos.');
     // Aviso que falhou: volta para o texto de "na próxima leitura".
-    expect(decisionToast('approve', item({ content_kind: 'carrossel' }), at, { Showrunner: true, 'Social Media': false })).toMatch(/lista de aprovados do Social Media agendar/);
+    expect(decisionToast('approve', item({ content_kind: 'video_longo' }), at, { Showrunner: true, 'Social Media': false })).toMatch(/lista de aprovados do Social Media agendar/);
     expect(decisionToast('adjust', item(), at, { Showrunner: false })).toMatch(/Ele vê na próxima vez que ler as decisões/);
   });
 

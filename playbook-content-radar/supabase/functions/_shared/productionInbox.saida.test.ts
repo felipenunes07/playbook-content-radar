@@ -183,7 +183,7 @@ describe('productionInbox: list_approved', () => {
     const opt = (n: number) => `items/${ITEM_ID}/v1/1111111${n}-aaaa-4aaa-8aaa-aaaaaaaaaaaa.png`;
     const carrossel: ApprovedItem = {
       id: ITEM_ID, code: 'C12', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C12',
-      platform: 'Instagram', caption: null, publish_date: null, version: 1, cover_path: opt(2),
+      platform: 'Instagram', caption: null, publish_date: null, publish_mode: 'agora', version: 1, cover_path: opt(2),
       attachments: [
         { kind: 'image', provider: 'storage', path: card(2), order: 2 },
         { kind: 'image', provider: 'storage', path: opt(1), order: 1, role: 'cover_option' },
@@ -226,6 +226,26 @@ describe('productionInbox: list_approved', () => {
     const { deps } = fakeDeps({ approved: [semDia, approved[0], approved[1]] });
     const res = await call(deps, { action: 'list_approved' });
     expect((res.body.items as Array<{ code: string }>).map((i) => i.code)).toEqual(['R03', 'V01']);
+  });
+
+  it.each(['post_tweet', 'carrossel', 'reels_avatar'])('%s: só entra com a escolha do time, e publish_mode diz se é agora ou no dia', async (kind) => {
+    const post = (code: string, over: Partial<ApprovedItem> = {}): ApprovedItem => ({ ...approved[1], id: code, code, content_kind: kind, publish_date: null, ...over });
+    const { deps } = fakeDeps({ approved: [
+      post('SEM', { publish_date: '2026-12-11' }), // dia sugerido pelo bot não é escolha do time
+      post('JA', { publish_mode: 'agora' }),
+      post('DIA', { publish_mode: 'agendar', publish_date: '2026-12-20', publish_time: '09:30' }),
+    ] });
+    const res = await call(deps, { action: 'list_approved' });
+    expect((res.body.items as any[]).map((i) => [i.code, i.publish_mode, i.publish_date, i.publish_time])).toEqual([
+      ['JA', 'agora', null, null], ['DIA', 'agendar', '2026-12-20', '09:30'],
+    ]);
+  });
+
+  it('LinkedIn aprovado não entra; Reels com dia sai como agendar e vídeo longo fica sem modo', async () => {
+    const linkedin = ['post_linkedin', 'post_linkedin_fundo'].map((kind): ApprovedItem => ({ ...approved[1], id: kind, code: kind, content_kind: kind, publish_mode: 'agora' }));
+    const { deps } = fakeDeps({ approved: [...linkedin, approved[0], approved[1]] });
+    const res = await call(deps, { action: 'list_approved' });
+    expect((res.body.items as any[]).map((i) => [i.code, i.publish_mode])).toEqual([['R03', 'agendar'], ['V01', null]]);
   });
 
   it('sem mídia do bucket não pede link assinado; qualquer bot pode listar', async () => {
@@ -362,7 +382,7 @@ describe('productionInbox: material do Reels (Instagram Magnet)', () => {
     const { deps } = fakeDeps({ approved: [
       { id: ITEM_ID, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R03', platform: 'Instagram', caption: 'L', publish_date: '2026-12-12', version: 2, attachments: [] },
       { id: 'sem', code: 'R04', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R04', platform: 'Instagram', caption: 'L', publish_date: '2026-12-12', version: 1, attachments: [] },
-      { id: 'car', code: 'C01', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C01', platform: 'Instagram', caption: 'L', publish_date: null, version: 1, attachments: [] },
+      { id: 'car', code: 'C01', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C01', platform: 'Instagram', caption: 'L', publish_date: null, publish_mode: 'agora', version: 1, attachments: [] },
     ] });
     deps.materials = async () => [{ item_id: ITEM_ID, notion_url: 'https://playbook.notion.site/r03', keyword: 'CURSOR' }];
     const res = await call(deps, { action: 'list_approved' });

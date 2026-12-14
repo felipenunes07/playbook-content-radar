@@ -168,10 +168,13 @@ function deps(keys: Array<[string, string]>): InboxDeps {
     async listApproved(limit) {
       const { data, error } = await client
         .from('content_production_items')
-        .select('id, code, content_kind, origin_bot, title, platform, caption, publish_date, publish_time, version, attachments, cover_path')
+        .select('id, code, content_kind, origin_bot, title, platform, caption, publish_date, publish_time, publish_mode, version, attachments, cover_path')
         .eq('status', 'Aprovado')
         .not('code', 'is', null)
-        .neq('content_kind', 'roteiro')
+        .not('content_kind', 'in', '(roteiro,post_linkedin,post_linkedin_fundo)')
+        // Aprovado sem escolha não ocupa o limite (a regra completa está em readyToPost).
+        .or('content_kind.eq.video_longo,publish_mode.not.is.null,and(content_kind.eq.reels_editado,publish_date.not.is.null)')
+        .order('publish_mode', { ascending: false, nullsFirst: false }) // 'agora' antes de 'agendar'
         .order('publish_date', { ascending: true, nullsFirst: false })
         .order('created_at', { ascending: true })
         .limit(limit);

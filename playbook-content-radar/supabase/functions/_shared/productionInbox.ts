@@ -24,6 +24,24 @@ export const REPOS_BOT = 'Repositórios da Semana';
 export const CONTENT_KINDS = ['roteiro', 'reels_editado', 'reels_avatar', 'carrossel', 'post_tweet', 'video_longo', 'post_linkedin', 'post_linkedin_fundo'] as const;
 export type ContentKind = typeof CONTENT_KINDS[number];
 
+/**
+ * Posts que o time manda para o ar pelo hub, com Publicar agora ou Agendar. Sem
+ * essa escolha (publish_mode), nada sai. O Reels editado tem regra própria (dia,
+ * material e DM), e o Repositórios da Semana posta sozinho na comunidade.
+ */
+export const HUB_POST_KINDS: readonly string[] = ['post_tweet', 'carrossel', 'reels_avatar'];
+export const isHubPost = (item: { content_kind?: string | null; origin_bot?: string | null }) =>
+  HUB_POST_KINDS.includes(item.content_kind ?? '') && item.origin_bot !== REPOS_BOT;
+/** Não passam pelo Social Media: roteiro é só texto e o LinkedIn o Victor publica. */
+const NOT_LISTED_KINDS: readonly string[] = ['roteiro', 'post_linkedin', 'post_linkedin_fundo'];
+
+/** Aprovado que já pode ir para o Social Media (o material do Reels é conferido depois). */
+function readyToPost(item: ApprovedItem): boolean {
+  if (item.origin_bot === REPOS_BOT || NOT_LISTED_KINDS.includes(item.content_kind)) return false;
+  if (isHubPost(item)) return Boolean(item.publish_mode);
+  return item.content_kind !== 'reels_editado' || Boolean(item.publish_date);
+}
+
 export const MIME_EXT: Record<string, string> = {
   'video/mp4': 'mp4',
   'image/jpeg': 'jpg',
@@ -738,6 +756,8 @@ export type ApprovedItem = {
   publish_date: string | null;
   /** Hora do post (HH:MM, Brasília) escolhida no hub; null = o bot usa 11h. */
   publish_time?: string | null;
+  /** Escolha do time: 'agora' (publicar já) ou 'agendar' (no dia e hora acima). */
+  publish_mode?: 'agendar' | 'agora' | null;
   version: number;
   attachments: unknown[];
   cover_path?: string | null;
@@ -1139,11 +1159,9 @@ export async function handleInbox(
       }
 
       case 'list_approved': {
-        // Roteiro é só texto: aprovado, vira Reels ou carrossel, não post.
-        // Reels só sai com o dia escolhido no hub: quem decide o dia é o time, não o bot.
-        // Repositórios da Semana também não: o bot dele posta na comunidade, não o Social Media.
-        const approved = (await deps.listApproved(req.limit))
-          .filter((i) => i.content_kind !== 'roteiro' && i.origin_bot !== REPOS_BOT && (i.content_kind !== 'reels_editado' || i.publish_date));
+        // Quem decide quando sai é o time, não o bot: post só com Publicar agora ou
+        // Agendar escolhido no hub, Reels editado só com o dia escolhido.
+        const approved = (await deps.listApproved(req.limit)).filter(readyToPost);
         // Vídeo do Reels só sai para agendar com o material do Instagram Magnet pronto.
         const mats = deps.materials ? await deps.materials(approved.map((i) => i.id)) : null;
         const matOf = (id: string) => mats?.find((m) => m.item_id === id) ?? null;
@@ -1166,6 +1184,7 @@ export async function handleInbox(
               caption: i.caption,
               publish_date: i.publish_date,
               publish_time: i.publish_time ?? null,
+              publish_mode: i.content_kind === 'reels_editado' ? 'agendar' : i.publish_mode ?? null,
               cover_path: postMedia(i.attachments ?? [], i.cover_path)[0]?.role === 'cover' ? i.cover_path : null,
               media: mediaWithUrls(postMedia(i.attachments ?? [], i.cover_path), signed),
               ...(mats ? { material: matOf(i.id) ? { notion_url: matOf(i.id)!.notion_url, keyword: matOf(i.id)!.keyword } : null } : {}),

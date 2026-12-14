@@ -20,6 +20,9 @@ export const LINKEDIN_FUNNEL_KIND = 'post_linkedin_fundo';
 /** Todo post de LinkedIn feito por bot: mesma tela de revisão, cada tipo na sua página. */
 /** Bot do vídeo longo semanal com repositórios: página própria (Repositórios da Semana), fora da Revisão dos bots. */
 export const REPOS_BOT = 'Repositórios da Semana';
+/** Posts que o time publica ou agenda pelo hub (os mesmos HUB_POST_KINDS do servidor). O Reels editado tem o bloco Material. */
+export const HUB_POST_KINDS = ['post_tweet', 'carrossel', 'reels_avatar'];
+export const isHubPost = (item) => HUB_POST_KINDS.includes(item?.content_kind) && item?.origin_bot !== REPOS_BOT;
 export const isLinkedinKind = (kind) => kind === LINKEDIN_KIND || kind === LINKEDIN_FUNNEL_KIND;
 
 export const kindLabel = (kind) => KIND_LABELS[kind] || kind || 'Conteúdo';
@@ -515,6 +518,21 @@ export function airLabel(card) {
   return slot.time ? `${week}, ${dm} às ${slot.time}` : `${week}, ${dm}`;
 }
 
+/** Dia e hora de Brasília que já passaram. */
+export function slotPassed(day, time, now = new Date()) {
+  if (!day || !time) return false;
+  return new Date(`${day}T${time.slice(0, 5)}:00-03:00`) <= now;
+}
+
+/** A etiqueta do cartão: quando vai ao ar, ou o que falta para o post aprovado sair. */
+export function airTag(card) {
+  if (card?.status === 'Agendado') { const when = airLabel(card); return when && { text: `Vai ao ar ${when}`, tone: 'ok' }; }
+  if (card?.status !== 'Aprovado' || !isHubPost(card)) return null;
+  if (card.publish_mode === 'agora') return { text: 'Mandado publicar agora', tone: 'wait' };
+  if (card.publish_mode === 'agendar') return { text: `Agendando para ${airLabel(card)}`, tone: 'wait' };
+  return { text: 'Falta escolher quando publicar', tone: 'todo' };
+}
+
 /** Semanas do mês (segunda a domingo); fora do mês fica null. month: 0 a 11. */
 export function monthGrid(year, month) {
   const days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
@@ -592,6 +610,10 @@ export function nextStep(item) {
       return `Esperando ${bot} ler o ajuste`;
     case 'Aprovado':
       if (isLinkedinKind(item.content_kind)) return 'Pronto para postar no LinkedIn';
+      if (isHubPost(item)) {
+        if (item.publish_mode === 'agora') return 'Esperando o Social Media publicar';
+        if (item.publish_mode !== 'agendar') return 'Falta escolher: Publicar agora ou Agendar';
+      }
       return item.content_kind === 'roteiro' ? null : 'Esperando o Social Media agendar';
     case 'Agendado': return 'Esperando publicar';
     default: return null;
@@ -611,6 +633,9 @@ export function decisionToast(decision, item, when = new Date(), notified = null
     if (decision === 'approve') return `${code}Aprovado às ${at}. Pronto para postar: copie a copy e baixe o GIF aqui mesmo.`;
     if (decision === 'adjust' && now(bot)) return `${code}Ajuste enviado às ${at}. O ${bot} foi avisado agora e vai refazer; a versão nova aparece aqui.`;
     if (decision === 'reject' && now(bot)) return `${code}Reprovado às ${at}. O ${bot} foi avisado agora e guarda o motivo para os próximos.`;
+  }
+  if (decision === 'approve' && isHubPost(item)) {
+    return `${code}Aprovado às ${at}. Agora escolha: Publicar agora ou Agendar. Nada sai sem isso.`;
   }
   if (decision === 'adjust' && now('Showrunner')) {
     const who = bot === 'Showrunner' ? 'já vai refazer' : `passa para o ${bot} refazer`;

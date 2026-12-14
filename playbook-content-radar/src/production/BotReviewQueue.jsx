@@ -12,7 +12,7 @@ import {
 import './ideaProduction.css';
 import './botReviewQueue.css';
 import {
-  airLabel, airSlot, monthGrid, DECIDABLE_STATUSES, DECISION_LABELS, EDIT_QUEUE, MATERIAL_QUEUE, NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MIMES, formatVideoTime, materialTrack, phaseHint, wordDiff, parseVideoTime, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
+  airLabel, airSlot, airTag, isHubPost, monthGrid, DECIDABLE_STATUSES, DECISION_LABELS, EDIT_QUEUE, MATERIAL_QUEUE, NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MIMES, formatVideoTime, materialTrack, phaseHint, wordDiff, parseVideoTime, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
@@ -20,6 +20,7 @@ import {
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
+import PostPublish, { SLOT_DEFAULT_TIME, SlotForm } from './PostPublish.jsx';
 import ReferenceForm from '../references/ReferenceForm.jsx';
 import LinkedinIcon from '../LinkedinIcon.jsx';
 import LinkedinReferences from './LinkedinReferences.jsx';
@@ -73,10 +74,10 @@ function ProgressBadge({ progress, status }) {
   );
 }
 
-// Agendado: quando vai ao ar, no lugar do "sem data".
+// Agendado: quando vai ao ar. Post aprovado: o que falta para sair.
 function AirLine({ card }) {
-  const when = card.status === 'Agendado' ? airLabel(card) : null;
-  return when ? <span className="brq-air"><CalendarDays size={12} /> Vai ao ar {when}</span> : null;
+  const tag = airTag(card);
+  return tag ? <span className={`brq-air is-${tag.tone}`}><CalendarDays size={12} /> {tag.text}</span> : null;
 }
 
 // Roteiro e vídeo editado são um conteúdo só: a faixa mostra a etapa
@@ -1770,9 +1771,6 @@ function DmPreview({ rule }) {
 }
 
 // Dia e hora do Reels: quem revisa escolhe aqui; só então o Social Media age.
-const SLOT_DEFAULT_TIME = '11:00';
-// Horários de 30 em 30 min: uma lista curta é mais fácil que o relógio do navegador.
-const SLOT_TIMES = Array.from({ length: 36 }, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
 function PublishSlot({ item, currentUser, api, run, busy, delivered, needed }) {
   const scheduled = item.status === 'Agendado';
   // Agendado sem dia no hub (o bot agendou antes do campo existir): o dia vem do agendamento, em Brasília.
@@ -1783,13 +1781,11 @@ function PublishSlot({ item, currentUser, api, run, busy, delivered, needed }) {
   const [canceling, setCanceling] = useState(false);
   const [date, setDate] = useState(savedDate);
   const [time, setTime] = useState(savedTime.slice(0, 5));
-  const times = SLOT_TIMES.includes(time) ? SLOT_TIMES : [...SLOT_TIMES, time].sort();
   const open = !savedDate || editing;
   const cancel = () => run(() => api.cancelPublishSlot({ id: item.id, reviewer: currentUser }),
     scheduled ? `Agendamento cancelado. O Social Media apaga o post do Zernio (avisado às ${clock(new Date())}).` : 'Dia apagado. O Reels fica aqui até você escolher outro.',
     'Agendamento cancelado no hub, mas o Social Media não respondeu agora. Use "Cobrar o Social Media".',
     () => { setCanceling(false); setDate(''); setTime(SLOT_DEFAULT_TIME); });
-  const today = new Date().toLocaleDateString('en-CA');
   const save = () => run(() => api.setPublishSlot({ id: item.id, reviewer: currentUser, publish_date: date, publish_time: time }),
     scheduled ? `Dia trocado. O Social Media tira o agendamento antigo do Zernio e agenda no dia novo (avisado às ${clock(new Date())}).`
       : delivered ? `Dia salvo. Social Media avisado às ${clock(new Date())}.` : 'Dia salvo. O Social Media começa quando o material chegar.',
@@ -1799,18 +1795,7 @@ function PublishSlot({ item, currentUser, api, run, busy, delivered, needed }) {
     <fieldset className={`brq-mat-slot${needed ? ' is-now' : ''}`} aria-label="Dia e hora do Reels">
       <span className="brq-mat-panel-label"><CalendarDays size={13} /> Dia e hora do Reels</span>
       {open ? (
-        <div className="brq-mat-slot-form">
-          <label><span>Dia</span><input type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)} aria-label="Dia" /></label>
-          <label><span>Hora</span>
-            <select value={time} onChange={(e) => setTime(e.target.value)} aria-label="Hora">
-              {times.map((t) => <option key={t} value={t}>{t}</option>)}
-            </select>
-          </label>
-          <button type="button" className="ipw-primary-action" disabled={busy || !date || !time} onClick={save}>
-            {busy ? <Loader2 size={14} className="brq-spin" /> : <Check size={14} />} Agendar
-          </button>
-          {editing && <button type="button" className="ipw-secondary-action" disabled={busy} onClick={() => setEditing(false)}>Voltar</button>}
-        </div>
+        <SlotForm date={date} setDate={setDate} time={time} setTime={setTime} busy={busy} onSave={save} onBack={editing ? () => setEditing(false) : null} />
       ) : (
         <div className="brq-mat-slot-saved">
           <strong>{scheduled ? 'Agendado para ' : ''}{airLabel({ publish_date: savedDate, publish_time: savedTime })}</strong>
@@ -2247,6 +2232,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const [resetNotice, setResetNotice] = useState(null);
   useEffect(() => { setResetAsking(false); setResetNotice(null); }, [id]);
   const latest = useRef(0);
+  const publishRef = useRef(null);
 
   const load = useCallback(async () => {
     const ticket = ++latest.current;
@@ -2287,6 +2273,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       setPinning(false);
       onDecided(decision, data.item, res?.notified);
       await load();
+      // Aprovado não é publicado: leva direto à escolha de quando sai.
+      if (decision === 'approve' && isHubPost(data.item)) publishRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
     } catch (err) {
       if (err?.code === 'version_conflict') {
         const fresh = await load();
@@ -2559,6 +2547,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const shownOld = byVersion.find((v) => !v.current && v.version === shownVersion) || null;
   // Fase Material: a tela fica só com o material, o vídeo e a legenda. Versões,
   // ajustes, linha do tempo e "voltar para edição" ficam recolhidos no fim.
+  // Post aprovado: publicar agora ou agendar. Publicado (menos LinkedIn, que tem a própria caixa): o link.
+  const showPublish = Boolean(item) && (item.status === 'Published' ? !isLinkedin : isHubPost(item) && ['Aprovado', 'Agendado'].includes(item.status));
   const materialPhase = Boolean(item && item.content_kind === RECORDING_KIND && 'material' in item && ['Aprovado', 'Agendado'].includes(item.status));
   const backButtons = (resetFor || reopenOn) && !resetAsking && !reopenAsking && (
     <div className="brq-reset-row">
@@ -2641,6 +2631,9 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       {recordedRow && <div className="brq-recorded"><RecordedVideo row={recordedRow} /></div>}
       {materialPhase && (
         <div className="brq-mat-wrap"><MaterialBlock item={item} currentUser={currentUser} api={api} onChanged={load} /></div>
+      )}
+      {showPublish && (
+        <div className="brq-mat-wrap" ref={publishRef}><PostPublish key={item.id} item={item} currentUser={currentUser} api={api} onChanged={load} onStatus={onChanged} /></div>
       )}
       {item && revision && !materialPhase && (
         <div className="brq-revision-note" data-testid="revision-note">
@@ -2980,7 +2973,8 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   };
 
   const onDecided = (decision, item, notified) => {
-    setModalId(null);
+    // Post aprovado continua aberto: falta escolher quando publicar.
+    if (!(decision === 'approve' && isHubPost(item))) setModalId(null);
     setToast(decisionToast(decision, item, new Date(), notified));
     setNewsKey((k) => k + 1);
     load();

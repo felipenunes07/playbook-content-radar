@@ -6,7 +6,7 @@
 // logado no app como `reviewer`, e ele precisa estar em REVIEWERS.
 
 import {
-  BUCKET, CONTENT_KINDS, type EditNoteForBot, MAX_UPLOAD_BYTES, noteTime, notesForBot, REPOS_BOT, type SentNoteRow, type StoredObject, UPLOAD_URL_TTL_SECONDS,
+  BUCKET, CONTENT_KINDS, type EditNoteForBot, isHubPost, MAX_UPLOAD_BYTES, noteTime, notesForBot, REPOS_BOT, type SentNoteRow, type StoredObject, UPLOAD_URL_TTL_SECONDS,
 } from './productionInbox.ts';
 export { type EditNoteForBot, noteTime, notesForBot, REPOS_BOT, type SentNoteRow };
 import {
@@ -322,6 +322,7 @@ export type RoomRequest =
   | { action: 'request_schedule'; id: string; reviewer: string }
   | { action: 'set_publish_slot'; id: string; reviewer: string; publish_date: string; publish_time: string }
   | { action: 'cancel_publish_slot'; id: string; reviewer: string }
+  | { action: 'publish_now'; id: string; reviewer: string }
   | ({ action: 'set_result' } & ResultInput)
   | { action: 'edit_material'; id: string; reviewer: string; notion_url: string; keyword: string | null }
   | { action: 'add_edit_note'; item_id: string; version: number; at_seconds: number | null; comment: string; image_path: string | null; reviewer: string }
@@ -331,7 +332,7 @@ export type RoomRequest =
   | { action: 'news'; since: string }
   | ({ action: 'edit' } & EditInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'cancel_publish_slot', 'approve_dm', 'adjust_dm', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit', 'set_result'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'cancel_publish_slot', 'publish_now', 'approve_dm', 'adjust_dm', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit', 'set_result'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue'],
   get: ['id'],
@@ -350,6 +351,7 @@ const FIELDS: Record<string, string[]> = {
   request_schedule: ['id', 'reviewer'],
   set_publish_slot: ['id', 'reviewer', 'publish_date', 'publish_time'],
   cancel_publish_slot: ['id', 'reviewer'],
+  publish_now: ['id', 'reviewer'],
   edit_material: ['id', 'reviewer', 'notion_url', 'keyword'],
   add_edit_note: ['item_id', 'version', 'at_seconds', 'comment', 'image_path', 'reviewer'],
   edit_note_upload: ['item_id', 'mime', 'size', 'reviewer'],
@@ -524,7 +526,7 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     return { action, id: uuid(body.id), version: currentVersion(body.version), reviewer: reviewerOf(body) };
   }
 
-  if (action === 'reopen_edit' || action === 'request_material' || action === 'request_schedule' || action === 'cancel_publish_slot') {
+  if (action === 'reopen_edit' || action === 'request_material' || action === 'request_schedule' || action === 'cancel_publish_slot' || action === 'publish_now') {
     return { action, id: uuid(body.id), reviewer: reviewerOf(body) };
   }
 
@@ -687,6 +689,10 @@ export type ItemRow = {
   publish_date: string | null;
   /** Hora do post (HH:MM, Brasília), escolhida no hub junto com o dia. */
   publish_time?: string | null;
+  /** Escolha do time no hub: 'agendar', 'agora' ou null (ninguém escolheu, nada sai). */
+  publish_mode?: 'agendar' | 'agora' | null;
+  publish_chosen_by?: string | null;
+  publish_chosen_at?: string | null;
   created_at: string;
   updated_at?: string | null;
   parent_id: string | null;
@@ -748,9 +754,9 @@ export type FacetRow = { id?: string; status: string; content_kind: string | nul
 
 /** Colunas da lista: sem links; script e caption só viram o trecho do cartão. */
 export const LIST_COLUMNS =
-  'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, publish_time, scheduled_at, created_at, updated_at, parent_id, attachments, cover_path, script, caption, inspiration';
+  'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, publish_time, publish_mode, scheduled_at, created_at, updated_at, parent_id, attachments, cover_path, script, caption, inspiration';
 export const DETAIL_COLUMNS =
-  `${LIST_COLUMNS}, source_links, published_url, status_changed_at, caption_options, meta, conversations_opened`;
+  `${LIST_COLUMNS}, source_links, published_url, status_changed_at, caption_options, meta, conversations_opened, publish_chosen_by, publish_chosen_at`;
 
 const EXCERPT_MAX = 240;
 
@@ -896,6 +902,7 @@ export function toCard(item: ItemRow, coverUrl: string | null, reviewCount: numb
     publish_date: item.publish_date,
     // O calendário do Agendado e o "vai ao ar" do cartão.
     publish_time: item.publish_time ?? null,
+    publish_mode: item.publish_mode ?? null,
     scheduled_at: item.scheduled_at ?? null,
     created_at: item.created_at,
     updated_at: item.updated_at ?? null,
@@ -1008,6 +1015,9 @@ export type ApprovedPayload = {
   version: number;
   publish_date: string | null;
   cover_path: string | null;
+  /** Post escolhido no hub: 'agora' publica já; 'agendar' sai em publish_date/publish_time. */
+  publish_mode?: 'agendar' | 'agora' | null;
+  publish_time?: string | null;
 };
 
 type BotEvent = WebhookPayload | DecisionPayload | ApprovedPayload | MaterialPayload;
@@ -1200,6 +1210,8 @@ export type RoomDeps = {
   setResult?(input: ResultInput): Promise<ItemRow>;
   /** cancel_publish_slot: apaga o dia e tira de Agendado (RPC clear_publish_slot). */
   clearPublishSlot?(input: { id: string; reviewer: string }): Promise<ItemRow>;
+  /** publish_now: o time mandou publicar agora (RPC publish_now). */
+  publishNow?(input: { id: string; reviewer: string }): Promise<ItemRow>;
   /** reopen_edit: vídeo editado Aprovado volta para Aguardando Victor. */
   reopenEdit?(input: { id: string; reviewer: string }): Promise<ItemRow>;
   /** Ajustes de edição ainda não mandados da versão. */
@@ -1446,6 +1458,8 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
         creator: creatorOf(handles.find(Boolean) ?? ''),
         scheduled_at: item.scheduled_at ?? null,
         publish_time: item.publish_time ?? null,
+        publish_chosen_by: item.publish_chosen_by ?? null,
+        publish_chosen_at: item.publish_chosen_at ?? null,
         published_url: item.published_url ?? null,
         meta: isObj(item.meta) ? item.meta : {},
         conversations_opened: typeof item.conversations_opened === 'number' ? item.conversations_opened : null,
@@ -1459,6 +1473,8 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
             .filter((p) => p.bot === MATERIAL_BOT)
             .sort((a, b) => later(a.created_at, b.created_at))
             .map((p) => ({ status: p.status, message: p.message, created_at: p.created_at })),
+        } : {}),
+        ...(item.content_kind === RECORDING_KIND || isHubPost(item) ? {
           schedule_progress: progress
             .filter((p) => p.bot === SCHEDULING_BOT)
             .sort((a, b) => later(a.created_at, b.created_at))
@@ -1568,10 +1584,31 @@ function materialReadyPayload(item: ItemRow, material: MaterialRow): ApprovedPay
   return {
     type: APPROVED_EVENT, event: APPROVED_EVENT, timestamp: new Date().toISOString(), item_id: item.id, code: item.code,
     content_kind: item.content_kind, title: item.title, version: item.version, publish_date: item.publish_date,
-    publish_time: item.publish_time ?? null,
+    publish_time: item.publish_time ?? null, publish_mode: item.publish_date ? 'agendar' : null,
     cover_path: item.cover_path ?? null, notion_url: material.notion_url, keyword: material.keyword,
   } as unknown as ApprovedPayload;
 }
+
+/**
+ * Aviso ao Social Media de que o time escolheu quando o post sai. `reagendar`:
+ * já estava agendado, então o agendamento antigo sai do Zernio. `repetido`: o
+ * bot já tinha sido avisado, então ele confere o Zernio antes de agir.
+ */
+function chosenPayload(item: ItemRow, before: ItemRow | null): ApprovedPayload {
+  return {
+    type: APPROVED_EVENT, event: APPROVED_EVENT, timestamp: new Date().toISOString(), item_id: item.id, code: item.code,
+    content_kind: item.content_kind, title: item.title, version: item.version,
+    publish_mode: item.publish_mode ?? null, publish_date: item.publish_date, publish_time: item.publish_time ?? null,
+    cover_path: item.cover_path ?? null,
+    ...(before?.status === 'Agendado' ? { reagendar: true, scheduled_before: before.scheduled_at ?? null } : {}),
+    ...(before?.status === 'Aprovado' && before.publish_mode ? { repetido: true } : {}),
+  } as ApprovedPayload;
+}
+
+/** O que a tela precisa saber da escolha depois de gravar. */
+const chosenSlot = (item: ItemRow) => ({
+  publish_mode: item.publish_mode ?? null, publish_date: item.publish_date ?? null, publish_time: item.publish_time ?? null,
+});
 
 /** O histórico do material nunca derruba a ação: falhou, só avisa no log. */
 async function logMaterial(deps: RoomDeps, event: NewMaterialEvent) {
@@ -1669,7 +1706,9 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
   } else if (input.decision === 'approve' && saved.content_kind === RECORDING_KIND) {
     // Vídeo do Reels: antes de agendar, o Instagram Magnet monta o material.
     events.push([MATERIAL_BOT, await materialPayload(deps, saved, input.reviewer)]);
-  } else if (input.decision === 'approve' && !NOT_POSTED_KINDS.includes(saved.content_kind ?? '') && saved.origin_bot !== REPOS_BOT) {
+  } else if (input.decision === 'approve' && !NOT_POSTED_KINDS.includes(saved.content_kind ?? '') && saved.origin_bot !== REPOS_BOT && !isHubPost(saved)) {
+    // Post tweet, carrossel e Reels com avatar também não acordam aqui: o Social
+    // Media só é avisado quando o time escolhe Publicar agora ou Agendar.
     // Repositórios da Semana fica de fora: quem posta na comunidade é o bot dele.
     events.push([SCHEDULING_BOT, approvedPayload(saved, input)]);
   }
@@ -1929,7 +1968,11 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       } catch (error) {
         return reviewErrorToResponse(error, 'Não consegui salvar o dia');
       }
-      const slot = { publish_date: item.publish_date, publish_time: item.publish_time ?? null };
+      const slot = chosenSlot(item);
+      if (isHubPost(item)) {
+        const sent = await notifyBotWhy(deps, SCHEDULING_BOT, chosenPayload(item, before));
+        return { status: 200, body: { ...notifiedBody(sent), ...slot } };
+      }
       // Com o dia escolhido o Social Media começa: monta a DM ou, com ela ligada,
       // agenda. Sem material ainda, o dia fica guardado para quando ele chegar.
       const material = deps.getMaterial ? await deps.getMaterial(item.id) : null;
@@ -1937,6 +1980,18 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       const sent = await notifyBotWhy(deps, SCHEDULING_BOT, { ...materialReadyPayload(item, material), ...replaces } as ApprovedPayload);
       await logMaterial(deps, { item_id: item.id, kind: 'agendar', actor: req.reviewer, comment: `${req.publish_date} ${req.publish_time}`, notified: sent.ok, notify_error: sent.reason });
       return { status: 200, body: { ...notifiedBody(sent), ...slot } };
+    }
+    case 'publish_now': {
+      if (!deps.publishNow) return fail(501, 'Publicar agora pelo hub ainda não está ligado');
+      const before = await deps.getItem(req.id).catch(() => null);
+      let item: ItemRow;
+      try {
+        item = await deps.publishNow({ id: req.id, reviewer: req.reviewer });
+      } catch (error) {
+        return reviewErrorToResponse(error, 'Não consegui mandar publicar');
+      }
+      const sent = await notifyBotWhy(deps, SCHEDULING_BOT, chosenPayload(item, before));
+      return { status: 200, body: { ...notifiedBody(sent), ...chosenSlot(item) } };
     }
     case 'set_result': {
       if (!deps.setResult) return fail(501, 'Anotar o resultado pelo hub ainda não está ligado');
@@ -1957,19 +2012,26 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       } catch (error) {
         return reviewErrorToResponse(error, 'Não consegui cancelar o agendamento');
       }
-      const slot = { publish_date: null, publish_time: null };
+      const slot = { publish_mode: null, publish_date: null, publish_time: null };
+      const cancelled = {
+        type: CANCEL_EVENT, event: CANCEL_EVENT, timestamp: new Date().toISOString(), item_id: item.id, code: item.code,
+        content_kind: item.content_kind, title: item.title, scheduled_before: before?.scheduled_at ?? null,
+      } as unknown as ApprovedPayload;
+      if (isHubPost(item)) return { status: 200, body: { ...notifiedBody(await notifyBotWhy(deps, SCHEDULING_BOT, cancelled)), ...slot } };
       // Sem material o Social Media ainda não fez nada: não há o que apagar.
       const material = deps.getMaterial ? await deps.getMaterial(item.id) : null;
       if (!material) return { status: 200, body: { ok: true, ...slot } };
-      const sent = await notifyBotWhy(deps, SCHEDULING_BOT, {
-        type: CANCEL_EVENT, event: CANCEL_EVENT, timestamp: new Date().toISOString(), item_id: item.id, code: item.code,
-        content_kind: item.content_kind, title: item.title, scheduled_before: before?.scheduled_at ?? null,
-      } as unknown as ApprovedPayload);
+      const sent = await notifyBotWhy(deps, SCHEDULING_BOT, cancelled);
       await logMaterial(deps, { item_id: item.id, kind: 'agendar', actor: req.reviewer, comment: 'cancelado', notified: sent.ok, notify_error: sent.reason });
       return { status: 200, body: { ...notifiedBody(sent), ...slot } };
     }
     case 'request_schedule': {
       const item = await deps.getItem(req.id);
+      if (item && isHubPost(item)) {
+        // "Avisar de novo" do post: só com a escolha feita e ainda sem agendar.
+        if (item.status !== 'Aprovado' || !item.publish_mode) return fail(409, 'Escolha antes quando publicar: Publicar agora ou Agendar', 'status_locked');
+        return { status: 200, body: notifiedBody(await notifyBotWhy(deps, SCHEDULING_BOT, chosenPayload(item, item))) };
+      }
       const bad = materialItemError(item, false);
       if (bad) return bad;
       const material = deps.getMaterial ? await deps.getMaterial(item!.id) : null;

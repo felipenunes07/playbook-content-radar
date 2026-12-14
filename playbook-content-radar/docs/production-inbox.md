@@ -454,12 +454,22 @@ No cartão, o Victor aprova a DM ou pede mudança. A production-room acorda o So
 
 Quando um aviso do material não chega ao bot, o hub grava o motivo no histórico (`notify_error`). O motivo pode ser "HTTP 409: …", "O bot não respondeu em 20 s", "Falha de rede" ou "O hub não tem a rotina de webhook deste bot". O cartão mostra o motivo no aviso vermelho e no histórico.
 
-### Ação `list_approved`: o que está pronto para agendar
+### Ação `list_approved`: o que está pronto para publicar ou agendar
+
+Post (`post_tweet`, `carrossel`, `reels_avatar`) só aparece aqui depois que o time escolhe no hub **Publicar agora** ou **Agendar**. O campo `publish_mode` diz qual dos dois:
+
+| `publish_mode` | O que fazer | `publish_date` / `publish_time` |
+|---|---|---|
+| `agora` | publicar já e chamar `mark_published` com o link. Não passa por `mark_scheduled` | `null` |
+| `agendar` | agendar no Zernio nesse dia e minuto e chamar `mark_scheduled` | sempre preenchidos |
+| `null` | só vídeo longo, que segue a regra antiga | data sugerida, se houver |
+
+Os `agora` vêm primeiro na lista. Aprovado sem escolha **não** aparece. LinkedIn também não: o Victor publica.
 
 Vídeo editado (`reels_editado`) só aparece aqui com o material pronto **e o dia escolhido no hub** (`publish_date`), e cada item traz `material: { notion_url, keyword }` (null nos outros tipos). O dia e a hora são escolhidos por quem revisa, no cartão do Material; o bot nunca escolhe o dia.
 
 
-Para o Social Media | Instagram. Devolve os itens com status **Aprovado**, por data sugerida (`publish_date`; sem data por último).
+Para o Social Media | Instagram. Devolve os itens com status **Aprovado** e escolha feita, por data (`publish_date`; sem data por último).
 
 | Campo | Regra |
 |---|---|
@@ -476,7 +486,8 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
   "items": [
     { "id": "…", "code": "R03", "content_kind": "reels_editado", "origin_bot": "Reels Editor", "version": 2,
       "title": "R03 - O que muda no Cursor 3", "platform": "Instagram",
-      "caption": "Legenda aprovada", "publish_date": "2026-12-10", "publish_time": "11:00", "cover_path": null,
+      "caption": "Legenda aprovada", "publish_date": "2026-12-10", "publish_time": "11:00",
+      "publish_mode": "agendar", "cover_path": null,
       "media": [
         { "kind": "video", "provider": "storage", "order": 0, "mime": "video/mp4", "width": 1080, "height": 1920,
           "duration_s": 44.8, "url": "https://…/storage/v1/object/sign/bot-deliveries/items/…?token=…",
@@ -495,9 +506,11 @@ Leva o item de **Aprovado** para **Agendado** e grava o horário. Também serve 
 
 Reels (`reels_editado`) só é aceito no dia escolhido no hub: sem dia, ou com `scheduled_at` em outro dia (no horário de Brasília), o hub devolve 409 com o motivo.
 
-Se o time trocar no hub o dia de um Reels já Agendado, ele volta para **Aprovado** com o dia novo, e o aviso `aprovado_para_agendar` chega com `reagendar: true` e `scheduled_before` (o horário antigo). O Social Media apaga o agendamento antigo no Zernio e agenda no dia novo.
+Post (`post_tweet`, `carrossel`, `reels_avatar`): só é aceito com **Agendar** escolhido e `scheduled_at` no **dia e minuto exatos** do hub. Sem escolha, com "Publicar agora" ou em outro horário, o hub devolve 409 com o motivo.
 
-Se o time cancelar o agendamento no hub ("Cancelar agendamento" no cartão do Material), o Reels volta para **Aprovado** sem dia, e o Social Media recebe `cancelar_agendamento` com `scheduled_before`: apaga o post no Zernio e não agenda de novo.
+Se o time trocar no hub o dia de um Reels ou post já Agendado, ele volta para **Aprovado** com o dia novo, e o aviso `aprovado_para_agendar` chega com `reagendar: true` e `scheduled_before` (o horário antigo). O Social Media apaga o agendamento antigo no Zernio e agenda no dia novo.
+
+Se o time cancelar o agendamento no hub ("Cancelar agendamento"), o item volta para **Aprovado** sem dia, e o Social Media recebe `cancelar_agendamento` com `scheduled_before`: apaga o post no Zernio e não agenda de novo.
 
 | Campo | Regra |
 |---|---|
@@ -638,8 +651,8 @@ Como ler:
 1. O Victor pede ajuste → a Sala acorda o Showrunner na hora. Ele lê o `feed`, chama `lessons` e refaz (roteiro) ou repassa ao bot dono do item com o comentário e as regras que já existem.
 2. O bot refaz e reenvia → versão 2, Aguardando Victor.
 3. O Victor aprova → o item fica **Aprovado**, o `feed` mostra `approve` e a Sala acorda o Social Media na hora.
-4. O Social Media chama `list_approved`, baixa as mídias pelos links e agenda no Zernio.
-5. `mark_scheduled` com o horário → **Agendado**.
+4. Post: o Victor (ou o Felipe) escolhe no hub **Publicar agora** ou **Agendar**. Só então a Sala acorda o Social Media. Sem escolha, nada sai.
+5. O Social Media chama `list_approved` e baixa as mídias pelos links. `agendar`: agenda no Zernio e chama `mark_scheduled` → **Agendado**. `agora`: publica e vai direto ao passo 6.
 6. Quando o post vai ao ar, `mark_published` com o link → **Published**.
 
 ## Fluxo completo: pedido do Victor a partir do roteiro
@@ -703,7 +716,11 @@ Quando o Victor (ou o Felipe) decide um item na tela, a `production-room` grava 
 | Decisão | Quem acorda | `event` |
 |---|---|---|
 | Qualquer uma (aprovar, ajustar, reprovar) | Showrunner | `decisao_do_victor` |
-| Aprovar um post (tudo menos roteiro) | Social Media | `aprovado_para_agendar` |
+| Aprovar um vídeo longo | Social Media | `aprovado_para_agendar` |
+| Escolher **Publicar agora** ou **Agendar** num post aprovado | Social Media | `aprovado_para_agendar`, com `publish_mode` |
+| Cancelar a escolha ou o agendamento | Social Media | `cancelar_agendamento` |
+
+Aprovar um post (`post_tweet`, `carrossel`, `reels_avatar`) não acorda mais o Social Media: falta a escolha.
 
 Mesmas regras do aviso de pedido: um POST assinado, até 20 s, sem nova tentativa. Aviso que falha **não** desfaz a decisão: o bot vê na próxima leitura. A tela diz quem foi avisado na hora (ex.: "O Social Media foi avisado agora e vai agendar no Zernio").
 
@@ -718,9 +735,14 @@ Corpo para o Showrunner:
 Corpo para o Social Media:
 
 ```json
-{ "event": "aprovado_para_agendar", "item_id": "…", "code": "R03", "content_kind": "reels_editado",
-  "title": "R03 - O que muda no Cursor 3", "version": 2, "publish_date": "2026-12-10", "cover_path": null }
+{ "event": "aprovado_para_agendar", "item_id": "…", "code": "T08", "content_kind": "post_tweet",
+  "title": "T08 - Prompt bom é processo bom", "version": 1,
+  "publish_mode": "agendar", "publish_date": "2026-12-10", "publish_time": "11:00", "cover_path": null }
 ```
+
+- `publish_mode: "agora"` vem com dia e hora `null`.
+- `reagendar: true` e `scheduled_before`: o post já estava agendado. Apague o agendamento antigo no Zernio antes de agendar ou publicar.
+- `repetido: true`: alguém clicou em "Avisar de novo" ou mudou a escolha. Antes de publicar, confira se o post já não foi ao ar.
 
 O aviso é pequeno de propósito: o Showrunner lê a decisão pelo `feed`, e o Social Media lê a mídia pelo `list_approved`.
 
@@ -857,8 +879,13 @@ Se event for "aprovado_para_agendar":
    Se o aviso vier com reagendar: true, o time trocou no hub o dia de um Reels que já estava agendado:
    primeiro apague no Zernio o agendamento antigo desse Reels (o de scheduled_before), depois agende no
    dia novo e chame mark_scheduled. Nunca deixe os dois agendados.
-   Item sem material (carrossel, post): agende no Zernio SOMENTE na @victor.baggio.ai, com o account_id
-   da sua descrição e a legenda de caption. Depois chame mark_scheduled com data e hora com fuso.
+   Post sem material (post_tweet, carrossel, reels_avatar): siga o publish_mode, SOMENTE na
+   @victor.baggio.ai, com o account_id da sua descrição e a legenda de caption.
+   - "agendar": agende no Zernio no publish_date e publish_time exatos e chame mark_scheduled com o
+     mesmo dia e minuto, com fuso (-03:00). O hub recusa outro horário.
+   - "agora": confira no Zernio se o post ainda não saiu, publique já e chame mark_published com o link.
+     Não chame mark_scheduled. Se vier reagendar: true, apague antes o agendamento de scheduled_before.
+   Nunca publique nem agende post que não está no list_approved.
 4. Reels com material ("comenta PALAVRA"): NÃO agende ainda. Monte a regra no Gaio:
    - use o workflow da palavra que já existe em gaio-regras-comente.md; se não existir, crie;
    - gatilho: comentário que contém material.keyword;
@@ -901,7 +928,7 @@ status "bloqueado" e o motivo (até 280 caracteres). O Victor vê no cartão.
 Relatório curto no chat: o que montou, o que ligou, o que agendou e para quando.
 
 Se event for "cancelar_agendamento":
-O time cancelou no hub o agendamento desse Reels (code e content_kind no corpo). Apague no Zernio o
+O time cancelou no hub a escolha ou o agendamento desse Reels ou post (code e content_kind no corpo). Apague no Zernio o
 agendamento dele, se existir (o de scheduled_before), na @victor.baggio.ai. Não agende de novo, não chame
 mark_scheduled e não mexa na DM do Gaio. Quando o time escolher outro dia, chega um aprovado_para_agendar.
 ```

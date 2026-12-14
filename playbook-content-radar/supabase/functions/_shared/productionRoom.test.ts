@@ -608,6 +608,82 @@ describe('handleRoom', () => {
       expect(sent(deps, URL_SOC)).toHaveLength(0);
     });
 
+    describe('post tweet, carrossel e Reels com avatar: Publicar agora ou Agendar', () => {
+      const post = (over: Partial<ItemRow> = {}) => row({ content_kind: 'carrossel', code: 'C01', status: 'Aprovado', publish_date: null, publish_time: null, publish_mode: null, cover_path: 'items/x/capa.png', ...over });
+      const base = (antes: ItemRow, over: Record<string, unknown> = {}) => fakeDeps({ webhooks: hooks, addMaterialEvent: vi.fn(async () => undefined), getItem: vi.fn(async () => antes), ...over });
+      const marcado = post({ publish_mode: 'agendar', publish_date: '2026-12-20', publish_time: '09:30' });
+      const agendar = (deps: any) => call({ action: 'set_publish_slot', id: ID, reviewer: 'Felipe', publish_date: '2026-12-20', publish_time: '09:30' }, deps);
+
+      it('Agendar: grava e avisa o Social Media com o dia e a hora, sem pedir material', async () => {
+        const deps = base(post(), { setPublishSlot: vi.fn(async () => marcado) });
+        expect(await agendar(deps)).toMatchObject({ status: 200, body: { ok: true, notified: true, publish_mode: 'agendar', publish_date: '2026-12-20', publish_time: '09:30' } });
+        expect(sent(deps, URL_SOC)).toEqual([{
+          type: 'aprovado_para_agendar', event: 'aprovado_para_agendar', timestamp: expect.any(String), item_id: ID, code: 'C01', content_kind: 'carrossel',
+          title: 'R03 reels', version: 2, publish_mode: 'agendar', publish_date: '2026-12-20', publish_time: '09:30', cover_path: 'items/x/capa.png',
+        }]);
+        expect((deps as any).addMaterialEvent).not.toHaveBeenCalled();
+      });
+
+      it('Publicar agora: grava e avisa com publish_mode agora', async () => {
+        const publishNow = vi.fn(async () => post({ publish_mode: 'agora' }));
+        const deps = base(post(), { publishNow });
+        expect(await call({ action: 'publish_now', id: ID, reviewer: 'Victor' }, deps)).toMatchObject({ status: 200, body: { ok: true, notified: true, publish_mode: 'agora', publish_date: null } });
+        expect(publishNow).toHaveBeenCalledWith({ id: ID, reviewer: 'Victor' });
+        const [aviso] = sent(deps, URL_SOC) as any[];
+        expect(aviso).toMatchObject({ event: 'aprovado_para_agendar', publish_mode: 'agora', publish_date: null, publish_time: null });
+        expect(aviso).not.toHaveProperty('repetido');
+        expect(aviso).not.toHaveProperty('reagendar');
+      });
+
+      it('trocar o que já estava Agendado manda reagendar; mudar de ideia antes disso manda repetido', async () => {
+        const agendado = post({ status: 'Agendado', publish_mode: 'agendar', scheduled_at: '2026-12-18T14:00:00+00:00' });
+        const a = base(agendado, { setPublishSlot: vi.fn(async () => marcado) });
+        await agendar(a);
+        expect(sent(a, URL_SOC)[0]).toMatchObject({ reagendar: true, scheduled_before: '2026-12-18T14:00:00+00:00' });
+        const b = base(agendado, { publishNow: vi.fn(async () => post({ publish_mode: 'agora' })) });
+        await call({ action: 'publish_now', id: ID, reviewer: 'Felipe' }, b);
+        expect(sent(b, URL_SOC)[0]).toMatchObject({ publish_mode: 'agora', reagendar: true });
+        const c = base(marcado, { publishNow: vi.fn(async () => post({ publish_mode: 'agora' })) });
+        await call({ action: 'publish_now', id: ID, reviewer: 'Felipe' }, c);
+        expect(sent(c, URL_SOC)[0]).toMatchObject({ publish_mode: 'agora', repetido: true });
+      });
+
+      it('cancelar: limpa a escolha e avisa o Social Media', async () => {
+        const deps = base(post({ status: 'Agendado', publish_mode: 'agendar', scheduled_at: '2026-12-18T14:00:00+00:00' }), { clearPublishSlot: vi.fn(async () => post()) });
+        expect(await call({ action: 'cancel_publish_slot', id: ID, reviewer: 'Felipe' }, deps)).toMatchObject({ status: 200, body: { ok: true, notified: true, publish_mode: null, publish_date: null } });
+        expect(sent(deps, URL_SOC)[0]).toMatchObject({ event: 'cancelar_agendamento', code: 'C01', content_kind: 'carrossel', scheduled_before: '2026-12-18T14:00:00+00:00' });
+      });
+
+      it('Avisar de novo só vale com a escolha feita', async () => {
+        const sem = base(post());
+        expect((await call({ action: 'request_schedule', id: ID, reviewer: 'Felipe' }, sem)).status).toBe(409);
+        expect(sent(sem, URL_SOC)).toEqual([]);
+        const com = base(marcado);
+        expect(await call({ action: 'request_schedule', id: ID, reviewer: 'Felipe' }, com)).toMatchObject({ status: 200, body: { notified: true } });
+        expect(sent(com, URL_SOC)[0]).toMatchObject({ publish_mode: 'agendar', repetido: true });
+      });
+
+      it('aviso que falha não desfaz a escolha; erro do banco chega na tela', async () => {
+        const semGancho = fakeDeps({ webhooks: {}, getItem: vi.fn(async () => post()), publishNow: vi.fn(async () => post({ publish_mode: 'agora' })) });
+        const r = await call({ action: 'publish_now', id: ID, reviewer: 'Felipe' }, semGancho);
+        expect(r).toMatchObject({ status: 200, body: { ok: true, notified: false, publish_mode: 'agora' } });
+        expect(r.body.notify_error).toEqual(expect.any(String));
+        const travado = base(post(), { publishNow: vi.fn(async () => { throw Object.assign(new Error('o C01 está Published; só dá para publicar conteúdo aprovado ou agendado'), { code: '55000' }); }) });
+        expect(await call({ action: 'publish_now', id: ID, reviewer: 'Felipe' }, travado)).toMatchObject({ status: 409, body: { code: 'status_locked' } });
+        expect((await call({ action: 'publish_now', id: ID, reviewer: 'Fulano' }, base(post()))).status).toBeGreaterThanOrEqual(400);
+        expect((await call({ action: 'publish_now', id: ID, reviewer: 'Felipe' }, base(post()))).status).toBe(501);
+      });
+
+      it('get: traz a escolha, quem fez e o andamento do Social Media', async () => {
+        const deps = base(post({ publish_mode: 'agora', publish_chosen_by: 'Felipe', publish_chosen_at: '2026-12-14T15:00:00Z' }), {
+          getProgress: vi.fn(async () => [{ item_id: ID, version: 2, bot: 'Social Media', status: 'recebido', message: null, created_at: '2026-12-14T15:01:00Z' }]),
+        });
+        const res = await call({ action: 'get', id: ID }, deps);
+        expect(res.body.item).toMatchObject({ publish_mode: 'agora', publish_chosen_by: 'Felipe', publish_chosen_at: '2026-12-14T15:00:00Z', schedule_progress: [{ status: 'recebido' }] });
+        expect(res.body.item).not.toHaveProperty('material');
+      });
+    });
+
     it('toCard: o cartão traz quando vai ao ar (calendário do Agendado)', () => {
       const card = toCard(row({ status: 'Agendado', publish_date: '2026-12-11', publish_time: '11:00', scheduled_at: '2026-12-11T14:00:00+00:00' }), null, 0);
       expect(card).toMatchObject({ publish_date: '2026-12-11', publish_time: '11:00', scheduled_at: '2026-12-11T14:00:00+00:00' });
@@ -1308,15 +1384,22 @@ describe('aviso ao bot (rotina de webhook)', () => {
       semSegredos(JSON.stringify(res));
     });
 
-    it('aprovar um post: acorda o Showrunner e o Social Media, que vai agendar', async () => {
-      const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => row({ content_kind: 'carrossel', status: 'Aprovado', cover_path: 'items/x/capa2.png' } as Partial<ItemRow>)) });
+    it.each(['post_tweet', 'carrossel', 'reels_avatar'])('aprovar %s: acorda só o Showrunner; o Social Media espera o time escolher quando sai', async (kind) => {
+      const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => row({ content_kind: kind, status: 'Aprovado' })) });
+      const res = await decidir(deps, { decision: 'approve', comment: null });
+      expect(res.body.notified).toEqual({ Showrunner: true });
+      expect(posts(deps).some((p: any) => p.url === URL_SOCIAL)).toBe(false);
+    });
+
+    it('aprovar um vídeo longo: acorda o Showrunner e o Social Media, que vai agendar', async () => {
+      const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => row({ content_kind: 'video_longo', status: 'Aprovado', cover_path: 'items/x/capa2.png' } as Partial<ItemRow>)) });
       const res = await decidir(deps, { decision: 'approve', comment: null, cover_path: 'items/x/capa2.png' });
       expect(res.body.notified).toEqual({ Showrunner: true, 'Social Media': true });
       const social = posts(deps).find((p: any) => p.url === URL_SOCIAL);
       await assinado(social.init, KEY_SOCIAL);
       expect(social.body).toEqual({
         type: 'aprovado_para_agendar', timestamp: expect.any(String), event: 'aprovado_para_agendar', item_id: ID, code: 'R03',
-        content_kind: 'carrossel', title: 'R03 reels', version: 2, publish_date: '2026-12-10', cover_path: 'items/x/capa2.png',
+        content_kind: 'video_longo', title: 'R03 reels', version: 2, publish_date: '2026-12-10', cover_path: 'items/x/capa2.png',
       });
       expect(posts(deps).find((p: any) => p.url === URL_SHOW).body).toMatchObject({ decision: 'approve', comment: null });
     });

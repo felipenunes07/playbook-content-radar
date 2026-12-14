@@ -79,6 +79,9 @@ const ids = {
   fundo2: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaf2',
   fundoPub: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaf0',
   agendado: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
+  postAprovado: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2',
+  postAgendado: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3',
+  postPublicado: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4',
 };
 
 const ago = (h) => new Date(Date.now() - h * 3600_000).toISOString();
@@ -250,6 +253,18 @@ function seed() {
       script: null, caption: 'IA não substitui dev. Substitui quem não usa IA.', source_links: [], inspiration: [],
       attachments: [stored('items/t07/v1/1.png', slide(6, 1, 'Tweet '), { kind: 'image', mime: 'image/png', order: 0 })],
     },
+    // Os três momentos do post depois de aprovado: sem escolha, agendado e no ar.
+    ...[
+      { id: ids.postAprovado, code: 'T08', title: 'T08 - "Prompt bom é processo bom"', status: 'Aprovado', n: 1 },
+      { id: ids.postAgendado, code: 'T09', title: 'T09 - "Comece pelo gargalo"', status: 'Agendado', n: 2,
+        publish_mode: 'agendar', publish_date: slot.day, publish_time: '11:00', scheduled_at: slot.at, publish_chosen_by: 'Victor', publish_chosen_at: ago(5) },
+      { id: ids.postPublicado, code: 'T06', title: 'T06 - "Automação não conserta bagunça"', status: 'Published', n: 3,
+        publish_mode: 'agora', publish_chosen_by: 'Felipe', publish_chosen_at: ago(27), published_url: 'https://www.instagram.com/p/exemplo/' },
+    ].map(({ n, ...post }) => ({
+      content_kind: 'post_tweet', origin_bot: 'Carrossel Twitter', platform: 'Instagram', version: 1, publish_date: null, publish_time: null,
+      created_at: ago(30 + n), updated_at: ago(4 + n), parent_id: null, script: null, caption: post.title.split(' - ')[1], source_links: [], inspiration: [],
+      attachments: [stored(`items/${post.code}/v1/1.png`, slide(n, 1, 'Tweet '), { kind: 'image', mime: 'image/png', order: 0 })], ...post,
+    })),
   ];
   const versions = [{
     item_id: ids.transacional2, version: 1, created_by: 'Post LinkedIn', created_at: ago(28),
@@ -379,21 +394,24 @@ export function createDemoRoomApi() {
       db.materialEvents.push({ item_id: id, kind: 'editado', actor: reviewer, comment: null, notion_url, keyword: kw, notified: null, created_at: new Date().toISOString() });
       return db.materials[id];
     },
-    async setPublishSlot({ id, publish_date: date, publish_time: time }) {
+    // Mesmas regras da migração 20261214120000.
+    async setPublishSlot({ id, reviewer, publish_date: date, publish_time: time }) {
       const item = db.items.find((i) => i.id === id);
       if (!item) throw dbError('P0002', 'item não existe');
       if (!['Aprovado', 'Agendado'].includes(item.status)) throw dbError('55000', `o ${item.code} está ${item.status}; o dia já foi marcado`);
-      item.publish_date = date;
-      item.publish_time = time;
-      item.status = 'Aprovado';
-      item.scheduled_at = null;
-      return item;
+      return Object.assign(item, { publish_date: date, publish_time: time, status: 'Aprovado', scheduled_at: null, publish_mode: 'agendar', publish_chosen_by: reviewer, publish_chosen_at: new Date().toISOString() });
+    },
+    async publishNow({ id, reviewer }) {
+      const item = db.items.find((i) => i.id === id);
+      if (!item) throw dbError('P0002', 'item não existe');
+      if (!['Aprovado', 'Agendado'].includes(item.status)) throw dbError('55000', `o ${item.code} está ${item.status}`);
+      return Object.assign(item, { publish_date: null, publish_time: null, status: 'Aprovado', scheduled_at: null, publish_mode: 'agora', publish_chosen_by: reviewer, publish_chosen_at: new Date().toISOString() });
     },
     async clearPublishSlot({ id }) {
       const item = db.items.find((i) => i.id === id);
       if (!item) throw dbError('P0002', 'item não existe');
       if (!['Aprovado', 'Agendado'].includes(item.status)) throw dbError('55000', `o ${item.code} está ${item.status}`);
-      Object.assign(item, { publish_date: null, publish_time: null, status: 'Aprovado', scheduled_at: null });
+      Object.assign(item, { publish_date: null, publish_time: null, status: 'Aprovado', scheduled_at: null, publish_mode: null, publish_chosen_by: null, publish_chosen_at: null });
       return item;
     },
     async reopenEdit({ id }) {
@@ -535,6 +553,15 @@ export function createDemoRoomApi() {
     };
     db.materialEvents.push({ item_id: id, kind: 'automacao', actor: 'Social Media', comment: status, notion_url: null, keyword: m.keyword, notified: null, created_at: new Date().toISOString() });
   }, 3000);
+  // O "Social Media" da demonstração agenda ou publica o post 8 s depois da escolha.
+  const demoPublish = (id) => setTimeout(() => {
+    const item = db.items.find((i) => i.id === id);
+    if (item?.status !== 'Aprovado' || !item.publish_mode) return;
+    const at = new Date().toISOString();
+    Object.assign(item, item.publish_mode === 'agora'
+      ? { status: 'Published', published_url: 'https://www.instagram.com/p/exemplo/' }
+      : { status: 'Agendado', scheduled_at: new Date(`${item.publish_date}T${item.publish_time}:00-03:00`).toISOString() }, { updated_at: at, status_changed_at: at });
+  }, 8000);
   const call = async (body) => {
     await new Promise((r) => setTimeout(r, 250));
     const res = await handleRoom({ method: 'POST', body: JSON.stringify(body) }, deps);
@@ -576,7 +603,13 @@ export function createDemoRoomApi() {
     },
     setPublishSlot: async (payload) => {
       const res = await call({ action: 'set_publish_slot', ...payload });
+      if (res.publish_mode && !db.materials[payload.id]) demoPublish(payload.id);
       if (!db.automations[payload.id]) demoGaio(payload.id, 'rascunho', 'Oi, {{first_name}}! Tá aqui o que eu mostrei no vídeo: o link oficial, o passo a passo e o prompt pronto pra colar. Me conta se rodou aí!');
+      return res;
+    },
+    publishNow: async (payload) => {
+      const res = await call({ action: 'publish_now', ...payload });
+      demoPublish(payload.id);
       return res;
     },
     cancelPublishSlot: (payload) => call({ action: 'cancel_publish_slot', ...payload }),
