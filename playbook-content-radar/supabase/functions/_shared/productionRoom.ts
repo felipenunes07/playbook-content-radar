@@ -963,6 +963,11 @@ export const DECISION_BOT = 'Showrunner';
 export const SCHEDULING_BOT = 'Social Media';
 /** Só texto: aprovado, não vai para o Instagram. */
 const NOT_POSTED_KINDS = ['roteiro'];
+/**
+ * O Victor agenda pelo hub (bloco Publicação, via Zernio), sem o Social Media.
+ * Avisar o bot também fazia o post sair duas vezes (Felipe, 14/12/2026).
+ */
+const HUB_SCHEDULED_KINDS = ['carrossel', 'post_tweet'];
 
 /** Corpo do aviso, pequeno de propósito: o roteiro inteiro o bot lê na ação `requests`. */
 export type WebhookPayload = {
@@ -1651,7 +1656,7 @@ function approvedPayload(item: ItemRow, input: ReviewInput): ApprovedPayload {
 
 /**
  * Grava a decisão e acorda, ao mesmo tempo, o Showrunner (toda decisão) e o
- * Social Media (post aprovado). Aviso que falha não desfaz a decisão: o bot
+ * Social Media (Reels aprovado; carrossel e post tweet o Victor agenda pelo hub). Aviso que falha não desfaz a decisão: o bot
  * vê na próxima leitura do feed. `notified` diz quem foi avisado.
  */
 async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse> {
@@ -1677,8 +1682,14 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
   } else if (input.decision === 'approve' && saved.content_kind === RECORDING_KIND) {
     // Vídeo do Reels: antes de agendar, o Instagram Magnet monta o material.
     events.push([MATERIAL_BOT, await materialPayload(deps, saved, input.reviewer)]);
-  } else if (input.decision === 'approve' && !NOT_POSTED_KINDS.includes(saved.content_kind ?? '') && saved.origin_bot !== REPOS_BOT) {
+  } else if (
+    input.decision === 'approve' &&
+    !NOT_POSTED_KINDS.includes(saved.content_kind ?? '') &&
+    !HUB_SCHEDULED_KINDS.includes(saved.content_kind ?? '') &&
+    saved.origin_bot !== REPOS_BOT
+  ) {
     // Repositórios da Semana fica de fora: quem posta na comunidade é o bot dele.
+    // Carrossel e post tweet também: o Victor agenda pelo hub.
     events.push([SCHEDULING_BOT, approvedPayload(saved, input)]);
   }
   const results = await Promise.all(events.map(([bot, payload]) => notifyBotWhy(deps, bot, payload)));

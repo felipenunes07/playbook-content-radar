@@ -703,7 +703,7 @@ Quando o Victor (ou o Felipe) decide um item na tela, a `production-room` grava 
 | Decisão | Quem acorda | `event` |
 |---|---|---|
 | Qualquer uma (aprovar, ajustar, reprovar) | Showrunner | `decisao_do_victor` |
-| Aprovar um post (tudo menos roteiro) | Social Media | `aprovado_para_agendar` |
+| Aprovar um post (Reels; não roteiro, carrossel, post tweet nem LinkedIn: esses o Victor agenda pelo hub) | Social Media | `aprovado_para_agendar` |
 
 Mesmas regras do aviso de pedido: um POST assinado, até 20 s, sem nova tentativa. Aviso que falha **não** desfaz a decisão: o bot vê na próxima leitura. A tela diz quem foi avisado na hora (ex.: "O Social Media foi avisado agora e vai agendar no Zernio").
 
