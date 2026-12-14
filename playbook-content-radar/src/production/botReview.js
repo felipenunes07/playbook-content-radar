@@ -38,6 +38,8 @@ export const STATUS_TONE = {
 };
 
 export const statusLabel = (status) => (status === 'Published' ? 'Publicado' : status);
+/** Nome da aba: "Ajustar" é onde fica o que está com o bot refazendo, então a aba diz isso (Victor, 14/12/2026: não achava o post que mandou). */
+export const tabLabel = (status) => (status === 'Ajustar' ? 'Com o bot' : statusLabel(status));
 
 export const DECISION_LABELS = {
   approve: 'Aprovou',
@@ -591,7 +593,7 @@ export function nextStep(item) {
       if (progress?.status === 'recebido') return `${bot} recebeu; falta começar a v${item.version + 1}`;
       return `Esperando ${bot} ler o ajuste`;
     case 'Aprovado':
-      if (isLinkedinKind(item.content_kind)) return 'Pronto para postar no LinkedIn';
+      if (isLinkedinKind(item.content_kind)) return 'Pronto para agendar';
       return item.content_kind === 'roteiro' ? null : 'Esperando o Social Media agendar';
     case 'Agendado': return 'Esperando publicar';
     default: return null;
@@ -608,8 +610,8 @@ export function decisionToast(decision, item, when = new Date(), notified = null
   const at = hourOf(when);
   const now = (who) => notified?.[who] === true;
   if (isLinkedinKind(item.content_kind)) {
-    if (decision === 'approve') return `${code}Aprovado às ${at}. Pronto para postar: copie a copy e baixe o GIF aqui mesmo.`;
-    if (decision === 'adjust' && now(bot)) return `${code}Ajuste enviado às ${at}. O ${bot} foi avisado agora e vai refazer; a versão nova aparece aqui.`;
+    if (decision === 'approve') return `${code}Aprovado às ${at}. Agende em Publicação, ao lado do post: escolha a rede, o dia e a hora.`;
+    if (decision === 'adjust' && now(bot)) return `${code}Ajuste enviado às ${at}. O ${bot} foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, volta para Aguardando Victor.`;
     if (decision === 'reject' && now(bot)) return `${code}Reprovado às ${at}. O ${bot} foi avisado agora e guarda o motivo para os próximos.`;
   }
   if (decision === 'adjust' && now('Showrunner')) {

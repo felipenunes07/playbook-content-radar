@@ -606,3 +606,64 @@ describe('productionInbox: add_link', () => {
     rejects({ ...link, url: 'https://youtu.be/dQw4w9WgXcQ', order: undefined }, /order é obrigatório/);
   });
 });
+
+// T09 (14/12/2026): o Victor reescreveu a copy e pediu só o GIF; o bot mandou a
+// versão nova com a copy antiga dele. A copy do Victor não pode voltar atrás.
+describe('productionInbox: a copy que o Victor escreveu não volta para uma antiga', () => {
+  const COPY_BOT = 'Seu vendedor liga para quem lembra.';
+  const COPY_VICTOR = 'Vendedor que liga pra qualquer um vai continuar convertendo pouco.';
+  const t09 = { code: 'T09', content_kind: 'post_linkedin', title: 'T09' };
+  const editedByVictor = () => ({
+    ...ownItem({ code: 'T09', content_kind: 'post_linkedin', origin_bot: 'Reels Editor', version: 3, status: 'Ajustar' }),
+    edited_by: 'Victor', caption: COPY_VICTOR, script: null,
+  });
+  const withPast = (deps: InboxDeps, past: Array<{ script?: string | null; caption?: string | null }>) => {
+    deps.pastTexts = vi.fn(async () => past);
+    return deps;
+  };
+
+  it('bot mandou a copy de uma versão antiga: fica a do Victor, e a resposta avisa', async () => {
+    const { deps, calls } = fakeDeps({ item: editedByVictor(), reviewed: true });
+    withPast(deps, [{ caption: COPY_BOT }]);
+    const res = await call(deps, { action: 'upsert_item', item: { ...t09, caption: COPY_BOT } });
+    expect(res.status).toBe(200);
+    expect(calls[0].item).toMatchObject({ caption: COPY_VICTOR });
+    expect(res.body).toMatchObject({ ok: true, kept_victor_text: ['caption'] });
+    expect(String(res.body.warning)).toMatch(/copy que o Victor escreveu/);
+  });
+
+  it('copy nova de verdade (o Victor pediu para mudar) passa', async () => {
+    const { deps, calls } = fakeDeps({ item: editedByVictor(), reviewed: true });
+    withPast(deps, [{ caption: COPY_BOT }]);
+    const res = await call(deps, { action: 'upsert_item', item: { ...t09, caption: 'Copy reescrita com o ajuste' } });
+    expect(calls[0].item).toMatchObject({ caption: 'Copy reescrita com o ajuste' });
+    expect(res.body).not.toHaveProperty('kept_victor_text');
+  });
+
+  it('versão atual escrita pelo bot (sem edição do Victor): não mexe', async () => {
+    const { deps, calls } = fakeDeps({ item: { ...editedByVictor(), edited_by: null }, reviewed: true });
+    const past = vi.fn(async () => [{ caption: COPY_BOT }]);
+    deps.pastTexts = past;
+    await call(deps, { action: 'upsert_item', item: { ...t09, caption: COPY_BOT } });
+    expect(calls[0].item).toMatchObject({ caption: COPY_BOT });
+    expect(past).not.toHaveBeenCalled();
+  });
+
+  it('sem caption no envio (só o GIF): não consulta nada', async () => {
+    const { deps, calls } = fakeDeps({ item: editedByVictor(), reviewed: true });
+    const past = vi.fn(async () => []);
+    deps.pastTexts = past;
+    await call(deps, { action: 'upsert_item', item: { ...t09 } });
+    expect(calls[0].item).not.toHaveProperty('caption');
+    expect(past).not.toHaveBeenCalled();
+  });
+
+  it('vale também para o roteiro (script)', async () => {
+    const item = { ...editedByVictor(), content_kind: 'roteiro', code: 'R20', script: 'Roteiro do Victor', caption: null };
+    const { deps, calls } = fakeDeps({ item, reviewed: true });
+    withPast(deps, [{ script: 'Roteiro antigo do bot' }]);
+    const res = await call(deps, { action: 'upsert_item', item: { code: 'R20', content_kind: 'roteiro', title: 'R20', script: 'Roteiro antigo do bot' } });
+    expect(calls[0].item).toMatchObject({ script: 'Roteiro do Victor' });
+    expect(res.body).toMatchObject({ kept_victor_text: ['script'] });
+  });
+});

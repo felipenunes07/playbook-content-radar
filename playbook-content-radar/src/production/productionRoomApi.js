@@ -101,5 +101,15 @@ export function createProductionRoomApi(client) {
     news: (since) => call({ action: 'news', since }),
     edit: (payload) => call({ action: 'edit', ...payload }),
     setResult: (payload) => call({ action: 'set_result', ...payload }),
+    /** Nova ideia do zero para o bot da página. Devolve { notified, request }. */
+    sendNewIdea: ({ targetKind, idea, reviewer }) => call({ action: 'send_new_idea', target_kind: targetKind, idea, reviewer }),
+    /** Ideias mandadas para um destino, mais novas primeiro, com o conteúdo quando o bot entregou. */
+    listNewIdeas: async (targetKind) => (await call({ action: 'new_ideas', target_kind: targetKind })).items || [],
+    /** Agenda no Zernio pelo hub. Devolve { results: [{ network, ok, publication|error }], partial }. */
+    schedulePublication: ({ itemId, networks, date, time, reviewer }) => call({ action: 'schedule_publication', item_id: itemId, networks, date, time, reviewer }),
+    cancelPublication: ({ id, reviewer }) => call({ action: 'cancel_publication', id, reviewer }),
+    listPublications: async (itemId) => (await call({ action: 'publications', item_id: itemId })).publications || [],
+    /** Lê no Zernio o resultado do que já passou do horário. */
+    syncPublications: () => call({ action: 'sync_publications' }),
   };
 }

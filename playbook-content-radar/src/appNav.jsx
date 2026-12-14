@@ -5,8 +5,9 @@ import {
 } from 'lucide-react';
 import LinkedinIcon from './LinkedinIcon.jsx';
 
-// O menu do app, em blocos: o Content Studio (o caminho do conteúdo, da ideia ao
-// post publicado) separado do Comercial e do Time (decisão do Felipe, 06/12/2026).
+// O menu do app, em blocos. O conteúdo vai pelo caminho do trabalho (Felipe,
+// 14/12/2026): Ideias (de onde vem), Aprovar (o que os bots entregaram e o
+// Victor decide), Produção e Resultado. Depois o Comercial e o Time.
 // O menu lateral e a barra de baixo do celular saem desta mesma lista.
 //
 // Para tirar uma tela do menu sem apagar o código dela: hidden: true no item.
@@ -15,25 +16,43 @@ import LinkedinIcon from './LinkedinIcon.jsx';
 // ideias abre ('own-votes' = os votos de quem está logado, 'all' = tudo).
 export const NAV_SECTIONS = [
   {
-    id: 'studio',
-    title: 'Content Studio',
+    id: 'ideias',
+    title: 'Ideias',
     items: [
       { view: 'vote', label: 'Votar ideias', short: 'Votar', icon: LinkedinIcon, iconSize: 14, mobileIcon: ThumbsUp, who: 'curator' },
       { view: 'ideas', label: 'Minhas Curadorias', short: 'Curadorias', icon: FileText, who: 'curator', ideasFilter: 'own-votes' },
       { view: 'dashboard', label: 'Dashboard', short: 'Dashboard', icon: BarChart3, who: 'admin' },
       { view: 'new', label: 'Nova ideia', short: 'Nova', icon: Plus, who: 'admin' },
       { view: 'ideas', label: 'Listagem de Ideias', short: 'Acervo', icon: FileText, who: 'admin', ideasFilter: 'all' },
-      { view: 'development', label: 'Desenvolvimento', short: 'Dev', icon: FileText },
-      { view: 'production', label: 'Lead Magnet', short: 'Lead Magnet', icon: Magnet },
+      { view: 'youtube-radar', label: 'Radar Conteúdo YouTube', short: 'YouTube', icon: CirclePlay },
+      { view: 'creators', label: 'Referências', short: 'Referências', icon: Star },
+    ],
+  },
+  {
+    id: 'aprovar',
+    title: 'Aprovar',
+    items: [
+      { view: 'bot-review', label: 'Revisão dos bots', short: 'Revisão bots', icon: Bot },
       { view: 'transacional', label: 'Transacional', short: 'Transacional', icon: Megaphone },
       { view: 'fundo-funil', label: 'Fundo de funil', short: 'Fundo funil', icon: Handshake },
       { view: 'repositorios', label: 'Repositórios da Semana', short: 'Repositórios', icon: FolderGit2 },
-      { view: 'youtube-radar', label: 'Radar Conteúdo YouTube', short: 'YouTube', icon: CirclePlay },
-      { view: 'bot-review', label: 'Revisão dos bots', short: 'Revisão bots', icon: Bot },
+    ],
+  },
+  {
+    id: 'producao',
+    title: 'Produção',
+    items: [
+      { view: 'production', label: 'Lead Magnet', short: 'Lead Magnet', icon: Magnet },
+      { view: 'development', label: 'Desenvolvimento', short: 'Dev', icon: FileText },
       { view: 'calendar', label: 'Calendário Editorial', short: 'Agenda', icon: Calendar },
+    ],
+  },
+  {
+    id: 'resultado',
+    title: 'Resultado',
+    items: [
       { view: 'metrics', label: 'Métricas', short: 'Métricas', icon: TrendingUp },
       { view: 'goals', label: 'Metas', short: 'Metas', icon: Target },
-      { view: 'creators', label: 'Referências', short: 'Referências', icon: Star },
     ],
   },
   {

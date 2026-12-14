@@ -6,6 +6,7 @@ import { handleIdea, IDEA_ACTIONS, type IdeaDeps, isIdeaAction } from './ideaInb
 import { handleLessons, type LessonDeps, LESSONS_ACTION } from './botLessons.ts';
 import { type IdeaFeedRow, ideaRequestForBot } from './ideaRequests.ts';
 import { type ReferenceFeedRow, referenceForBot } from './contentReferences.ts';
+import { type NewIdeaFeedRow, newIdeaForBot } from './newIdeas.ts';
 import { handleYoutube, isYoutubeAction, YOUTUBE_ACTIONS, type YoutubeDeps } from './youtubeInbox.ts';
 
 export const BUCKET = 'bot-deliveries';
@@ -649,7 +650,38 @@ export type InboxItem = {
   title?: string;
   parent_id?: string | null;
   attachments?: unknown[];
+  /** Quem do time escreveu o texto da versão atual (null = o bot). */
+  edited_by?: string | null;
+  script?: string | null;
+  caption?: string | null;
 };
+
+/** Textos (script, caption) das versões anteriores de um item, do content_item_versions. */
+export type PastText = { script?: string | null; caption?: string | null };
+
+const VICTOR_TEXT_FIELDS = ['script', 'caption'] as const;
+
+/**
+ * A copy (ou o roteiro) que o Victor escreveu não volta para uma versão antiga.
+ * Caso do T09 (14/12/2026): ele reescreveu a copy e pediu só o GIF; o bot mandou
+ * a versão nova com a copy antiga dele. Se a versão atual foi escrita pelo time
+ * (edited_by) e o bot manda um texto igual ao de uma versão anterior, fica o
+ * texto atual. Texto novo de verdade passa: o ajuste pode ter pedido isso.
+ */
+export function keepVictorText(before: InboxItem, item: Record<string, unknown>, past: PastText[]) {
+  const kept: string[] = [];
+  const out = { ...item };
+  for (const field of VICTOR_TEXT_FIELDS) {
+    const sent = item[field];
+    const current = before[field] ?? null;
+    if (typeof sent !== 'string' || sent === current) continue;
+    if (past.some((p) => (p[field] ?? null) === sent)) {
+      out[field] = current;
+      kept.push(field);
+    }
+  }
+  return { item: out, kept };
+}
 
 export type StoredObject = { size: number; mime: string | null };
 
@@ -758,6 +790,8 @@ export type MarkedItem = InboxItem & { scheduled_at: string | null; published_ur
 export type InboxDeps = {
   keys: Array<[string, string]>;
   findItem(code: string, kind: string): Promise<InboxItem | null>;
+  /** Textos das versões anteriores do item (para a trava da copy do Victor). */
+  pastTexts?(itemId: string): Promise<PastText[]>;
   /** Chama public.inbox_upsert_item. Erro do banco sobe com `code` do Postgres. */
   upsertItem(bot: string, item: Record<string, unknown>): Promise<InboxItem>;
   createSignedUploadUrl(path: string): Promise<{ signedUrl: string; token: string }>;
@@ -775,6 +809,8 @@ export type InboxDeps = {
   ideaRequests?(since: string, targetBot: string, limit: number): Promise<IdeaFeedRow[]>;
   /** Referências de conteúdo mandadas à mão (v_reference_feed), do bot, depois de `since`. */
   referenceRequests?(since: string, targetBot: string, limit: number): Promise<ReferenceFeedRow[]>;
+  /** Ideias do zero do Victor (v_new_idea_feed), do bot, depois de `since`. */
+  newIdeaRequests?(since: string, targetBot: string, limit: number): Promise<NewIdeaFeedRow[]>;
   /** Itens com status Aprovado e code, menos roteiro, por data sugerida. */
   listApproved(limit: number): Promise<ApprovedItem[]>;
   /** Links assinados de leitura. Path sem link fica fora do mapa. */
@@ -1013,7 +1049,18 @@ export async function handleInbox(
         const { caption_options: options, meta, ...item } = req.item;
         if (meta !== undefined && !deps.setMeta) return fail(501, 'meta ainda não está ligado');
         const before = await deps.findItem(item.code, item.content_kind);
-        const saved = await upsert(deps, bot, item, before);
+        let payload: Record<string, unknown> = item;
+        let kept: string[] = [];
+        const sendsText = VICTOR_TEXT_FIELDS.some((f) => typeof (item as Record<string, unknown>)[f] === 'string');
+        if (before?.edited_by && sendsText && deps.pastTexts && before.origin_bot === bot) {
+          ({ item: payload, kept } = keepVictorText(before, item, await deps.pastTexts(before.id)));
+        }
+        const saved = await upsert(deps, bot, payload, before);
+        if (kept.length && saved.status < 300) {
+          const what = kept.map((f) => (f === 'caption' ? 'a copy' : 'o roteiro')).join(' e ');
+          saved.body.kept_victor_text = kept;
+          saved.body.warning = `Você mandou ${what} de uma versão antiga. Ficou ${what} que o Victor escreveu (a copy que o Victor escreveu não volta atrás). Para mudar o texto, escreva um texto novo a partir do atual.`;
+        }
         if ((options === undefined && meta === undefined) || saved.status >= 300) return saved;
         try {
           if (options !== undefined) await deps.setCaptionOptions(bot, item.code, item.content_kind, options);
@@ -1111,13 +1158,14 @@ export async function handleInbox(
       }
 
       case 'requests': {
-        // Pedidos a partir de roteiro, de ideia (bot Lead Magnet) e referências de
-        // conteúdo (Showrunner), na ordem de chegada. Cada fonte vem limitada;
+        // Pedidos a partir de roteiro, de ideia (bot Lead Magnet), referências de
+        // conteúdo (Showrunner) e ideias do zero do Victor, na ordem de chegada. Cada fonte vem limitada;
         // juntas, cortadas no limite.
-        const [rows, ideaRows, refRows] = await Promise.all([
+        const [rows, ideaRows, refRows, newRows] = await Promise.all([
           deps.requests(req.since, bot, req.limit),
           deps.ideaRequests ? deps.ideaRequests(req.since, bot, req.limit) : Promise.resolve([] as IdeaFeedRow[]),
           deps.referenceRequests ? deps.referenceRequests(req.since, bot, req.limit) : Promise.resolve([] as ReferenceFeedRow[]),
+          deps.newIdeaRequests ? deps.newIdeaRequests(req.since, bot, req.limit) : Promise.resolve([] as NewIdeaFeedRow[]),
         ]);
         const videos = rows.flatMap((r) => (r.recording_path ? [r.recording_path] : []));
         const signed = videos.length ? await deps.createSignedUrls(videos, SIGNED_URL_TTL_SECONDS) : {};
@@ -1125,6 +1173,7 @@ export async function handleInbox(
           ...rows.map((r) => ({ at: r.created_at, id: r.request_id, item: roteiroRequestForBot(r, signed) })),
           ...ideaRows.map((r) => ({ at: r.created_at, id: r.request_id, item: ideaRequestForBot(r) })),
           ...refRows.map((r) => ({ at: r.created_at, id: r.request_id, item: referenceForBot(r) })),
+          ...newRows.map((r) => ({ at: r.created_at, id: r.request_id, item: newIdeaForBot(r) })),
         ].sort((a, b) => cmp(a.at, b.at) || cmp(a.id, b.id));
         const page = merged.slice(0, req.limit);
         return {

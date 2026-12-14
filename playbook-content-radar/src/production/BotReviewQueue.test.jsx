@@ -1855,6 +1855,28 @@ describe('página Transacional (post do LinkedIn)', () => {
     expect(screen.queryByRole('button', { name: /Mandar referência/ })).not.toBeInTheDocument();
   });
 
+  it('Nova ideia: o botão do topo abre a aba, e a ideia vai para o Post LinkedIn', async () => {
+    const a = api({
+      listNewIdeas: vi.fn(async () => []),
+      sendNewIdea: vi.fn(async () => ({ notified: true, request: { id: 'n1', code: 'NI-00000001' } })),
+    });
+    render(<BotReviewQueue api={a} currentUser="Victor" page="linkedin" />);
+    const tabs = within(await screen.findByRole('navigation', { name: 'Status' }));
+    expect(tabs.getByRole('button', { name: /Com o bot/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Nova ideia' }));
+    expect(screen.getByRole('button', { name: 'Nova ideia' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.change(screen.getByLabelText('Qual é a ideia?'), { target: { value: 'Post sobre o Second Brain' } });
+    fireEvent.click(screen.getByRole('button', { name: /Mandar para o Post LinkedIn/ }));
+    await waitFor(() => expect(a.sendNewIdea).toHaveBeenCalledWith({ targetKind: 'post_linkedin', idea: 'Post sobre o Second Brain', reviewer: 'Victor' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Ideia mandada ao Post LinkedIn');
+  });
+
+  it('Nova ideia não aparece para quem só vê', async () => {
+    render(<BotReviewQueue api={api()} currentUser="Junior" page="linkedin" />);
+    await screen.findByRole('heading', { name: 'Transacional' });
+    expect(screen.queryByRole('button', { name: 'Nova ideia' })).not.toBeInTheDocument();
+  });
+
   it('o detalhe mostra o post como fica no feed, cortado no …mais, com copiar e baixar ao lado', async () => {
     const writeText = vi.fn(async () => {});
     Object.assign(navigator, { clipboard: { writeText } });

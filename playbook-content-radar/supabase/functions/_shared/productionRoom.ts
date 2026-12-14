@@ -17,6 +17,8 @@ import {
   isIdeaRequestAction,
 } from './ideaRequests.ts';
 import { handleReference, isReferenceAction, type ReferenceDeps, type ReferenceWebhookPayload } from './contentReferences.ts';
+import { handleNewIdea, isNewIdeaAction, type NewIdeaDeps, type NewIdeaWebhookPayload } from './newIdeas.ts';
+import { handlePublication, isPublicationAction, type PublicationDeps, type PublicationContext } from './publications.ts';
 
 export { BUCKET };
 
@@ -1110,7 +1112,7 @@ export function webhookPayload(request: RequestRow, roteiro: Pick<ItemRow, 'code
  * resposta de erro, rede fora ou mais de 20 s: false, e o bot vê o pedido na
  * próxima consulta de `requests`. Nunca lança.
  */
-type AnyBotPayload = BotEvent | IdeaWebhookPayload | ReferenceWebhookPayload | ResetWebhookPayload | ReopenWebhookPayload;
+type AnyBotPayload = BotEvent | IdeaWebhookPayload | ReferenceWebhookPayload | NewIdeaWebhookPayload | ResetWebhookPayload | ReopenWebhookPayload;
 
 /** Avisa o bot. false = não chegou (o motivo vai para o log). */
 export async function notifyBot(deps: RoomDeps, bot: string, payload: AnyBotPayload): Promise<boolean> {
@@ -1245,6 +1247,12 @@ export type RoomDeps = {
   ideaRequests?: IdeaRequestDeps;
   /** Referências de conteúdo mandadas à mão para o Showrunner: contentReferences.ts. */
   references?: ReferenceDeps;
+  /** Ideia do zero que o Victor escreve ou fala para o bot da página: newIdeas.ts. */
+  newIdeas?: NewIdeaDeps;
+  /** Agendamento pelo hub direto no Zernio: publications.ts. */
+  publications?: PublicationDeps;
+  /** Cliente e contas do Zernio; sem a chave, o agendamento responde 503. */
+  zernio?: Pick<PublicationContext, 'zernio' | 'accounts'>;
   /** Link de upload assinado no bucket, para o navegador fazer o PUT do vídeo direto. */
   createSignedUploadUrl(path: string): Promise<{ signedUrl: string; token: string }>;
   /** Tamanho e tipo de um arquivo do bucket, ou null se ele não está lá. */
@@ -1800,6 +1808,23 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       return await handleReference(body, deps.references, {
         reviewers: REVIEWERS,
         notify: (bot, payload) => notifyBot(deps, bot, payload),
+        warn: deps.warn,
+      });
+    }
+    // Nova ideia (Transacional, Fundo de funil, Revisão dos bots): à parte, em newIdeas.ts.
+    if (isObj(body) && isNewIdeaAction(body.action)) {
+      return await handleNewIdea(body, deps.newIdeas, {
+        reviewers: REVIEWERS,
+        notify: (bot, payload) => notifyBot(deps, bot, payload),
+        warn: deps.warn,
+      });
+    }
+    // Agendamento pelo hub no Zernio, sem bot: à parte, em publications.ts.
+    if (isObj(body) && isPublicationAction(body.action)) {
+      return await handlePublication(body, deps.publications, {
+        reviewers: REVIEWERS,
+        zernio: deps.zernio?.zernio,
+        accounts: deps.zernio?.accounts ?? { linkedin: '', instagram: '' },
         warn: deps.warn,
       });
     }

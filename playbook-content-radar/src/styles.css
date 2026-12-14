@@ -3616,6 +3616,31 @@ kbd {
   color: #c026d3;
 }
 
+/* Agendado pelo hub no Zernio ou pelo Social Media: contorno tracejado até sair. */
+.calendar-hub-card {
+  padding: 4px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  line-height: 1.25;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: #fff;
+  color: #334155;
+  border: 1px dashed #cbd5e1;
+  border-left: 3px solid #0a66c2;
+  min-width: 0;
+}
+.calendar-hub-card .platform-icon { flex-shrink: 0; color: #0a66c2; }
+.calendar-hub-card .hub-time { flex-shrink: 0; color: #64748b; font-variant-numeric: tabular-nums; }
+.calendar-hub-card .title-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.calendar-hub-card.platform-instagram { border-left-color: #c026d3; }
+.calendar-hub-card.platform-instagram .platform-icon { color: #c026d3; }
+.calendar-hub-card.status-publicado { border-style: solid; background: #f8fafc; cursor: pointer; }
+.calendar-hub-card.status-falhou { border-color: #fca5a5; border-left-color: #b91c1c; background: #fef2f2; }
+.calendar-hub-item .hub-failed { color: #b91c1c; font-weight: 600; }
+
 /* Platform filter chips no cabeçalho do calendário */
 .calendar-platform-filters {
   display: flex;
