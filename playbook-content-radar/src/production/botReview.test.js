@@ -3,6 +3,7 @@ import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
   versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
   materialTrack, airSlot, airLabel, monthGrid, phaseHint, wordDiff, kindLabel, downloadHref, feedFold, versionPosts, linkedinMedia, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
+  tabLabel,
 } from './botReview.js';
 
 describe('links e embeds', () => {
@@ -542,10 +543,16 @@ describe('post transacional do LinkedIn', () => {
   it('o aviso da decisão fala do bot dono, nunca do Social Media nem do Showrunner', () => {
     const notified = { 'Post LinkedIn': true };
     expect(decisionToast('approve', post, at, notified)).toBe('T01 · Aprovado às 14:05. Pronto para postar: copie a copy e baixe o GIF aqui mesmo.');
-    expect(decisionToast('adjust', post, at, notified)).toBe('T01 · Ajuste enviado às 14:05. O Post LinkedIn foi avisado agora e vai refazer; a versão nova aparece aqui.');
+    expect(decisionToast('adjust', post, at, notified)).toBe('T01 · Ajuste enviado às 14:05. O Post LinkedIn foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, volta para Aguardando Victor.');
     expect(decisionToast('adjust', post, at, { 'Post LinkedIn': false })).toBe('T01 · Ajuste enviado ao Post LinkedIn às 14:05. Ele vê na próxima vez que ler as decisões; quando abrir, a linha do tempo mostra "Bot recebeu".');
     expect(decisionToast('reject', post, at, notified)).toBe('T01 · Reprovado às 14:05. O Post LinkedIn foi avisado agora e guarda o motivo para os próximos.');
   });
+});
+
+it('a aba do que está com o bot refazendo se chama Com o bot', () => {
+  expect(tabLabel('Ajustar')).toBe('Com o bot');
+  expect(tabLabel('Published')).toBe('Publicado');
+  expect(tabLabel('Aprovado')).toBe('Aprovado');
 });
 
 describe('downloadHref: baixar o GIF do post', () => {

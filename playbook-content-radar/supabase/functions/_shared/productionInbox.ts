@@ -6,6 +6,7 @@ import { handleIdea, IDEA_ACTIONS, type IdeaDeps, isIdeaAction } from './ideaInb
 import { handleLessons, type LessonDeps, LESSONS_ACTION } from './botLessons.ts';
 import { type IdeaFeedRow, ideaRequestForBot } from './ideaRequests.ts';
 import { type ReferenceFeedRow, referenceForBot } from './contentReferences.ts';
+import { type NewIdeaFeedRow, newIdeaForBot } from './newIdeas.ts';
 import { handleYoutube, isYoutubeAction, YOUTUBE_ACTIONS, type YoutubeDeps } from './youtubeInbox.ts';
 
 export const BUCKET = 'bot-deliveries';
@@ -775,6 +776,8 @@ export type InboxDeps = {
   ideaRequests?(since: string, targetBot: string, limit: number): Promise<IdeaFeedRow[]>;
   /** Referências de conteúdo mandadas à mão (v_reference_feed), do bot, depois de `since`. */
   referenceRequests?(since: string, targetBot: string, limit: number): Promise<ReferenceFeedRow[]>;
+  /** Ideias do zero do Victor (v_new_idea_feed), do bot, depois de `since`. */
+  newIdeaRequests?(since: string, targetBot: string, limit: number): Promise<NewIdeaFeedRow[]>;
   /** Itens com status Aprovado e code, menos roteiro, por data sugerida. */
   listApproved(limit: number): Promise<ApprovedItem[]>;
   /** Links assinados de leitura. Path sem link fica fora do mapa. */
@@ -1111,13 +1114,14 @@ export async function handleInbox(
       }
 
       case 'requests': {
-        // Pedidos a partir de roteiro, de ideia (bot Lead Magnet) e referências de
-        // conteúdo (Showrunner), na ordem de chegada. Cada fonte vem limitada;
+        // Pedidos a partir de roteiro, de ideia (bot Lead Magnet), referências de
+        // conteúdo (Showrunner) e ideias do zero do Victor, na ordem de chegada. Cada fonte vem limitada;
         // juntas, cortadas no limite.
-        const [rows, ideaRows, refRows] = await Promise.all([
+        const [rows, ideaRows, refRows, newRows] = await Promise.all([
           deps.requests(req.since, bot, req.limit),
           deps.ideaRequests ? deps.ideaRequests(req.since, bot, req.limit) : Promise.resolve([] as IdeaFeedRow[]),
           deps.referenceRequests ? deps.referenceRequests(req.since, bot, req.limit) : Promise.resolve([] as ReferenceFeedRow[]),
+          deps.newIdeaRequests ? deps.newIdeaRequests(req.since, bot, req.limit) : Promise.resolve([] as NewIdeaFeedRow[]),
         ]);
         const videos = rows.flatMap((r) => (r.recording_path ? [r.recording_path] : []));
         const signed = videos.length ? await deps.createSignedUrls(videos, SIGNED_URL_TTL_SECONDS) : {};
@@ -1125,6 +1129,7 @@ export async function handleInbox(
           ...rows.map((r) => ({ at: r.created_at, id: r.request_id, item: roteiroRequestForBot(r, signed) })),
           ...ideaRows.map((r) => ({ at: r.created_at, id: r.request_id, item: ideaRequestForBot(r) })),
           ...refRows.map((r) => ({ at: r.created_at, id: r.request_id, item: referenceForBot(r) })),
+          ...newRows.map((r) => ({ at: r.created_at, id: r.request_id, item: newIdeaForBot(r) })),
         ].sort((a, b) => cmp(a.at, b.at) || cmp(a.id, b.id));
         const page = merged.slice(0, req.limit);
         return {

@@ -504,3 +504,14 @@
 .app-shell.theme-dark .idea-production-workspace.brq .brq-dm-facts > div { border-bottom-color: var(--cl-line); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-dm-warnings { background: none; border: 0; color: var(--cl-amber); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-dm .brq-mat-actions .brq-mat-link-btn { color: var(--cl-text-2); }
+
+/* Nova ideia */
+.app-shell.theme-dark .idea-production-workspace.brq .brq-new-idea-btn,
+.app-shell.theme-dark .idea-production-workspace.brq .brq-idea-send { background: var(--cl-accent); color: #0c0c10; }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-idea-card,
+.app-shell.theme-dark .idea-production-workspace.brq .brq-idea-list li { background: var(--cl-panel-2); border-color: var(--cl-line); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-idea-card textarea { background: var(--cl-panel-3); border-color: var(--cl-line); color: var(--cl-text); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-idea-label { color: var(--cl-text); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-idea-mic { background: transparent; border-color: var(--cl-accent); color: var(--cl-accent); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-idea-state.is-working { background: var(--cl-panel-3); color: var(--cl-accent); }
+.app-shell.theme-dark .brq-progress.is-fila { background: var(--cl-panel-3); color: #f0b45a; }

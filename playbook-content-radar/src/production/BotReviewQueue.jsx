@@ -7,14 +7,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, AlignLeft, ArrowRightCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  Bell, BellRing, Bookmark, Bot, Copy, Download, Globe2, MessageSquare, Repeat2, ThumbsUp, Gift, Hand, Lightbulb, Maximize2, MapPin, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, User, X, XCircle,
+  Bell, BellRing, Bookmark, Bot, Copy, Download, Globe2, MessageSquare, Repeat2, ThumbsUp, Gift, Hand, Lightbulb, Maximize2, Plus, MapPin, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, User, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
 import {
   airLabel, airSlot, monthGrid, DECIDABLE_STATUSES, DECISION_LABELS, EDIT_QUEUE, MATERIAL_QUEUE, NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MIMES, formatVideoTime, materialTrack, phaseHint, wordDiff, parseVideoTime, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
-  isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
+  isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, tabLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
   returnedLabel, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, REPOS_BOT, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment,
 } from './botReview.js';
@@ -23,6 +23,7 @@ import { botAvatar } from './botAvatars.js';
 import ReferenceForm from '../references/ReferenceForm.jsx';
 import LinkedinIcon from '../LinkedinIcon.jsx';
 import LinkedinReferences from './LinkedinReferences.jsx';
+import NewIdeaPanel, { NEW_IDEA_TARGETS } from './NewIdeaPanel.jsx';
 import victorPhoto from '../assets/victor.png';
 
 const KIND_ICON = {
@@ -61,7 +62,8 @@ function mediaHint(card) {
 
 // Andamento que o bot marcou na versão atual. Bloqueado chama atenção.
 function ProgressBadge({ progress, status }) {
-  if (!progress) return null;
+  // Com o bot e sem andamento marcado: o pedido está na fila dele.
+  if (!progress) return status === 'Ajustar' ? <span className="brq-progress is-fila">Na fila do bot</span> : null;
   const blocked = progress.status === 'bloqueado';
   // Agendado ou publicado: andamento antigo não diz mais nada. Só trava aparece.
   if (!blocked && ['Agendado', 'Published'].includes(status)) return null;
@@ -2922,6 +2924,11 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   const [modalId, setModalId] = useState(() => (focusId && readLayout() === 'grade' ? focusId : null));
   const [referenceOpen, setReferenceOpen] = useState(false);
   const [linkedinRefsOpen, setLinkedinRefsOpen] = useState(false);
+  // Aba Nova ideia: o Victor escreve ou fala a ideia e manda ao bot da página.
+  const [ideaOpen, setIdeaOpen] = useState(false);
+  const ideaTarget = canReview(currentUser) ? NEW_IDEA_TARGETS[page || 'revisao'] || null : null;
+  // Aba que não é fila de conteúdo (Referências ou Nova ideia): some o seletor de lista/grade.
+  const panelOpen = linkedinRefsOpen || ideaOpen;
   const latest = useRef(0);
   const focusRef = useRef(null);
 
@@ -2932,6 +2939,17 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   };
   const closeModal = useCallback(() => setModalId(null), []);
   const closeReference = useCallback(() => setReferenceOpen(false), []);
+  const onIdeaSent = (request, notified) => {
+    const bot = ideaTarget?.bot || 'bot';
+    setToast(`Ideia mandada ao ${bot}${notified ? '' : ' (ele vê na próxima rodada)'}. Acompanhe aqui em Ideias mandadas: fica “Pronto” quando ele entregar.`);
+  };
+  // "Pronto · abrir" numa ideia: mostra o que o bot entregou, em Todos.
+  const openDelivered = (id) => {
+    setIdeaOpen(false);
+    setStatus('');
+    if (readLayout() === 'grade') setModalId(id);
+    else setSelectedId(id);
+  };
   const onReferenceSent = (reference, notified) => {
     setReferenceOpen(false);
     setToast(`${reference.code} mandada ao Showrunner${notified ? '' : ' (ele vê na próxima rodada)'}. O roteiro chega aqui em Aguardando Victor.`);
@@ -2999,7 +3017,7 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   };
 
   const recordingTab = { key: RECORDING_QUEUE, label: 'Gravação', icon: Clapperboard, count: data.facets?.to_record ?? 0 };
-  const statusTabs = REVIEW_STATUSES.map((s) => ({ key: s, label: statusLabel(s), icon: STATUS_ICON[s], count: counts[s] || 0 }));
+  const statusTabs = REVIEW_STATUSES.map((s) => ({ key: s, label: tabLabel(s), icon: STATUS_ICON[s], count: counts[s] || 0 }));
   const editTab = { key: EDIT_QUEUE, label: 'Edição', icon: Scissors, count: data.facets?.in_edit ?? 0 };
   const materialTab = { key: MATERIAL_QUEUE, label: 'Material', icon: Gift, count: data.facets?.in_material ?? 0 };
   const rest = statusTabs.slice(1);
@@ -3010,7 +3028,7 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
     : [statusTabs[0], recordingTab, editTab, ...rest.slice(0, afterApproved), materialTab, ...rest.slice(afterApproved), allTab];
   const recording = status === RECORDING_QUEUE;
   const editing = status === EDIT_QUEUE;
-  const activeLabel = recording ? 'Gravação' : editing ? 'Edição' : status === MATERIAL_QUEUE ? 'Material' : status ? statusLabel(status) : 'Todos os conteúdos';
+  const activeLabel = recording ? 'Gravação' : editing ? 'Edição' : status === MATERIAL_QUEUE ? 'Material' : status ? tabLabel(status) : 'Todos os conteúdos';
   const emptyList = !error && (recording ? (
     <div className="ipw-list-empty"><Clapperboard size={20} /><strong>Nada para gravar agora</strong><span>Roteiro aprovado aparece aqui até você enviar o vídeo gravado.</span></div>
   ) : status === MATERIAL_QUEUE ? (
@@ -3044,7 +3062,7 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
     </div>
   );
   const modalCard = modalId ? data.items.find((c) => c.id === modalId) : null;
-  const calendarOn = calendar && status === 'Agendado' && !linkedinRefsOpen;
+  const calendarOn = calendar && status === 'Agendado' && !panelOpen;
 
   return (
     <section className="idea-production-workspace brq" aria-labelledby="brq-title">
@@ -3065,13 +3083,18 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
           )}
         </div>
         <div className="brq-header-side">
+          {ideaTarget && (
+            <button type="button" className="brq-new-idea-btn" aria-pressed={ideaOpen} onClick={() => { setIdeaOpen(true); setLinkedinRefsOpen(false); }}>
+              <Plus size={15} /> Nova ideia
+            </button>
+          )}
           {!ownPage && referenceApi && canReview(currentUser) && (
             <button type="button" className="brq-reference-btn" onClick={() => setReferenceOpen(true)}>
               <Lightbulb size={15} /> Mandar referência
             </button>
           )}
           {!ownPage && <NewsBell api={api} currentUser={currentUser} onOpenItem={openFromNews} refreshKey={newsKey} />}
-{!linkedinRefsOpen && (
+{!panelOpen && (
                     <div className="brq-layout-toggle" role="group" aria-label="Visualização">
             <button type="button" aria-pressed={layout === 'lista' && !calendarOn} className={layout === 'lista' && !calendarOn ? 'active' : ''} onClick={() => { setLayout('lista'); setCalendar(false); }}><List size={15} /> Lista</button>
             <button type="button" aria-pressed={layout === 'grade' && !calendarOn} className={layout === 'grade' && !calendarOn ? 'active' : ''} onClick={() => { setLayout('grade'); setCalendar(false); }}><LayoutGrid size={15} /> Grade</button>
@@ -3086,13 +3109,13 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
 
       <nav className="ipw-stage-nav brq-stage-nav" aria-label="Status">
         {tabs.map(({ key, label, icon: Icon, count }) => (
-          <button type="button" key={key || 'todos'} aria-pressed={!linkedinRefsOpen && status === key} className={!linkedinRefsOpen && status === key ? 'active' : ''}
-            onClick={() => { setStatus(key); setSelectedId(null); setLinkedinRefsOpen(false); }}>
+          <button type="button" key={key || 'todos'} aria-pressed={!panelOpen && status === key} className={!panelOpen && status === key ? 'active' : ''}
+            onClick={() => { setStatus(key); setSelectedId(null); setLinkedinRefsOpen(false); setIdeaOpen(false); }}>
             <Icon size={15} /><span>{label}</span><strong className={count ? '' : 'is-zero'}>{count}</strong>
           </button>
         ))}
         {linkedin && linkedinRefsApi && (
-          <button type="button" aria-pressed={linkedinRefsOpen} className={`brq-refs-tab${linkedinRefsOpen ? ' active' : ''}`} onClick={() => setLinkedinRefsOpen(true)}>
+          <button type="button" aria-pressed={linkedinRefsOpen} className={`brq-refs-tab${linkedinRefsOpen ? ' active' : ''}`} onClick={() => { setLinkedinRefsOpen(true); setIdeaOpen(false); }}>
             <Bookmark size={15} /><span>Referências</span>
           </button>
         )}
@@ -3117,7 +3140,9 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
         </GridModal>
       )}
 
-      {linkedinRefsOpen ? (
+      {ideaOpen && ideaTarget ? (
+        <NewIdeaPanel api={api} currentUser={currentUser} target={ideaTarget} onOpenItem={openDelivered} onSent={onIdeaSent} />
+      ) : linkedinRefsOpen ? (
         <LinkedinReferences api={linkedinRefsApi} currentUser={currentUser} />
       ) : calendarOn ? (
         <div className="brq-grid-view">

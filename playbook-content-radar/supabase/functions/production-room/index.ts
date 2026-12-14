@@ -37,6 +37,7 @@ import {
 } from '../_shared/productionRoom.ts';
 import { IDEA_FEED_COLUMNS, type IdeaFeedRow, type SavedIdeaRequest } from '../_shared/ideaRequests.ts';
 import { REFERENCE_FEED_COLUMNS, type ReferenceFeedRow, type SavedReference } from '../_shared/contentReferences.ts';
+import { NEW_IDEA_FEED_COLUMNS, type NewIdeaFeedRow, type SavedNewIdea } from '../_shared/newIdeas.ts';
 
 function respond(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -363,6 +364,24 @@ function deps(): RoomDeps {
           .order('created_at', { ascending: false }).order('request_id', { ascending: true }).limit(limit);
         if (error) throw error;
         return (data ?? []) as unknown as ReferenceFeedRow[];
+      },
+    },
+    newIdeas: {
+      async create(input) {
+        const { data, error } = await client.rpc('send_new_idea', {
+          p_target_kind: input.target_kind,
+          p_idea: input.idea,
+          p_requested_by: input.reviewer,
+        }).single();
+        if (error) throw error;
+        return data as SavedNewIdea;
+      },
+      async list(targetKind, limit) {
+        const { data, error } = await client.from('v_new_idea_feed').select(NEW_IDEA_FEED_COLUMNS)
+          .eq('target_kind', targetKind)
+          .order('created_at', { ascending: false }).order('request_id', { ascending: true }).limit(limit);
+        if (error) throw error;
+        return (data ?? []) as unknown as NewIdeaFeedRow[];
       },
     },
   };
