@@ -456,6 +456,38 @@ function deps(): RoomDeps {
         if (error) throw error;
         return (data ?? []) as unknown as NewIdeaFeedRow[];
       },
+      async saveDraft(input) {
+        const { data, error } = await client.rpc('save_new_idea_draft', {
+          p_target_kind: input.target_kind,
+          p_idea: input.idea,
+          p_requested_by: input.reviewer,
+          p_id: input.id,
+        });
+        if (error) throw error;
+        return ((data ?? []) as SavedNewIdea[])[0] ?? null;
+      },
+      async sendDraft(input) {
+        const { data, error } = await client.rpc('send_new_idea_draft', {
+          p_id: input.id,
+          p_idea: input.idea,
+          p_requested_by: input.reviewer,
+        });
+        if (error) throw error;
+        return ((data ?? []) as SavedNewIdea[])[0] ?? null;
+      },
+      async deleteDraft(id) {
+        const { data, error } = await client.rpc('delete_new_idea_draft', { p_id: id });
+        if (error) throw error;
+        return data === true;
+      },
+      async listDrafts(targetKind, limit) {
+        const { data, error } = await client.from('content_new_ideas')
+          .select('id, code, target_kind, target_bot, idea, requested_by, created_at')
+          .eq('target_kind', targetKind).is('sent_at', null)
+          .order('created_at', { ascending: false }).limit(limit);
+        if (error) throw error;
+        return (data ?? []) as SavedNewIdea[];
+      },
     },
   };
 }

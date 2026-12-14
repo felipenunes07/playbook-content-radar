@@ -11,12 +11,19 @@ export const NEW_IDEA_BOTS = {
   post_linkedin: 'Post LinkedIn',
   post_linkedin_fundo: 'LinkedIn Fundo de Funil',
   roteiro: 'Showrunner',
+  lead_magnet: 'Lead Magnet',
 } as const;
 export type NewIdeaKind = keyof typeof NEW_IDEA_BOTS;
 export const NEW_IDEA_KINDS = Object.keys(NEW_IDEA_BOTS) as NewIdeaKind[];
 
+/** O content_kind que o bot entrega. O Lead Magnet entrega um roteiro, como nos pedidos das ideias curtidas. */
+export function deliveryKind(targetKind: string): string {
+  return targetKind === 'lead_magnet' ? 'roteiro' : targetKind;
+}
+
 export const NEW_IDEA_EVENT = 'nova_ideia';
-export const NEW_IDEA_ACTIONS = ['send_new_idea', 'new_ideas'] as const;
+// Rascunho (Victor, 14/12): anotar a ideia sem mandar e mandar depois, do mesmo lugar.
+export const NEW_IDEA_ACTIONS = ['send_new_idea', 'new_ideas', 'save_idea_draft', 'send_idea_draft', 'delete_idea_draft'] as const;
 export const NEW_IDEAS_LIMIT = 100;
 const MAX_IDEA = 10_000;
 
@@ -27,7 +34,12 @@ export const NEW_IDEA_FEED_COLUMNS =
 const FIELDS: Record<string, string[]> = {
   send_new_idea: ['target_kind', 'idea', 'reviewer'],
   new_ideas: ['target_kind'],
+  save_idea_draft: ['id', 'target_kind', 'idea', 'reviewer'],
+  send_idea_draft: ['id', 'idea', 'reviewer'],
+  delete_idea_draft: ['id', 'reviewer'],
 };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type NewIdeaInput = { target_kind: NewIdeaKind; idea: string; reviewer: string };
 
@@ -56,6 +68,14 @@ export type NewIdeaDeps = {
   create(input: NewIdeaInput): Promise<SavedNewIdea>;
   /** v_new_idea_feed de um destino, mais recentes primeiro, até `limit`. */
   list(targetKind: NewIdeaKind, limit: number): Promise<NewIdeaFeedRow[]>;
+  /** public.save_new_idea_draft: cria (id null) ou atualiza um rascunho. null se o rascunho já foi mandado ou sumiu. */
+  saveDraft(input: NewIdeaInput & { id: string | null }): Promise<SavedNewIdea | null>;
+  /** public.send_new_idea_draft: grava o texto final e marca como mandado. null se já foi mandado ou sumiu. */
+  sendDraft(input: { id: string; idea: string; reviewer: string }): Promise<SavedNewIdea | null>;
+  /** public.delete_new_idea_draft: true se apagou. */
+  deleteDraft(id: string): Promise<boolean>;
+  /** Rascunhos de um destino, mais novos primeiro. */
+  listDrafts(targetKind: NewIdeaKind, limit: number): Promise<SavedNewIdea[]>;
 };
 
 export type NewIdeaWebhookPayload = {
@@ -100,22 +120,54 @@ function targetKind(value: unknown): NewIdeaKind {
   return value as NewIdeaKind;
 }
 
-export function parseNewIdea(body: Obj, reviewers: readonly string[]):
-  { action: 'new_ideas'; target_kind: NewIdeaKind } | ({ action: 'send_new_idea' } & NewIdeaInput) {
-  const action = body.action as string;
-  const extra = Object.keys(body).filter((k) => k !== 'action' && !FIELDS[action].includes(k));
-  if (extra.length) throw new NewIdeaError(`Campo não aceito em ${action}: ${extra.join(', ')}`);
-  const kind = targetKind(body.target_kind);
-  if (action === 'new_ideas') return { action, target_kind: kind };
+type Parsed =
+  | { action: 'new_ideas'; target_kind: NewIdeaKind }
+  | ({ action: 'send_new_idea' } & NewIdeaInput)
+  | ({ action: 'save_idea_draft'; id: string | null } & NewIdeaInput)
+  | { action: 'send_idea_draft'; id: string; idea: string; reviewer: string }
+  | { action: 'delete_idea_draft'; id: string; reviewer: string };
 
+function ideaText(body: Obj): string {
   if (body.idea !== undefined && body.idea !== null && typeof body.idea !== 'string') throw new NewIdeaError('idea deve ser texto');
   const raw = typeof body.idea === 'string' ? body.idea : '';
   if (raw.length > MAX_IDEA) throw new NewIdeaError(`idea passa de ${MAX_IDEA} caracteres`);
   const idea = raw.trim();
   if (!idea) throw new NewIdeaError('Escreva ou fale a ideia antes de mandar');
+  return idea;
+}
+
+function reviewerOf(body: Obj, reviewers: readonly string[]): string {
   const reviewer = body.reviewer;
   if (typeof reviewer !== 'string' || !reviewers.includes(reviewer)) {
     throw new NewIdeaError(`reviewer deve ser um destes: ${reviewers.join(', ')}`, 403);
+  }
+  return reviewer;
+}
+
+function draftId(value: unknown): string {
+  if (typeof value !== 'string' || !UUID.test(value)) throw new NewIdeaError('id do rascunho inválido');
+  return value;
+}
+
+export function parseNewIdea(body: Obj, reviewers: readonly string[]): Parsed {
+  const action = body.action as Parsed['action'];
+  const extra = Object.keys(body).filter((k) => k !== 'action' && !FIELDS[action].includes(k));
+  if (extra.length) throw new NewIdeaError(`Campo não aceito em ${action}: ${extra.join(', ')}`);
+  if (action === 'new_ideas') return { action, target_kind: targetKind(body.target_kind) };
+  if (action === 'delete_idea_draft') {
+    const reviewer = reviewerOf(body, reviewers);
+    return { action, id: draftId(body.id), reviewer };
+  }
+  if (action === 'send_idea_draft') {
+    const reviewer = reviewerOf(body, reviewers);
+    return { action, id: draftId(body.id), idea: ideaText(body), reviewer };
+  }
+  const kind = targetKind(body.target_kind);
+  const reviewer = reviewerOf(body, reviewers);
+  const idea = ideaText(body);
+  if (action === 'save_idea_draft') {
+    const id = body.id === undefined || body.id === null ? null : draftId(body.id);
+    return { action, id, target_kind: kind, idea, reviewer };
   }
   return { action: 'send_new_idea', target_kind: kind, idea, reviewer };
 }
@@ -152,14 +204,14 @@ export function newIdeaPayload(saved: SavedNewIdea): NewIdeaWebhookPayload {
     target_kind: saved.target_kind,
     idea: saved.idea,
     requested_by: saved.requested_by,
-    deliver_as: { code: saved.code, content_kind: saved.target_kind },
+    deliver_as: { code: saved.code, content_kind: deliveryKind(saved.target_kind) },
   };
 }
 
 /** send_new_idea (manda ao bot) e new_ideas (a tela lê o que foi mandado e o que voltou). */
 export async function handleNewIdea(body: Obj, deps: NewIdeaDeps | undefined, ctx: NewIdeaContext): Promise<Response> {
   if (!deps) return fail(500, 'Nova ideia não configurada');
-  let req: ReturnType<typeof parseNewIdea>;
+  let req: Parsed;
   try {
     req = parseNewIdea(body, ctx.reviewers);
   } catch (error) {
@@ -167,16 +219,40 @@ export async function handleNewIdea(body: Obj, deps: NewIdeaDeps | undefined, ct
     throw error;
   }
   if (req.action === 'new_ideas') {
-    const rows = await deps.list(req.target_kind, NEW_IDEAS_LIMIT);
-    return { status: 200, body: { ok: true, items: rows.map(summary), limit: NEW_IDEAS_LIMIT } };
+    const [rows, drafts] = await Promise.all([
+      deps.list(req.target_kind, NEW_IDEAS_LIMIT),
+      deps.listDrafts(req.target_kind, NEW_IDEAS_LIMIT),
+    ]);
+    return { status: 200, body: { ok: true, items: rows.map(summary), drafts: drafts.map(summary), limit: NEW_IDEAS_LIMIT } };
   }
-  const { action: _action, ...input } = req;
-  let saved: SavedNewIdea;
+  if (req.action === 'delete_idea_draft') {
+    const deleted = await deps.deleteDraft(req.id);
+    return deleted ? { status: 200, body: { ok: true } } : fail(409, 'Esse rascunho já foi mandado ou apagado', 'not_draft');
+  }
+  if (req.action === 'save_idea_draft') {
+    const { action: _a, ...input } = req;
+    let draft: SavedNewIdea | null;
+    try {
+      draft = await deps.saveDraft(input);
+    } catch (error) {
+      return dbError(error);
+    }
+    if (!draft) return fail(409, 'Esse rascunho já foi mandado ou apagado', 'not_draft');
+    return { status: input.id ? 200 : 201, body: { ok: true, draft: summary(draft) } };
+  }
+
+  let saved: SavedNewIdea | null;
   try {
-    saved = await deps.create(input);
+    if (req.action === 'send_idea_draft') {
+      saved = await deps.sendDraft({ id: req.id, idea: req.idea, reviewer: req.reviewer });
+    } else {
+      const { action: _a, ...input } = req;
+      saved = await deps.create(input);
+    }
   } catch (error) {
     return dbError(error);
   }
+  if (!saved) return fail(409, 'Esse rascunho já foi mandado ou apagado', 'not_draft');
   const notified = await ctx.notify(saved.target_bot, newIdeaPayload(saved));
   if (!notified) ctx.warn(`production-room: ideia ${saved.code} gravada sem aviso ao ${saved.target_bot}; ele vê na próxima consulta`);
   return { status: 201, body: { ok: true, notified, request: summary(saved) } };
@@ -192,7 +268,7 @@ export function newIdeaForBot(r: NewIdeaFeedRow) {
     comment: r.idea,
     // true: já existe entrega com este code; não precisa fazer de novo.
     delivered: r.delivered,
-    deliver_as: { code: r.code, content_kind: r.target_kind },
+    deliver_as: { code: r.code, content_kind: deliveryKind(r.target_kind) },
     nova_ideia: { idea: r.idea },
   };
 }

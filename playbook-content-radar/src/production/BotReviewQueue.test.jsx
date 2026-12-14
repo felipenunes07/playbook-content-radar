@@ -1852,7 +1852,7 @@ describe('página Transacional (post do LinkedIn)', () => {
 
   it('Nova ideia: o botão do topo abre a aba, e a ideia vai para o Post LinkedIn', async () => {
     const a = api({
-      listNewIdeas: vi.fn(async () => []),
+      listNewIdeasAndDrafts: vi.fn(async () => ({ items: [], drafts: [] })),
       sendNewIdea: vi.fn(async () => ({ notified: true, request: { id: 'n1', code: 'NI-00000001' } })),
     });
     render(<BotReviewQueue api={a} currentUser="Victor" page="linkedin" />);

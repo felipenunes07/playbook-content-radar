@@ -1382,6 +1382,7 @@ function App({ roomApiOverride = null, initialUser = null, linkedinRefsApiOverri
                 onSchedule={(idea) => setSchedulingIdea(idea)}
                 ideaApi={isDemo ? null : ideaRequestApi}
                 roomApi={roomApi}
+                onOpenReview={(itemId) => { setReviewFocusId(itemId); setView('bot-review'); }}
               />
             </React.Suspense>
           )}
