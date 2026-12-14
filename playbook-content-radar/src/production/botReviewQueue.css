@@ -1038,6 +1038,19 @@
 .idea-production-workspace.brq .brq-idea-state{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font:inherit;font-size:12px;font-weight:700}
 .idea-production-workspace.brq .brq-idea-state.is-working{background:var(--linkedin-bg);color:var(--linkedin-blue)}
 .idea-production-workspace.brq .brq-idea-state.is-ready{border:0;background:#e3f4ea;color:#1d7a46;cursor:pointer}
+/* Rascunho (Victor, 14/12): salvar sem mandar fica ao lado do Mandar, mais discreto. */
+.idea-production-workspace.brq .brq-idea-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.idea-production-workspace.brq .brq-idea-editing{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--ipw-muted,#5f6b7a)}
+.idea-production-workspace.brq .brq-idea-editing button{padding:0;border:0;background:none;color:var(--linkedin-blue);font:inherit;cursor:pointer}
+.idea-production-workspace.brq .brq-idea-draft{display:inline-flex;align-items:center;gap:6px;height:36px;margin-left:auto;padding:0 16px;border:1px solid var(--ipw-line);border-radius:999px;background:#fff;color:var(--ipw-ink,#142033);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.idea-production-workspace.brq .brq-idea-draft:disabled{opacity:.45;cursor:not-allowed}
+.idea-production-workspace.brq .brq-idea-draft + .brq-idea-send{margin-left:0}
+.idea-production-workspace.brq .brq-idea-notice{margin:0;font-size:13px;color:#1d7a46}
+.idea-production-workspace.brq .brq-idea-list li.is-open{border-color:var(--linkedin-blue)}
+.idea-production-workspace.brq .brq-idea-draft-actions{display:inline-flex;align-items:center;gap:6px}
+.idea-production-workspace.brq .brq-idea-draft-actions button{display:inline-flex;align-items:center;height:28px;padding:0 12px;border:1px solid var(--ipw-line);border-radius:999px;background:#fff;color:var(--ipw-ink,#142033);font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.idea-production-workspace.brq .brq-idea-draft-actions button:first-child{border-color:var(--linkedin-blue);color:var(--linkedin-blue)}
+.idea-production-workspace.brq .brq-idea-draft-actions button[aria-label]{padding:0 8px;color:var(--ipw-muted,#5f6b7a)}
 .idea-production-workspace.brq .brq-idea-empty{display:flex;align-items:center;gap:6px;margin:0;font-size:13px;color:var(--ipw-muted,#5f6b7a)}
 /* Cabeçalho: o título nunca fica espremido. Sem espaço para os botões ao lado
    (Revisão dos bots no notebook de 1366px), eles descem para a linha de baixo. */

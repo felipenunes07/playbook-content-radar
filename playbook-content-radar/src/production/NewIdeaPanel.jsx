@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Loader2, Mic, Send, Square } from 'lucide-react';
+import { Check, FileText, Loader2, Mic, Pencil, Send, Square, Trash2 } from 'lucide-react';
 import { canReview } from './botReview.js';
 
 // Nova ideia (pedido do Felipe, 14/12/2026): o Victor escreve ou fala uma ideia
@@ -11,6 +11,7 @@ export const NEW_IDEA_TARGETS = {
   linkedin: { kind: 'post_linkedin', bot: 'Post LinkedIn', what: 'o post' },
   'linkedin-fundo': { kind: 'post_linkedin_fundo', bot: 'LinkedIn Fundo de Funil', what: 'o post' },
   revisao: { kind: 'roteiro', bot: 'Showrunner', what: 'o roteiro' },
+  'lead-magnet': { kind: 'lead_magnet', bot: 'Lead Magnet', what: 'o roteiro' },
 };
 
 const formatWhen = (value) => {
@@ -92,13 +93,16 @@ export default function NewIdeaPanel({ api, currentUser, target, onOpenItem, onS
   const [base, setBase] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const [list, setList] = useState({ items: [], loading: true, error: '' });
+  const [notice, setNotice] = useState('');
+  // Rascunho aberto na caixa (Victor, 14/12: anotar agora e mandar depois). null = ideia nova.
+  const [draftId, setDraftId] = useState(null);
+  const [list, setList] = useState({ items: [], drafts: [], loading: true, error: '' });
   const dictation = useDictation((spoken) => setIdea(joinSpoken(base, spoken)));
 
   const load = useCallback(async () => {
     try {
-      const items = await api.listNewIdeas(target.kind);
-      setList({ items, loading: false, error: '' });
+      const { items, drafts } = await api.listNewIdeasAndDrafts(target.kind);
+      setList({ items, drafts, loading: false, error: '' });
     } catch (err) {
       setList((l) => ({ ...l, loading: false, error: err?.message || 'Não consegui carregar.' }));
     }
@@ -119,29 +123,76 @@ export default function NewIdeaPanel({ api, currentUser, target, onOpenItem, onS
     dictation.start();
   };
 
-  const submit = async (event) => {
-    event.preventDefault();
+  const clearBox = () => {
+    setIdea('');
+    setBase('');
+    setDraftId(null);
+  };
+
+  /** Manda ao bot (`send`) ou só guarda como rascunho (`draft`). */
+  const run = async (mode) => {
     if (!idea.trim() || sending) return;
     if (dictation.listening) dictation.stop();
-    setSending(true);
+    setSending(mode);
     setError('');
+    setNotice('');
     try {
-      const result = await api.sendNewIdea({ targetKind: target.kind, idea, reviewer: currentUser });
-      setIdea('');
-      setBase('');
-      onSent?.(result.request, result.notified);
+      if (mode === 'draft') {
+        await api.saveIdeaDraft({ id: draftId, targetKind: target.kind, idea, reviewer: currentUser });
+        clearBox();
+        setNotice('Rascunho salvo. Fica aqui embaixo até você mandar.');
+      } else {
+        const result = draftId
+          ? await api.sendIdeaDraft({ id: draftId, idea, reviewer: currentUser })
+          : await api.sendNewIdea({ targetKind: target.kind, idea, reviewer: currentUser });
+        clearBox();
+        onSent?.(result.request, result.notified);
+      }
       await load();
     } catch (err) {
-      setError(`Não consegui mandar. ${err?.message || 'Tente de novo.'}`);
+      setError(`Não consegui ${mode === 'draft' ? 'salvar' : 'mandar'}. ${err?.message || 'Tente de novo.'}`);
     } finally {
       setSending(false);
+    }
+  };
+
+  const submit = (event) => {
+    event.preventDefault();
+    run('send');
+  };
+
+  const openDraft = (draft) => {
+    if (dictation.listening) dictation.stop();
+    setDraftId(draft.id);
+    setIdea(draft.idea);
+    setBase(draft.idea);
+    setNotice('');
+    setError('');
+  };
+
+  const removeDraft = async (draft) => {
+    setError('');
+    try {
+      await api.deleteIdeaDraft({ id: draft.id, reviewer: currentUser });
+      if (draftId === draft.id) clearBox();
+      await load();
+    } catch (err) {
+      setError(`Não consegui apagar. ${err?.message || 'Tente de novo.'}`);
     }
   };
 
   return (
     <div className="brq-idea">
       <form className="brq-idea-card" onSubmit={submit}>
-        <label htmlFor="brq-idea-text" className="brq-idea-label">Qual é a ideia?</label>
+        <div className="brq-idea-head">
+          <label htmlFor="brq-idea-text" className="brq-idea-label">Qual é a ideia?</label>
+          {draftId && (
+            <span className="brq-idea-editing">
+              <Pencil size={12} /> Rascunho aberto
+              <button type="button" onClick={clearBox}>Nova</button>
+            </span>
+          )}
+        </div>
         <textarea
           id="brq-idea-text"
           rows={5}
@@ -157,12 +208,36 @@ export default function NewIdeaPanel({ api, currentUser, target, onOpenItem, onS
             </button>
           )}
           {dictation.listening && <span className="brq-idea-listening" role="status">Ouvindo…</span>}
-          <button type="submit" className="brq-idea-send" disabled={!idea.trim() || sending}>
-            {sending ? <Loader2 size={14} className="brq-spin" /> : <Send size={14} />} Mandar para o {target.bot}
+          <button type="button" className="brq-idea-draft" disabled={!idea.trim() || Boolean(sending)} onClick={() => run('draft')}>
+            {sending === 'draft' ? <Loader2 size={14} className="brq-spin" /> : <FileText size={14} />} Salvar rascunho
+          </button>
+          <button type="submit" className="brq-idea-send" disabled={!idea.trim() || Boolean(sending)}>
+            {sending === 'send' ? <Loader2 size={14} className="brq-spin" /> : <Send size={14} />} Mandar para o {target.bot}
           </button>
         </div>
         {(error || dictation.error) && <p className="brq-idea-error" role="alert">{error || dictation.error}</p>}
+        {notice && !error && <p className="brq-idea-notice" role="status">{notice}</p>}
       </form>
+
+      {list.drafts.length > 0 && (
+        <section className="brq-idea-list" aria-label="Rascunhos">
+          <h3>Rascunhos</h3>
+          <ul>
+            {list.drafts.map((draft) => (
+              <li key={draft.id} className={draft.id === draftId ? 'is-open' : undefined}>
+                <p className="brq-idea-text">{draft.idea}</p>
+                <div className="brq-idea-meta">
+                  <span>{draft.requested_by} · {formatWhen(draft.created_at)}</span>
+                  <span className="brq-idea-draft-actions">
+                    <button type="button" onClick={() => openDraft(draft)}>Continuar</button>
+                    <button type="button" aria-label="Apagar" title="Apagar rascunho" onClick={() => removeDraft(draft)}><Trash2 size={13} /></button>
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="brq-idea-list" aria-label="Ideias mandadas">
         <h3>Ideias mandadas</h3>

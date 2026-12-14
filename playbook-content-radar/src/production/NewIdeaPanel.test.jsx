@@ -11,10 +11,26 @@ const delivered = {
 };
 const waiting = { ...delivered, id: 'n1', code: 'NI-00000001', idea: 'Como a gente usa o Claude no comercial', delivered: null };
 
-function fakeApi(items = [waiting, delivered]) {
+const rascunho = { id: 'd1', code: 'NI-0000000D', target_kind: 'post_linkedin', idea: 'Fundo de funil: o custo de não ter CRM', requested_by: 'Victor', created_at: '2026-12-14T19:05:00Z', delivered: null };
+
+function fakeApi(items = [waiting, delivered], drafts = []) {
+  let current = { items, drafts };
   return {
-    listNewIdeas: vi.fn(async () => items),
+    listNewIdeasAndDrafts: vi.fn(async () => current),
     sendNewIdea: vi.fn(async ({ idea }) => ({ notified: true, request: { ...waiting, id: 'n3', idea } })),
+    saveIdeaDraft: vi.fn(async ({ id, idea }) => {
+      const draft = { ...rascunho, id: id || 'd9', idea };
+      current = { ...current, drafts: [draft, ...current.drafts.filter((d) => d.id !== draft.id)] };
+      return { draft };
+    }),
+    sendIdeaDraft: vi.fn(async ({ id, idea }) => {
+      current = { items: [{ ...waiting, id, idea }, ...current.items], drafts: current.drafts.filter((d) => d.id !== id) };
+      return { notified: true, request: { ...waiting, id, idea } };
+    }),
+    deleteIdeaDraft: vi.fn(async ({ id }) => {
+      current = { ...current, drafts: current.drafts.filter((d) => d.id !== id) };
+      return { ok: true };
+    }),
   };
 }
 
@@ -42,7 +58,7 @@ describe('Nova ideia', () => {
     const api = fakeApi([]);
     render(<NewIdeaPanel api={api} currentUser="Felipe" target={NEW_IDEA_TARGETS.revisao} />);
     expect(screen.getByRole('button', { name: /Mandar para o Showrunner/ })).toBeInTheDocument();
-    await waitFor(() => expect(api.listNewIdeas).toHaveBeenCalledWith('roteiro'));
+    await waitFor(() => expect(api.listNewIdeasAndDrafts).toHaveBeenCalledWith('roteiro'));
   });
 
   it('mostra cada ideia mandada: com o bot fazendo, ou pronta para abrir', async () => {
@@ -92,4 +108,53 @@ it('joinSpoken junta com um espaço só', () => {
   expect(joinSpoken('', ' oi ')).toBe('oi');
   expect(joinSpoken('Post. ', 'agentes')).toBe('Post. agentes');
   expect(joinSpoken('Post', '')).toBe('Post');
+});
+
+describe('Rascunho (Victor: anotar agora e trabalhar no post depois)', () => {
+  const box = () => screen.getByLabelText('Qual é a ideia?');
+
+  it('salva sem mandar ao bot e o rascunho fica na página', async () => {
+    const api = fakeApi([]);
+    render(<NewIdeaPanel api={api} currentUser="Victor" target={NEW_IDEA_TARGETS['linkedin-fundo']} />);
+    fireEvent.change(box(), { target: { value: 'O custo de não ter CRM' } });
+    fireEvent.click(screen.getByRole('button', { name: /Salvar rascunho/ }));
+    await waitFor(() => expect(api.saveIdeaDraft).toHaveBeenCalledWith({ id: null, targetKind: 'post_linkedin_fundo', idea: 'O custo de não ter CRM', reviewer: 'Victor' }));
+    expect(api.sendNewIdea).not.toHaveBeenCalled();
+    const drafts = await screen.findByRole('region', { name: 'Rascunhos' });
+    expect(within(drafts).getByText('O custo de não ter CRM')).toBeInTheDocument();
+    expect(box()).toHaveValue('');
+  });
+
+  it('continua um rascunho, muda o texto e manda: vai o texto novo, pelo id do rascunho', async () => {
+    const api = fakeApi([], [rascunho]);
+    render(<NewIdeaPanel api={api} currentUser="Victor" target={NEW_IDEA_TARGETS.linkedin} />);
+    const drafts = await screen.findByRole('region', { name: 'Rascunhos' });
+    fireEvent.click(within(drafts).getByRole('button', { name: 'Continuar' }));
+    expect(box()).toHaveValue(rascunho.idea);
+    fireEvent.change(box(), { target: { value: 'Versão final da ideia' } });
+    fireEvent.click(screen.getByRole('button', { name: /Mandar para o Post LinkedIn/ }));
+    await waitFor(() => expect(api.sendIdeaDraft).toHaveBeenCalledWith({ id: 'd1', idea: 'Versão final da ideia', reviewer: 'Victor' }));
+    expect(api.sendNewIdea).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Rascunhos' })).not.toBeInTheDocument());
+  });
+
+  it('salvar de novo um rascunho aberto atualiza o mesmo', async () => {
+    const api = fakeApi([], [rascunho]);
+    render(<NewIdeaPanel api={api} currentUser="Victor" target={NEW_IDEA_TARGETS.linkedin} />);
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Rascunhos' })).getByRole('button', { name: 'Continuar' }));
+    fireEvent.change(box(), { target: { value: 'mais um pedaço' } });
+    fireEvent.click(screen.getByRole('button', { name: /Salvar rascunho/ }));
+    await waitFor(() => expect(api.saveIdeaDraft).toHaveBeenCalledWith({ id: 'd1', targetKind: 'post_linkedin', idea: 'mais um pedaço', reviewer: 'Victor' }));
+  });
+
+  it('apaga rascunho', async () => {
+    const api = fakeApi([], [rascunho]);
+    render(<NewIdeaPanel api={api} currentUser="Victor" target={NEW_IDEA_TARGETS.linkedin} />);
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Rascunhos' })).getByRole('button', { name: 'Apagar' }));
+    await waitFor(() => expect(api.deleteIdeaDraft).toHaveBeenCalledWith({ id: 'd1', reviewer: 'Victor' }));
+  });
+
+  it('o Lead Magnet tem a Nova ideia dele, que vira roteiro', () => {
+    expect(NEW_IDEA_TARGETS['lead-magnet']).toEqual({ kind: 'lead_magnet', bot: 'Lead Magnet', what: 'o roteiro' });
+  });
 });

@@ -512,4 +512,7 @@
 .app-shell.theme-dark .idea-production-workspace.brq .brq-idea-label { color: var(--cl-text); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-idea-mic { background: transparent; border-color: var(--cl-accent); color: var(--cl-accent); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-idea-state.is-working { background: var(--cl-panel-3); color: var(--cl-accent); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-idea-draft,
+.app-shell.theme-dark .idea-production-workspace.brq .brq-idea-draft-actions button { background: transparent; border-color: var(--cl-line); color: var(--cl-text); }
+.app-shell.theme-dark .idea-production-workspace.brq .brq-idea-draft-actions button:first-child { border-color: var(--cl-accent); color: var(--cl-accent); }
 .app-shell.theme-dark .brq-progress.is-fila { background: var(--cl-panel-3); color: #f0b45a; }

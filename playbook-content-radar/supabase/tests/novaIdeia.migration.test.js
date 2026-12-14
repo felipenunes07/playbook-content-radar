@@ -85,8 +85,9 @@ describe('migração: Nova ideia', { timeout: 30_000 }, () => {
     expect((await send(db)).rows[0].code).toMatch(/^NI-/);
   });
 
-  it('os bots da Edge Function batem com o banco', () => {
-    for (const [kind, bot] of Object.entries(NEW_IDEA_BOTS)) expect(MIGRACAO).toContain(`when '${kind}' then '${bot}'`);
-    expect(MIGRACAO).toContain(`target_kind in (${Object.keys(NEW_IDEA_BOTS).map((k) => `'${k}'`).join(', ')})`);
+  it('os bots da Edge Function batem com o banco (a lista vale desde o rascunho)', () => {
+    const ATUAL = read('../migrations/20261214240000_nova_ideia_rascunho.sql');
+    for (const [kind, bot] of Object.entries(NEW_IDEA_BOTS)) expect(ATUAL).toContain(`when '${kind}' then '${bot}'`);
+    expect(ATUAL).toContain(`target_kind in (${Object.keys(NEW_IDEA_BOTS).map((k) => `'${k}'`).join(', ')})`);
   });
 });
