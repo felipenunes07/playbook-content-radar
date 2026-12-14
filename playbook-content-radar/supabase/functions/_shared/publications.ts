@@ -11,7 +11,7 @@
 // O resultado (publicado/falhou) é lido do Zernio por sync_publications, que o
 // calendário chama ao abrir.
 
-export const PUBLICATION_ACTIONS = ['schedule_publication', 'cancel_publication', 'publications', 'sync_publications'] as const;
+export const PUBLICATION_ACTIONS = ['schedule_publication', 'cancel_publication', 'publications', 'sync_publications', 'zernio_scheduled'] as const;
 export const NETWORKS = ['linkedin', 'instagram'] as const;
 export type Network = typeof NETWORKS[number];
 /** Espelho de public.hub_publishable_kind. */
@@ -82,6 +82,14 @@ export type ZernioClient = {
   createPost(body: ZernioPostBody, idempotencyKey: string): Promise<{ id: string }>;
   deletePost(id: string): Promise<void>;
   getPost(id: string): Promise<{ status?: string; platforms?: ZernioPlatform[] }>;
+  listScheduled(): Promise<ZernioListedPost[]>;
+};
+export type ZernioListedPost = {
+  _id?: string;
+  content?: string;
+  scheduledFor?: string;
+  status?: string;
+  platforms?: Array<{ platform?: string; accountId?: string | { _id?: string } }>;
 };
 
 export type PublicationContext = {
@@ -145,6 +153,7 @@ const FIELDS: Record<string, string[]> = {
   cancel_publication: ['id', 'reviewer'],
   publications: ['item_id'],
   sync_publications: [],
+  zernio_scheduled: [],
 };
 
 function str(body: Obj, key: string): string {
@@ -180,6 +189,7 @@ export async function handlePublication(body: Obj, deps: PublicationDeps | undef
     }
     if (!ctx.zernio) return fail(503, 'A chave do Zernio (ZERNIO_API_KEY) não está configurada', 'no_zernio');
     if (action === 'sync_publications') return await sync(deps, ctx.zernio, ctx);
+    if (action === 'zernio_scheduled') return await zernioScheduled(ctx.zernio, ctx);
     if (action === 'cancel_publication') return await cancel(str(body, 'id'), reviewer(body, ctx.reviewers), deps, ctx.zernio);
     return await schedule(body, deps, ctx, ctx.zernio);
   } catch (error) {
@@ -293,6 +303,35 @@ async function sync(deps: PublicationDeps, zernio: ZernioClient, ctx: Publicatio
   return { status: 200, body: { ok: true, checked: due.length, published, failed } };
 }
 
+/**
+ * O que está agendado no Zernio nas contas do Victor, inclusive o que foi
+ * agendado à mão no app do Zernio. Uma linha por rede. O calendário junta com
+ * v_calendar_publications e descarta o que já conhece (mesma rede, mesmo minuto).
+ */
+async function zernioScheduled(zernio: ZernioClient, ctx: PublicationContext): Promise<Response> {
+  let listed: ZernioListedPost[];
+  try {
+    listed = await zernio.listScheduled();
+  } catch (error) {
+    ctx.warn(`publications: não li os agendados do Zernio: ${msg(error)}`);
+    return { status: 200, body: { ok: true, posts: [], error: msg(error) } };
+  }
+  const posts = [];
+  for (const post of listed) {
+    if (!post._id || !post.scheduledFor) continue;
+    for (const p of post.platforms ?? []) {
+      const network = p.platform as Network;
+      const account = typeof p.accountId === 'string' ? p.accountId : p.accountId?._id;
+      if (!NETWORKS.includes(network) || account !== ctx.accounts[network]) continue;
+      posts.push({
+        id: `${post._id}-${network}`, zernio_post_id: post._id, network,
+        scheduled_for: post.scheduledFor, caption: (post.content ?? '').slice(0, 280),
+      });
+    }
+  }
+  return { status: 200, body: { ok: true, posts } };
+}
+
 /** Cliente REST do Zernio (https://docs.zernio.com). Nunca loga a chave. */
 export function zernioClient(apiKey: string, fetcher: typeof fetch = fetch, base = 'https://zernio.com/api/v1'): ZernioClient {
   const call = async (path: string, init: RequestInit = {}, extra: Record<string, string> = {}) => {
@@ -331,6 +370,11 @@ export function zernioClient(apiKey: string, fetcher: typeof fetch = fetch, base
     async getPost(id) {
       const data = await call(`/posts/${encodeURIComponent(id)}`);
       return (data.post ?? {}) as { status?: string; platforms?: ZernioPlatform[] };
+    },
+    async listScheduled() {
+      const q = new URLSearchParams({ status: 'scheduled', platform: 'linkedin,instagram', sortBy: 'scheduled-asc', limit: '200' });
+      const data = await call(`/posts?${q}`);
+      return (data.posts ?? []) as ZernioListedPost[];
     },
   };
 }
