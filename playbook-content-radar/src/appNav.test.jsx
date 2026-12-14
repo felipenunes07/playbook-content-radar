@@ -28,7 +28,7 @@ describe('menu em blocos', () => {
   it('curador vê o caminho do conteúdo (Ideias, Aprovar, Produção, Resultado) e depois Comercial e Time', () => {
     expect(outline(navSectionsFor(VICTOR))).toEqual([
       ['Ideias', ['Votar ideias', 'Minhas Curadorias', 'Radar Conteúdo YouTube', 'Referências']],
-      ['Aprovar', ['Revisão dos bots', 'Transacional', 'Fundo de funil', 'Repositórios da Semana']],
+      ['Aprovar', ['Revisão dos bots', 'Transacional', 'Fundo de funil', 'Cheat sheet', 'Repositórios da Semana']],
       ['Produção', ['Lead Magnet', 'Desenvolvimento', 'Calendário Editorial']],
       ['Resultado', ['Métricas', 'Metas']],
       ['Comercial', ['Prospecção', 'Leads ICP', 'Kanban']],
@@ -39,7 +39,7 @@ describe('menu em blocos', () => {
   it('admin vê as telas dele no bloco Ideias e não vê a votação', () => {
     expect(outline(navSectionsFor(FELIPE))).toEqual([
       ['Ideias', ['Dashboard', 'Nova ideia', 'Listagem de Ideias', 'Radar Conteúdo YouTube', 'Referências']],
-      ['Aprovar', ['Revisão dos bots', 'Transacional', 'Fundo de funil', 'Repositórios da Semana']],
+      ['Aprovar', ['Revisão dos bots', 'Transacional', 'Fundo de funil', 'Cheat sheet', 'Repositórios da Semana']],
       ['Produção', ['Lead Magnet', 'Desenvolvimento', 'Calendário Editorial']],
       ['Resultado', ['Métricas', 'Metas']],
       ['Comercial', ['Prospecção', 'Leads ICP', 'Kanban']],
@@ -128,7 +128,7 @@ describe('barra de baixo do celular', () => {
     const buttons = screen.getAllByRole('button');
     expect(buttons.map((button) => button.textContent)).toEqual([
       'Votar', 'Curadorias', 'YouTube', 'Referências',
-      'Revisão bots', 'Transacional', 'Fundo funil', 'Repositórios',
+      'Revisão bots', 'Transacional', 'Fundo funil', 'Cheat sheet', 'Repositórios',
       'Lead Magnet', 'Dev', 'Agenda',
       'Métricas', 'Metas',
       'Prospecção', 'Leads', 'Kanban',

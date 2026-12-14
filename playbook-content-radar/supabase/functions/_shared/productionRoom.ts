@@ -66,11 +66,18 @@ export const RECORDING_KIND = 'reels_editado';
 export const LINKEDIN_KIND = 'post_linkedin';
 /** Post de fundo de funil (página Fundo de funil): mesmas regras do transacional, página separada. */
 export const LINKEDIN_FUNNEL_KIND = 'post_linkedin_fundo';
-const LINKEDIN_KINDS: readonly (string | null | undefined)[] = [LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND];
-const isLinkedinPost = (row: { content_kind: string | null }) => LINKEDIN_KINDS.includes(row.content_kind);
+/** Cheat sheet / one-pager de vendas (página Cheat sheet, daily de 14/12/2026): PDF ou imagem para baixar. */
+export const CHEAT_SHEET_KIND = 'cheat_sheet';
+/**
+ * Tipos com página própria no hub: ficam fora da Revisão dos bots e a decisão
+ * vai direto ao bot dono, sem Showrunner nem Social Media.
+ */
+const OWN_PAGE_KINDS: readonly (string | null | undefined)[] = [LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND];
+const hasOwnPage = (row: { content_kind: string | null }) => OWN_PAGE_KINDS.includes(row.content_kind);
+const isLinkedinPost = (row: { content_kind: string | null }) => row.content_kind === LINKEDIN_KIND || row.content_kind === LINKEDIN_FUNNEL_KIND;
 type PageRow = { content_kind: string | null; origin_bot?: string | null };
 /** A página do hub onde o item mora; null = Revisão dos bots. */
-const pageOf = (row: PageRow) => (isLinkedinPost(row) ? row.content_kind : row.origin_bot === REPOS_BOT ? REPOS_BOT : null);
+const pageOf = (row: PageRow) => (hasOwnPage(row) ? row.content_kind : row.origin_bot === REPOS_BOT ? REPOS_BOT : null);
 export const RECORDING_BOT = 'Reels Editor';
 /** Tipo do vídeo -> extensão do path. O bucket bot-deliveries aceita os dois. */
 /**
@@ -1666,9 +1673,10 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
   } catch (error) {
     return reviewErrorToResponse(error);
   }
-  if (isLinkedinPost(saved)) {
+  if (hasOwnPage(saved)) {
     const owner = saved.origin_bot;
-    const notified = owner ? { [owner]: await notifyBot(deps, owner, { ...decisionPayload(saved, input), ...chosenStyle(saved) }) } : {};
+    const payload = isLinkedinPost(saved) ? { ...decisionPayload(saved, input), ...chosenStyle(saved) } : decisionPayload(saved, input);
+    const notified = owner ? { [owner]: await notifyBot(deps, owner, payload) } : {};
     return { status: 200, body: { ok: true, item: toCard(saved, null, 0), notified } };
   }
   const events: Array<[string, BotEvent]> = [[DECISION_BOT, decisionPayload(saved, input)]];

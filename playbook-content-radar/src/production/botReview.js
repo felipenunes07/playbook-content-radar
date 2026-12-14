@@ -11,6 +11,7 @@ export const KIND_LABELS = {
   video_longo: 'Vídeo longo',
   post_linkedin: 'Post LinkedIn',
   post_linkedin_fundo: 'Post fundo de funil',
+  cheat_sheet: 'Cheat sheet',
 };
 
 /** Post transacional do LinkedIn: página própria (Transacional), decisão vai direto ao bot dono. */
@@ -21,6 +22,8 @@ export const LINKEDIN_FUNNEL_KIND = 'post_linkedin_fundo';
 /** Bot do vídeo longo semanal com repositórios: página própria (Repositórios da Semana), fora da Revisão dos bots. */
 export const REPOS_BOT = 'Repositórios da Semana';
 export const isLinkedinKind = (kind) => kind === LINKEDIN_KIND || kind === LINKEDIN_FUNNEL_KIND;
+/** Cheat sheet / one-pager de vendas (página Cheat sheet): PDF ou imagem para baixar e postar; decisão vai direto ao bot dono. */
+export const CHEAT_SHEET_KIND = 'cheat_sheet';
 
 export const kindLabel = (kind) => KIND_LABELS[kind] || kind || 'Conteúdo';
 
@@ -362,6 +365,22 @@ export function downloadHref(a, code = '') {
   return `${src}${src.includes('?') ? '&' : '?'}download=${encodeURIComponent(name)}`;
 }
 
+/**
+ * Arquivos do one-pager (página Cheat sheet), na ordem: PDF e imagem com o
+ * link da prévia (`src`) e o de baixar (`href`), e link de fora (planilha no
+ * Google, por exemplo) só para abrir. Arquivo sem link fica de fora.
+ */
+export function onePagerFiles(list, code = '') {
+  return sortMedia(list).flatMap((a) => {
+    if (a.kind === 'document' || a.kind === 'image') {
+      const src = mediaSrc(a);
+      return src ? [{ a, type: a.kind === 'document' ? 'pdf' : 'image', label: a.kind === 'document' ? 'PDF' : 'Imagem', src, href: downloadHref(a, code) }] : [];
+    }
+    const href = a.kind === 'link' ? safeHref(a.url) : null;
+    return href ? [{ a, type: 'link', label: hostLabel(href), src: href, href }] : [];
+  });
+}
+
 // ─── "o que mudou" ──────────────────────────────────────────────────────────
 
 const mediaKey = (list) => JSON.stringify(sortMedia(list).map((a) => a.path || a.url || ''));
@@ -594,6 +613,7 @@ export function nextStep(item) {
       return `Esperando ${bot} ler o ajuste`;
     case 'Aprovado':
       if (isLinkedinKind(item.content_kind)) return 'Pronto para agendar';
+      if (item.content_kind === CHEAT_SHEET_KIND) return 'Pronto para baixar e postar';
       return item.content_kind === 'roteiro' ? null : 'Esperando o Social Media agendar';
     case 'Agendado': return 'Esperando publicar';
     default: return null;
@@ -609,8 +629,12 @@ export function decisionToast(decision, item, when = new Date(), notified = null
   const bot = item.origin_bot || 'o bot';
   const at = hourOf(when);
   const now = (who) => notified?.[who] === true;
-  if (isLinkedinKind(item.content_kind)) {
-    if (decision === 'approve') return `${code}Aprovado às ${at}. Agende em Publicação, ao lado do post: escolha a rede, o dia e a hora.`;
+  if (isLinkedinKind(item.content_kind) || item.content_kind === CHEAT_SHEET_KIND) {
+    if (decision === 'approve') {
+      return item.content_kind === CHEAT_SHEET_KIND
+        ? `${code}Aprovado às ${at}. Baixe o arquivo aqui mesmo para postar ou mandar como lead magnet.`
+        : `${code}Aprovado às ${at}. Agende em Publicação, ao lado do post: escolha a rede, o dia e a hora.`;
+    }
     if (decision === 'adjust' && now(bot)) return `${code}Ajuste enviado às ${at}. O ${bot} foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, volta para Aguardando Victor.`;
     if (decision === 'reject' && now(bot)) return `${code}Reprovado às ${at}. O ${bot} foi avisado agora e guarda o motivo para os próximos.`;
   }

@@ -1046,3 +1046,20 @@
 .idea-production-workspace.brq .ipw-command-header{flex-wrap:wrap;row-gap:10px}
 .idea-production-workspace.brq .ipw-command-header > div:first-child{flex:1 1 420px;min-width:0}
 .idea-production-workspace.brq .brq-header-side{flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
+
+/* Cheat sheet: o one-pager inteiro, como a folha que se imprime */
+/* Flex que quebra: com o painel estreito (lista a 1366px) a folha fica em cima, inteira, e o texto embaixo */
+.idea-production-workspace.brq .lfp-grid.is-cheat{display:flex;flex-wrap:wrap;align-items:flex-start}
+.idea-production-workspace.brq .lfp-grid.is-cheat .lfp-col{flex:999 1 420px;min-width:0;justify-items:stretch}
+.idea-production-workspace.brq .lfp-grid.is-cheat .lfp-side{flex:1 1 280px;max-width:100%}
+.idea-production-workspace.brq .csh-preview{display:grid;gap:16px;justify-items:center}
+.idea-production-workspace.brq .csh-file{display:grid;width:100%;max-width:720px;margin:0;overflow:hidden;border:1px solid #e0dfdc;border-radius:12px;background:#fff}
+.idea-production-workspace.brq .csh-file img{display:block;width:100%;height:auto;background:#fff}
+.idea-production-workspace.brq .csh-file iframe{display:block;width:100%;aspect-ratio:210/297;min-height:520px;border:0;background:#f6f8fa}
+.idea-production-workspace.brq .csh-file-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:10px 14px;border-top:1px solid #ececea}
+.idea-production-workspace.brq .csh-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#eef3f8;color:#142033;font-size:12px;font-weight:700}
+.idea-production-workspace.brq .csh-pill small{font-weight:500;color:#6b7b8f}
+.idea-production-workspace.brq .csh-file-actions{display:inline-flex;flex-wrap:wrap;align-items:center;gap:10px}
+.idea-production-workspace.brq .csh-file-actions > a:not(.lft-btn){display:inline-flex;align-items:center;gap:5px;color:#56687a;font-size:12.5px;font-weight:600;text-decoration:none}
+.idea-production-workspace.brq .csh-file-actions > a:not(.lft-btn):hover{color:#0a66c2}
+.idea-production-workspace.brq .csh-link{display:inline-flex;align-items:center;gap:7px;justify-self:stretch;max-width:720px;padding:12px 14px;border:1px solid #d6dde6;border-radius:12px;background:#fff;color:#0a66c2;font-size:13px;font-weight:700;text-decoration:none}

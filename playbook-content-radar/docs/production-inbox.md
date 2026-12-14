@@ -1103,6 +1103,14 @@ order by voted_at;
 - O app só muda `vote`, `vote_comment`, `voted_by` e `status` (`ativa` ou `arquivada`). Nada é apagado: o Victor arquiva.
 - `voted_at` é carimbado pelo banco quando o voto ou o comentário muda.
 
+## Cheat sheet / one-pager de vendas
+
+Material de uma página sobre vendas e gestão de time comercial (framework, planilha de one-on-one, monitoria de call…) para imprimir e rabiscar. O Victor revisa na página **Cheat sheet** do hub; não aparece na Revisão dos bots.
+
+- `upsert_item` com `content_kind: "cheat_sheet"`, `title` e, se quiser, `caption` (o texto do post que acompanha o arquivo). `code`: `CS` + número com dois dígitos (`CS01`, `CS02`…), sem repetir.
+- O arquivo: `request_upload` com `mime: "application/pdf"` (ou `image/png`), PUT na `upload_url` e `attach_file` com `kind: "document"` para o PDF ou `kind: "image"` para a imagem, `order` 0 no principal e `replace: true`. Pode mandar o PDF e a imagem juntos. Planilha no Google vai como `kind: "link"`.
+- A decisão chega só para o bot dono pela rotina de webhook dele (`decisao_do_victor`).
+
 ## Post de fundo de funil do LinkedIn (bot LinkedIn Fundo de Funil)
 
 Post do LinkedIn do Victor feito para **trazer partner e marcar reunião**, não para viralizar. Um bot só para isso, no hub com o nome **LinkedIn Fundo de Funil**. A revisão do Victor fica na página **Fundo de funil**, separada da Transacional. A instrução do bot está em `OpenBot/Shared/playbook-lab/instrucao-linkedin-fundo-de-funil.txt`.

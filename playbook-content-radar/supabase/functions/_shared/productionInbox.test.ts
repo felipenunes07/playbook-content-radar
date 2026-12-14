@@ -326,6 +326,11 @@ describe('productionInbox: upsert_item', () => {
     expect(parsed).toEqual({ action: 'upsert_item', item: { code: 'R03', content_kind: 'roteiro', title: 't', caption: null } });
   });
 
+  it('aceita o cheat sheet (one-pager de vendas) como tipo', () => {
+    const parsed = parseInboxRequest({ action: 'upsert_item', item: { code: 'CS01', content_kind: 'cheat_sheet', title: 'One-on-one com o time de vendas' } });
+    expect(parsed).toEqual({ action: 'upsert_item', item: { code: 'CS01', content_kind: 'cheat_sheet', title: 'One-on-one com o time de vendas' } });
+  });
+
   it('recusa item sem os obrigatórios ou com tipos errados', () => {
     const base = { code: 'R03', content_kind: 'roteiro', title: 't' };
     rejects({ action: 'upsert_item' }, /item deve ser um objeto/);

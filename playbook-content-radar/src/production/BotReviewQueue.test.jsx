@@ -2206,3 +2206,59 @@ describe('página Fundo de funil: copy primeiro, referência como post, resultad
     expect(within(article).queryByRole('region', { name: 'Variações de copy' })).not.toBeInTheDocument();
   });
 });
+describe('página Cheat sheet: one-pager de vendas para imprimir e rabiscar', () => {
+  const ID = '77777777-7777-4777-8777-777777777777';
+  const signed = (p) => `https://x.supabase.co/storage/v1/object/sign/bot-deliveries/${p}?token=t`;
+  const sheet = card({
+    id: ID, code: 'CS01', content_kind: 'cheat_sheet', origin_bot: 'Cheat Sheet', title: 'One-on-one com o time de vendas',
+    platform: 'LinkedIn', version: 1, media_kind: 'document', media_count: 2, cover_url: null, review_count: 0,
+  });
+  const FILES = [
+    { kind: 'document', provider: 'storage', path: 'items/cs01/v1/one-on-one.pdf', order: 0, size: 1_200_000, signed_url: signed('items/cs01/v1/one-on-one.pdf') },
+    { kind: 'image', provider: 'storage', path: 'items/cs01/v1/one-on-one.png', order: 1, signed_url: signed('items/cs01/v1/one-on-one.png') },
+  ];
+  const api = (item = {}, over = {}) => fakeApi({
+    list: vi.fn(async () => ({ ok: true, items: [sheet], facets: { counts: { 'Aguardando Victor': 1 }, total: 1, origin_bots: ['Cheat Sheet'], platforms: ['LinkedIn'], content_kinds: ['cheat_sheet'] } })),
+    get: vi.fn(async () => detail({ ...sheet, caption: 'Texto do post que acompanha o one-pager.', attachments: FILES, ...item })),
+    ...over,
+  });
+
+  it('pede só o cheat sheet, sem as abas do Reels e sem filtros', async () => {
+    const a = api();
+    render(<BotReviewQueue api={a} currentUser="Victor" page="cheat-sheet" />);
+    expect(await screen.findByRole('heading', { name: 'Cheat sheet' })).toBeInTheDocument();
+    await waitFor(() => expect(a.list).toHaveBeenCalledWith({ status: 'Aguardando Victor', content_kind: 'cheat_sheet' }));
+    expect(screen.getByTestId('queue-count').parentElement).toHaveTextContent('1 cheat sheet aguarda o Victor.');
+    const tabs = within(screen.getByRole('navigation', { name: 'Status' }));
+    expect(tabs.queryByRole('button', { name: /Gravação|Edição|Material/ })).not.toBeInTheDocument();
+    expect(tabs.getByRole('button', { name: /Aprovado/ })).toBeInTheDocument();
+    expect(tabs.getByRole('button', { name: /Reprovado/ })).toBeInTheDocument();
+  });
+
+  it('a prévia mostra o arquivo inteiro (PDF e imagem) e cada um tem Baixar', async () => {
+    render(<BotReviewQueue api={api()} currentUser="Victor" page="cheat-sheet" />);
+    const article = await openCard('One-on-one com o time de vendas');
+    const preview = within(article).getByRole('region', { name: 'One-pager' });
+    expect(within(preview).getByTitle('PDF do one-pager')).toHaveAttribute('src', `${signed('items/cs01/v1/one-on-one.pdf')}#view=FitH&navpanes=0`);
+    expect(within(preview).getByRole('img', { name: 'Imagem do one-pager' })).toHaveAttribute('src', signed('items/cs01/v1/one-on-one.png'));
+    expect(within(preview).getByRole('link', { name: /Baixar o PDF/ })).toHaveAttribute('href', `${signed('items/cs01/v1/one-on-one.pdf')}&download=CS01-one-on-one.pdf`);
+    expect(within(preview).getByRole('link', { name: /Baixar a imagem/ })).toHaveAttribute('href', `${signed('items/cs01/v1/one-on-one.png')}&download=CS01-one-on-one.png`);
+    expect(within(article).getByText('Texto do post que acompanha o one-pager.')).toBeInTheDocument();
+    expect(within(article).queryByRole('region', { name: 'Como fica no LinkedIn' })).not.toBeInTheDocument();
+  });
+
+  it('sem arquivo ainda, avisa em vez de prévia vazia', async () => {
+    render(<BotReviewQueue api={api({ attachments: [] })} currentUser="Victor" page="cheat-sheet" />);
+    const article = await openCard('One-on-one com o time de vendas');
+    expect(within(article).getByText('O bot ainda não enviou o arquivo.')).toBeInTheDocument();
+  });
+
+  it('aprovar manda a decisão com a versão e avisa para baixar', async () => {
+    const review = vi.fn(async () => ({ ok: true, item: { ...sheet, status: 'Aprovado' }, notified: { 'Cheat Sheet': true } }));
+    render(<BotReviewQueue api={api({}, { review })} currentUser="Victor" page="cheat-sheet" />);
+    const article = await openCard('One-on-one com o time de vendas');
+    fireEvent.click(within(article).getByRole('button', { name: /^Aprovar/ }));
+    await waitFor(() => expect(review).toHaveBeenCalledWith(expect.objectContaining({ id: ID, version: 1, decision: 'approve', reviewer: 'Victor' })));
+    expect(await screen.findByText(/Baixe o arquivo aqui mesmo/)).toBeInTheDocument();
+  });
+});

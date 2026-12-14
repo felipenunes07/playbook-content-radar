@@ -1945,6 +1945,37 @@ describe('post transacional do LinkedIn', () => {
     });
   });
 
+  describe('cheat sheet: página própria, fora da Revisão dos bots', () => {
+    const cheat = (over: Partial<ItemRow> = {}) => post({ id: CHILD, code: 'CS01', content_kind: 'cheat_sheet', origin_bot: 'Cheat Sheet', title: 'One-on-one com o time de vendas', ...over });
+
+    it('a página Cheat sheet vê só o cheat sheet; Transacional e Revisão dos bots não veem', async () => {
+      const deps = () => fakeDeps({
+        listItems: vi.fn(async () => [reels, post(), cheat()]),
+        facetRows: vi.fn(async () => [facet(reels), facet(post()), facet(cheat())]),
+      });
+      const codes = async (body: Record<string, unknown>) => {
+        const res = await call({ action: 'list', ...body }, deps());
+        return { codes: (res.body.items as any[]).map((i) => i.code), total: (res.body.facets as any).total };
+      };
+      expect(await codes({ content_kind: 'cheat_sheet' })).toEqual({ codes: ['CS01'], total: 1 });
+      expect(await codes({ content_kind: 'post_linkedin' })).toEqual({ codes: ['T01'], total: 1 });
+      expect(await codes({})).toEqual({ codes: ['R03'], total: 1 });
+    });
+
+    it('a decisão acorda só o bot dono, nem o Showrunner nem o Social Media', async () => {
+      const hooks = { ...HOOKS, 'Cheat Sheet': { url: 'https://bots.example/rotinas/cheat', secret: 'whsec_' + btoa('segredo-do-cheat-sheet-0001') } };
+      for (const [decision, status] of [['approve', 'Aprovado'], ['reject', 'Reprovado']] as const) {
+        const deps = fakeDeps({ webhooks: hooks, reviewItem: vi.fn(async () => cheat({ status })) });
+        const res = await call({ action: 'review', id: CHILD, version: 1, decision, reviewer: 'Victor', comment: decision === 'reject' ? 'Muito genérico' : null }, deps);
+        expect(res.status).toBe(200);
+        expect(urls(deps)).toEqual(['https://bots.example/rotinas/cheat']);
+        expect(res.body.notified).toEqual({ 'Cheat Sheet': true });
+        const body = JSON.parse((deps.postWebhook as any).mock.calls[0][1].body);
+        expect(body).toMatchObject({ event: 'decisao_do_victor', code: 'CS01', content_kind: 'cheat_sheet', decision });
+      }
+    });
+  });
+
   it('Repositórios da Semana tem página própria: a Revisão dos bots não vê nem conta o vídeo dele', async () => {
     const rs = row({ id: CHILD, code: 'RS-2026-12-09', content_kind: 'video_longo', origin_bot: 'Repositórios da Semana', platform: 'YouTube', parent_id: null, title: 'Repositórios da Semana #02' });
     const deps = () => fakeDeps({
