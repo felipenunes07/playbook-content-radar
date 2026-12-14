@@ -103,7 +103,7 @@ Pedido do Felipe em 14/12: depois de aprovado, agendar direto pelo hub, escolhen
 
 Segredos: `ZERNIO_API_KEY` (obrigatório). As contas do Victor no Zernio ficam no código (`DEFAULT_ACCOUNTS` em `_shared/publications.ts`); se ele reconectar e o id mudar, `ZERNIO_LINKEDIN_ACCOUNT_ID` e `ZERNIO_INSTAGRAM_ACCOUNT_ID` trocam sem deploy.
 
-Migração: `supabase/migrations/20261214201708_agendamento_pelo_hub.sql` (tabela `content_publications`, funções `schedule_publication`, `publish_now_publication` (migração `20261214235500_publicar_agora_pelo_hub.sql`), `set_publication_zernio`, `drop_publication`, `cancel_publication`, `mark_publication`, `refresh_item_schedule`, view `v_calendar_publications`). Prova: `supabase/tests/agendamentoPeloHub.migration.test.js`.
+Migração: `supabase/migrations/20261214201708_agendamento_pelo_hub.sql` (tabela `content_publications`, funções `schedule_publication`, `publish_now_publication` (migração `20261214222853_publicar_agora_pelo_hub.sql`), `set_publication_zernio`, `drop_publication`, `cancel_publication`, `mark_publication`, `refresh_item_schedule`, view `v_calendar_publications`). Prova: `supabase/tests/agendamentoPeloHub.migration.test.js`.
 
 ## Prévia na tela
 

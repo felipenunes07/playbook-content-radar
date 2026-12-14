@@ -20,7 +20,7 @@ const BASE = [
 ].map(read);
 const MIGRACOES = [
   read('../migrations/20261214201708_agendamento_pelo_hub.sql'),
-  read('../migrations/20261214235500_publicar_agora_pelo_hub.sql'),
+  read('../migrations/20261214222853_publicar_agora_pelo_hub.sql'),
 ];
 
 const PAPEIS = `

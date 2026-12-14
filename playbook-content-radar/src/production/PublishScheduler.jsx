@@ -3,7 +3,7 @@
 // production-room agenda no Zernio. "Publicar agora" manda na hora (publishNow).
 // Reels editado continua no "Dia e hora do Reels" (o Social Media agenda, por
 // causa da DM). Regras no banco: 20261214201708_agendamento_pelo_hub.sql e
-// 20261214235500_publicar_agora_pelo_hub.sql.
+// 20261214222853_publicar_agora_pelo_hub.sql.
 import React, { useCallback, useEffect, useState } from 'react';
 import { CalendarDays, Check, ExternalLink, Loader2, Send, X } from 'lucide-react';
 import LinkedinIcon from '../LinkedinIcon.jsx';
