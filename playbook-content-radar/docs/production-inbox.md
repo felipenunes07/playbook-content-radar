@@ -1197,6 +1197,29 @@ Se event não for "decisao_do_victor" ou content_kind não for "post_linkedin", 
 
 Desde 14/12/2026 a `production-inbox` também protege isso sozinha, mesmo se o bot esquecer a regra acima. Se a versão atual tem texto do time (`edited_by` preenchido) e o bot manda um `caption` ou `script` **igual ao de uma versão anterior**, o hub mantém o texto atual. A resposta do `upsert_item` traz `kept_victor_text` (por exemplo `["caption"]`) e um `warning` explicando. Texto novo de verdade passa normalmente, porque o ajuste pode ter pedido para mudar a copy. Regra e testes: `keepVictorText` em `supabase/functions/_shared/productionInbox.ts`.
 
+## Aviso que falha e pedido parado (o hub tenta de novo sozinho)
+
+Pedido do Felipe em 14/12/2026, depois do R09 e do R10: o Victor mandou a gravação em 09/12, o Reels Editor começou e parou, e o "Avisar o bot de novo" deu "Não consegui avisar o bot agora" (a rotina do OpenBot respondeu HTTP 503).
+
+1. **Na hora:** todo aviso da `production-room` tenta até 3 vezes quando a rotina responde 429 ou 5xx, ou a rede cai, esperando 3 s e depois 8 s. Recusa (4xx) e demora de mais de 20 s não repetem: no segundo caso o bot pode ter recebido.
+2. **Pedido parado:** a cada 30 min o pg_cron chama a `production-room` com `{"action":"nudge_stuck","cron_key":"<CLEANUP_CRON_KEY>"}`. Ela avisa de novo o bot de cada pedido de `stuck_production_requests` (sem entrega, feito há mais de 3 h, sem andamento do bot nas últimas 3 h, menos de 3 avisos automáticos e o último há mais de 6 h) e anota cada tentativa em `content_request_nudges` (`ok`, `reason`).
+
+Regra e testes: `nudgeStuck` e `notifyBotWhy` em `supabase/functions/_shared/productionRoom.ts`, migração `20261214230000_pedido_parado.sql`.
+
+Agendamento (rodar uma vez no SQL Editor; usa a mesma chave da limpeza):
+
+```sql
+select cron.schedule('pedido-parado-avisar-bot', '*/30 * * * *', $$
+  select net.http_post(
+    url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/production-room',
+    headers := jsonb_build_object('Content-Type','application/json',
+      'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'publishable_key')),
+    body := jsonb_build_object('action','nudge_stuck',
+      'cron_key', (select decrypted_secret from vault.decrypted_secrets where name = 'cleanup_cron_key')),
+    timeout_milliseconds := 120000);
+$$);
+```
+
 ## Nova ideia (o Victor manda uma ideia do zero)
 
 Pedido do Felipe em 14/12/2026. No topo do Transacional, do Fundo de funil e da Revisão dos bots tem o botão **Nova ideia**: o Victor escreve ou fala (ditado do Chrome, em português) a ideia e manda para o bot da página. Embaixo ficam as ideias mandadas: "Post LinkedIn fazendo o post" até o bot entregar, depois "Pronto · abrir".

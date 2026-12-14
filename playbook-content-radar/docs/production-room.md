@@ -88,6 +88,7 @@ Pedido do Felipe em 14/12: depois de aprovado, agendar direto pelo hub, escolhen
 - **Cancelar**: apaga o post no Zernio e marca cancelado. Se o Zernio não apagar (já está saindo), nada muda aqui e a tela diz o motivo.
 - **Resultado**: o Calendário Editorial chama `sync_publications` ao abrir, que lê no Zernio o que já passou do horário e marca publicado (com o link) ou falhou (com o motivo do Zernio).
 - **Fora daqui**: Reels editado continua no "Dia e hora do Reels" (o Social Media agenda, porque depende da DM do Instagram Magnet). Item que o Social Media já agendou aparece como "agendado pelo Social Media" e o hub não agenda de novo.
+- **Agendado direto no Zernio**: o calendário também chama `zernio_scheduled`, que lista no Zernio os posts agendados nas contas do Victor (LinkedIn e Instagram), inclusive os feitos à mão no app do Zernio. O que cai na mesma rede e no mesmo minuto de um agendamento do hub ou do Social Media é o mesmo post e aparece uma vez só. Se o Zernio não responder, o calendário segue sem eles.
 - **Calendário**: a view `v_calendar_publications` (chave pública, só leitura) junta o que o hub agendou e o que o Social Media agendou. Cada post aparece no dia, com o ícone da rede e a hora, e na lista "Agenda do mês". Publicado que a coleta já trouxe (mesma rede, mesmo dia) aparece uma vez só, com as métricas.
 
 | Ação | Campos | Devolve |
@@ -96,6 +97,7 @@ Pedido do Felipe em 14/12: depois de aprovado, agendar direto pelo hub, escolhen
 | `cancel_publication` | `id`, `reviewer` | A linha cancelada. |
 | `publications` | `item_id` | As linhas do item, mais novas primeiro. |
 | `sync_publications` | nenhum | `checked`, `published`, `failed`. |
+| `zernio_scheduled` | nenhum | `posts`: `{ id, zernio_post_id, network, scheduled_for, caption }`, um por rede. Zernio fora do ar: `posts: []` com `error`. |
 
 Segredos: `ZERNIO_API_KEY` (obrigatório). As contas do Victor no Zernio ficam no código (`DEFAULT_ACCOUNTS` em `_shared/publications.ts`); se ele reconectar e o id mudar, `ZERNIO_LINKEDIN_ACCOUNT_ID` e `ZERNIO_INSTAGRAM_ACCOUNT_ID` trocam sem deploy.
 

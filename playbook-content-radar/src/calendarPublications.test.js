@@ -34,3 +34,19 @@ describe('calendário: publicações do hub', () => {
     expect(list[1]).toMatchObject({ title: 'C12 — carrossel', kind: KIND_LABELS.carrossel });
   });
 });
+
+describe('calendário: agendado direto no Zernio', () => {
+  const z = (over = {}) => ({ id: 'z1-linkedin', zernio_post_id: 'z1', network: 'linkedin', scheduled_for: '2026-12-18T14:00:00.000Z', caption: 'Post feito no app do Zernio\nresto', ...over });
+
+  it('entra como agendado, marcado como do Zernio', () => {
+    const [e] = calendarEntries([], [], [z()]);
+    expect(e).toMatchObject({ key: 'zernio-z1-linkedin', platform: 'linkedin', status: 'agendado', source: 'zernio', title: 'Post feito no app do Zernio', kind: 'Zernio', time: '11:00', dayKey: '2026-12-18' });
+  });
+
+  it('o mesmo post que o hub ou o Social Media já mostram (rede e minuto iguais) aparece uma vez só', () => {
+    const doHub = row({ scheduled_for: '2026-12-18T14:00:00Z' });
+    expect(calendarEntries([doHub], [], [z()]).map((e) => e.source)).toEqual(['hub']);
+    expect(calendarEntries([doHub], [], [z({ id: 'z1-instagram', network: 'instagram' })])).toHaveLength(2);
+    expect(calendarEntries([doHub], [], [z({ scheduled_for: '2026-12-18T15:00:00.000Z' })])).toHaveLength(2);
+  });
+});

@@ -268,6 +268,17 @@ function deps(): RoomDeps {
       if (error) throw error;
       return data as RequestRow & { created: boolean };
     },
+    cronKey: Deno.env.get('CLEANUP_CRON_KEY') || undefined,
+    async stuckRequests(limit) {
+      const { data, error } = await client.rpc('stuck_production_requests', { p_limit: limit });
+      if (error) throw error;
+      return ((data ?? []) as Array<string | { stuck_production_requests: string }>)
+        .map((r) => (typeof r === 'string' ? r : r.stuck_production_requests));
+    },
+    async logNudge(requestId, ok, reason) {
+      const { error } = await client.from('content_request_nudges').insert({ request_id: requestId, ok, reason });
+      if (error) throw error;
+    },
     async getRequest(id) {
       const { data, error } = await client.from('content_production_requests')
         .select(REQUEST_COLUMNS)
