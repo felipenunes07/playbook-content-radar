@@ -1308,15 +1308,24 @@ describe('aviso ao bot (rotina de webhook)', () => {
       semSegredos(JSON.stringify(res));
     });
 
-    it('aprovar um post: acorda o Showrunner e o Social Media, que vai agendar', async () => {
-      const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => row({ content_kind: 'carrossel', status: 'Aprovado', cover_path: 'items/x/capa2.png' } as Partial<ItemRow>)) });
+    it('aprovar carrossel ou post tweet: acorda só o Showrunner; o Victor agenda pelo hub, não o Social Media', async () => {
+      for (const kind of ['carrossel', 'post_tweet']) {
+        const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => row({ content_kind: kind, status: 'Aprovado' })) });
+        const res = await decidir(deps, { decision: 'approve', comment: null });
+        expect(res.body.notified).toEqual({ Showrunner: true });
+        expect(posts(deps).some((p: any) => p.url === URL_SOCIAL)).toBe(false);
+      }
+    });
+
+    it('aprovar Reels com avatar: acorda o Showrunner e o Social Media, que vai agendar', async () => {
+      const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => row({ content_kind: 'reels_avatar', status: 'Aprovado', cover_path: 'items/x/capa2.png' } as Partial<ItemRow>)) });
       const res = await decidir(deps, { decision: 'approve', comment: null, cover_path: 'items/x/capa2.png' });
       expect(res.body.notified).toEqual({ Showrunner: true, 'Social Media': true });
       const social = posts(deps).find((p: any) => p.url === URL_SOCIAL);
       await assinado(social.init, KEY_SOCIAL);
       expect(social.body).toEqual({
         type: 'aprovado_para_agendar', timestamp: expect.any(String), event: 'aprovado_para_agendar', item_id: ID, code: 'R03',
-        content_kind: 'carrossel', title: 'R03 reels', version: 2, publish_date: '2026-12-10', cover_path: 'items/x/capa2.png',
+        content_kind: 'reels_avatar', title: 'R03 reels', version: 2, publish_date: '2026-12-10', cover_path: 'items/x/capa2.png',
       });
       expect(posts(deps).find((p: any) => p.url === URL_SHOW).body).toMatchObject({ decision: 'approve', comment: null });
     });
