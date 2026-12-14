@@ -27,7 +27,7 @@ describe('menu em blocos', () => {
   // Victor aprova dos bots, o que está em produção e o resultado.
   it('curador vê o caminho do conteúdo (Ideias, Aprovar, Produção, Resultado) e depois Comercial e Time', () => {
     expect(outline(navSectionsFor(VICTOR))).toEqual([
-      ['Ideias', ['Votar ideias', 'Minhas Curadorias', 'Radar Conteúdo YouTube', 'Referências']],
+      ['Ideias', ['Votar ideias', 'Minhas Curadorias', 'Radar Conteúdo YouTube']],
       ['Aprovar', ['Instagram', 'Transacional', 'Fundo de funil', 'Repositórios da Semana']],
       ['Produção', ['Lead Magnet', 'Desenvolvimento', 'Calendário Editorial']],
       ['Resultado', ['Métricas', 'Metas']],
@@ -38,7 +38,7 @@ describe('menu em blocos', () => {
 
   it('admin vê as telas dele no bloco Ideias e não vê a votação', () => {
     expect(outline(navSectionsFor(FELIPE))).toEqual([
-      ['Ideias', ['Dashboard', 'Nova ideia', 'Listagem de Ideias', 'Radar Conteúdo YouTube', 'Referências']],
+      ['Ideias', ['Dashboard', 'Nova ideia', 'Listagem de Ideias', 'Radar Conteúdo YouTube']],
       ['Aprovar', ['Instagram', 'Transacional', 'Fundo de funil', 'Repositórios da Semana']],
       ['Produção', ['Lead Magnet', 'Desenvolvimento', 'Calendário Editorial']],
       ['Resultado', ['Métricas', 'Metas']],
@@ -127,7 +127,7 @@ describe('barra de baixo do celular', () => {
 
     const buttons = screen.getAllByRole('button');
     expect(buttons.map((button) => button.textContent)).toEqual([
-      'Votar', 'Curadorias', 'YouTube', 'Referências',
+      'Votar', 'Curadorias', 'YouTube',
       'Instagram', 'Transacional', 'Fundo funil', 'Repositórios',
       'Lead Magnet', 'Dev', 'Agenda',
       'Métricas', 'Metas',

@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, AlignLeft, ArrowRightCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  Bell, BellRing, Bookmark, Bot, Copy, Download, Globe2, MessageSquare, Repeat2, ThumbsUp, Gift, Hand, Lightbulb, Maximize2, Plus, MapPin, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, User, X, XCircle,
+  Bell, BellRing, Bookmark, Bot, Copy, Download, Globe2, MessageSquare, Repeat2, ThumbsUp, Gift, Hand, Maximize2, Plus, MapPin, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, User, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
@@ -20,7 +20,6 @@ import {
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
-import ReferenceForm from '../references/ReferenceForm.jsx';
 import LinkedinIcon from '../LinkedinIcon.jsx';
 import LinkedinReferences from './LinkedinReferences.jsx';
 import NewIdeaPanel, { NEW_IDEA_TARGETS } from './NewIdeaPanel.jsx';
@@ -2914,7 +2913,7 @@ const PAGES = {
   },
 };
 
-export default function BotReviewQueue({ api, currentUser, referenceApi = null, focusId = null, page = null, linkedinRefsApi = null }) {
+export default function BotReviewQueue({ api, currentUser, focusId = null, page = null, linkedinRefsApi = null, renderReferences = null }) {
   const ownPage = PAGES[page] || null;
   const linkedin = Boolean(ownPage?.linkedin);
   const pageScope = ownPage?.scope;
@@ -2930,7 +2929,6 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   const [layout, setLayoutState] = useState(readLayout);
   const [calendar, setCalendar] = useState(false);
   const [modalId, setModalId] = useState(() => (focusId && readLayout() === 'grade' ? focusId : null));
-  const [referenceOpen, setReferenceOpen] = useState(false);
   const [linkedinRefsOpen, setLinkedinRefsOpen] = useState(false);
   // Aba Nova ideia: o Victor escreve ou fala a ideia e manda ao bot da página.
   const [ideaOpen, setIdeaOpen] = useState(false);
@@ -2946,7 +2944,6 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
     try { localStorage.setItem(LAYOUT_KEY, next); } catch { /* sem storage: vale só nesta aba */ }
   };
   const closeModal = useCallback(() => setModalId(null), []);
-  const closeReference = useCallback(() => setReferenceOpen(false), []);
   const onIdeaSent = (request, notified) => {
     const bot = ideaTarget?.bot || 'bot';
     setToast(`Ideia mandada ao ${bot}${notified ? '' : ' (ele vê na próxima rodada)'}. Acompanhe aqui em Ideias mandadas: fica “Pronto” quando ele entregar.`);
@@ -2954,13 +2951,10 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   // "Pronto · abrir" numa ideia: mostra o que o bot entregou, em Todos.
   const openDelivered = (id) => {
     setIdeaOpen(false);
+    setLinkedinRefsOpen(false);
     setStatus('');
     if (readLayout() === 'grade') setModalId(id);
     else setSelectedId(id);
-  };
-  const onReferenceSent = (reference, notified) => {
-    setReferenceOpen(false);
-    setToast(`${reference.code} mandada ao Showrunner${notified ? '' : ' (ele vê na próxima rodada)'}. O roteiro chega aqui em Aguardando Victor.`);
   };
 
   const query = useMemo(() => {
@@ -3096,11 +3090,6 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
               <Plus size={15} /> Nova ideia
             </button>
           )}
-          {!ownPage && referenceApi && canReview(currentUser) && (
-            <button type="button" className="brq-reference-btn" onClick={() => setReferenceOpen(true)}>
-              <Lightbulb size={15} /> Mandar referência
-            </button>
-          )}
           {!ownPage && <NewsBell api={api} currentUser={currentUser} onOpenItem={openFromNews} refreshKey={newsKey} />}
 {!panelOpen && (
                     <div className="brq-layout-toggle" role="group" aria-label="Visualização">
@@ -3122,7 +3111,7 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
             <Icon size={15} /><span>{label}</span><strong className={count ? '' : 'is-zero'}>{count}</strong>
           </button>
         ))}
-        {linkedin && linkedinRefsApi && (
+        {((linkedin && linkedinRefsApi) || (!ownPage && renderReferences)) && (
           <button type="button" aria-pressed={linkedinRefsOpen} className={`brq-refs-tab${linkedinRefsOpen ? ' active' : ''}`} onClick={() => { setLinkedinRefsOpen(true); setIdeaOpen(false); }}>
             <Bookmark size={15} /><span>Referências</span>
           </button>
@@ -3138,20 +3127,12 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
       {error && <Notice tone="error" onRetry={load}>Não consegui carregar os conteúdos dos bots: {error}</Notice>}
 
 
-      {referenceOpen && (
-        <GridModal title="Mandar referência" onClose={closeReference}>
-          <div className="brq-reference-modal">
-            <h2>Mandar referência</h2>
-            <p>Cole um vídeo ou post de que você gostou. O Showrunner faz a nossa versão e o roteiro chega aqui em Aguardando Victor. Tudo que foi mandado fica em Referências.</p>
-            <ReferenceForm api={referenceApi} currentUser={currentUser} onSent={onReferenceSent} autoFocus />
-          </div>
-        </GridModal>
-      )}
-
       {ideaOpen && ideaTarget ? (
         <NewIdeaPanel api={api} currentUser={currentUser} target={ideaTarget} onOpenItem={openDelivered} onSent={onIdeaSent} />
       ) : linkedinRefsOpen ? (
-        <LinkedinReferences api={linkedinRefsApi} currentUser={currentUser} />
+        // Cada página com as suas: LinkedIn (Transacional, Fundo de funil) ou
+        // Instagram (conteúdos para o Showrunner e criadores que os bots leem).
+        linkedin ? <LinkedinReferences api={linkedinRefsApi} currentUser={currentUser} /> : renderReferences(openDelivered)
       ) : calendarOn ? (
         <div className="brq-grid-view">
           <div className="brq-grid-toolbar">

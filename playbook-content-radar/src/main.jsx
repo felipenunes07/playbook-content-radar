@@ -40,6 +40,7 @@ const productionRoomApi = createProductionRoomApi(supabase);
 const ideaRequestApi = createIdeaRequestApi(supabase);
 const referencesApi = createReferencesApi(supabase);
 const linkedinRefsApi = createLinkedinReferencesApi(supabase);
+const linkedinFundoRefsApi = createLinkedinReferencesApi(supabase, 'fundo');
 const ContentMetricsWorkspace = React.lazy(() => import('./contentMetrics/ContentMetricsWorkspace.jsx'));
 const PipelineBoard = React.lazy(() => import('./pipeline/PipelineBoard.jsx'));
 const NotionDevelopmentBoard = React.lazy(() => import('./notionDevelopment/NotionDevelopmentBoard.jsx'));
@@ -1391,8 +1392,10 @@ function App({ roomApiOverride = null, initialUser = null, linkedinRefsApiOverri
           )}
           {view === 'bot-review' && (
             <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando Instagram...</div>}>
-              <BotReviewQueue key={reviewFocusId || 'fila'} api={roomApi} currentUser={user}
-                referenceApi={isDemo ? null : referencesApi} focusId={reviewFocusId} />
+              <BotReviewQueue key={reviewFocusId || 'fila'} api={roomApi} currentUser={user} focusId={reviewFocusId}
+                renderReferences={isDemo ? null : (openItem) => (
+                  <ReferencesPage client={supabase} currentUser={user} referencesApi={referencesApi} onOpenReview={openItem} embedded />
+                )} />
             </React.Suspense>
           )}
           {view === 'transacional' && (
@@ -1403,7 +1406,8 @@ function App({ roomApiOverride = null, initialUser = null, linkedinRefsApiOverri
           )}
           {view === 'fundo-funil' && (
             <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando posts de fundo de funil...</div>}>
-              <BotReviewQueue key="fundo-funil" api={roomApi} currentUser={user} page="linkedin-fundo" />
+              <BotReviewQueue key="fundo-funil" api={roomApi} currentUser={user} page="linkedin-fundo"
+                linkedinRefsApi={linkedinRefsApiOverride || (isDemo ? null : linkedinFundoRefsApi)} />
             </React.Suspense>
           )}
           {view === 'repositorios' && (

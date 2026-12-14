@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import {
   BarChart3, Calendar, Camera, ChevronDown, CirclePlay, Download, FileText, FolderGit2, KanbanSquare, ListTodo,
-  Handshake, Magnet, Megaphone, Plus, RotateCcw, Star, Target, ThumbsUp, TrendingUp, Users, Zap,
+  Handshake, Magnet, Megaphone, Plus, RotateCcw, Target, ThumbsUp, TrendingUp, Users, Zap,
 } from 'lucide-react';
 import LinkedinIcon from './LinkedinIcon.jsx';
 
@@ -25,7 +25,6 @@ export const NAV_SECTIONS = [
       { view: 'new', label: 'Nova ideia', short: 'Nova', icon: Plus, who: 'admin' },
       { view: 'ideas', label: 'Listagem de Ideias', short: 'Acervo', icon: FileText, who: 'admin', ideasFilter: 'all' },
       { view: 'youtube-radar', label: 'Radar Conteúdo YouTube', short: 'YouTube', icon: CirclePlay },
-      { view: 'creators', label: 'Referências', short: 'Referências', icon: Star },
     ],
   },
   {
