@@ -1156,14 +1156,18 @@ Aprovar com estilo escolhido e sem GIF: o bot faz o GIF nesse estilo e reenvia. 
 
 ### Referências do LinkedIn (leitura semanal)
 
-Na página Transacional, a aba **Referências** (a última) guarda links de perfis (pessoa ou empresa) e de posts que valem acompanhar, com o que olhar em cada um. Tabela `public.linkedin_references`: `url`, `tipo` (`perfil` ou `post`), `nome`, `observacao`, `ativo`, `adicionado_por`, `created_at`. Pausar é `ativo = false`; nada se apaga.
+Na página Transacional e na página Fundo de funil, a aba **Referências** (a última) guarda links de perfis (pessoa ou empresa) e de posts que valem acompanhar, com o que olhar em cada um. Tabela `public.linkedin_references`: `url`, `tipo` (`perfil` ou `post`), `nome`, `observacao`, `ativo`, `adicionado_por`, `created_at`, `pagina`. Pausar é `ativo = false`; nada se apaga.
+
+Desde 14/12/2026 cada página tem as suas (coluna `pagina`): `transacional` para o Post LinkedIn e `fundo` para o LinkedIn Fundo de Funil. Cada bot filtra pela dele.
 
 O bot lê as ativas pela API REST do Supabase com a chave pública do app (a mesma da leitura de `reference_creators`):
 
 ```bash
-curl -s "https://xcihctupmfawtawbzwvm.supabase.co/rest/v1/linkedin_references?ativo=eq.true&select=url,tipo,nome,observacao&order=created_at.desc" \
+curl -s "https://xcihctupmfawtawbzwvm.supabase.co/rest/v1/linkedin_references?ativo=eq.true&pagina=eq.transacional&select=url,tipo,nome,observacao&order=created_at.desc" \
   -H "apikey: $SUPABASE_ANON_KEY"
 ```
+
+O LinkedIn Fundo de Funil usa a mesma chamada com `pagina=eq.fundo`.
 
 Toda semana (radar de segunda, 06h30) o bot abre cada link (perfil: os posts da última semana; post: o próprio post), separa o que funcionou (gancho, formato, criativo, números) e põe as pautas adaptadas para a Playbook no backlog dele. Não copiar frases nem a estrutura do autor: só o formato e a ideia.
 

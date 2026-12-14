@@ -51,8 +51,8 @@ export default function ContentReferences({ api, currentUser, onOpenReview }) {
   const onSent = (reference, notified) => {
     setItems((prev) => [reference, ...prev]);
     setToast(notified
-      ? `${reference.code} mandada. O Showrunner foi avisado; o roteiro chega na Revisão dos bots.`
-      : `${reference.code} mandada. O Showrunner vê na próxima rodada; o roteiro chega na Revisão dos bots.`);
+      ? `${reference.code} mandada. O Showrunner foi avisado; o roteiro chega no Instagram, em Aprovar.`
+      : `${reference.code} mandada. O Showrunner vê na próxima rodada; o roteiro chega no Instagram, em Aprovar.`);
   };
 
   return (

@@ -613,7 +613,7 @@ function BotPanel({ request, roomApi, currentUser, canAskBot, asking, onAskBot, 
     return (
       <section className="lmp-card" aria-labelledby="lmp-bot-title">
         <h2 id="lmp-bot-title" className="lmp-card-title"><Bot size={16} /> Bot {BOT_NAME}</h2>
-        <p className="lmp-muted">O bot entregou {request.delivered.title || 'o material'}. Abra a Revisão dos bots para ver.</p>
+        <p className="lmp-muted">O bot entregou {request.delivered.title || 'o material'}. Abra Aprovar › Instagram para ver.</p>
         <RequestNote request={request} />
       </section>
     );
