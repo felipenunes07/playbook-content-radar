@@ -69,12 +69,37 @@ Item próprio no menu lateral, abaixo de Lead Magnet. É a mesma tela da revisã
 
 - A `list` com `content_kind: "post_linkedin"` traz e conta só esses posts; sem esse filtro (a Revisão dos bots), eles ficam de fora da lista e das contagens.
 - Só as abas de status (sem Gravação, Edição e Material, nem Agendado e Publicado) e sem os filtros de tipo, bot e plataforma.
-- O detalhe mostra o post como fica no feed do LinkedIn (foto, nome, a copy cortada no "…mais" e o GIF), com **Copiar a copy**, **Baixar o GIF** e **Editar a copy** ao lado (o link assinado ganha `download=`, e o navegador salva em vez de abrir).
+- O detalhe mostra o post como fica no feed do LinkedIn (foto, nome, a copy cortada no "…mais" e o GIF), com **Publicação** (agendar no Zernio, veja "Agendar publicação pelo hub"), **Copiar a copy**, **Baixar o GIF** e **Editar a copy** ao lado (o link assinado ganha `download=`, e o navegador salva em vez de abrir).
 - **Estilo**: se o bot mandou opções de estilo (`role: "cover_option"`), elas aparecem embaixo do post. O escolhido vai na decisão (`cover_path`) e no aviso ao bot (`cover_path` e `style_option`). Sem GIF, a prévia mostra o estilo escolhido.
 - **Pedidos prontos** embaixo do estilo: "Fazer o GIF neste estilo", "Marcar na imagem" (clica nos pontos, escreve o que mudar em cada um; vai no comentário do ajuste com a posição em %) e "Pedir outras variações". Todos são ajuste; nada novo no banco.
 - **Lado a lado**: com versão anterior, o botão "Lado a lado: V1 e V2" abre cada versão inteira (legenda e GIF) numa coluna. No bloco "O que mudou", o botão "Lado a lado" da legenda abre o texto antigo e o novo em duas colunas, com o que saiu e o que entrou marcado.
 - Decisão: acorda só o bot dono do post (`decisao_do_victor`), nunca o Showrunner nem o Social Media.
 - **Referências do LinkedIn** (aba "Referências", a última da página): links de perfis e posts para o bot ler toda semana, na tabela `linkedin_references`, gravados direto pela chave pública como a `reference_creators`. Regras em production-inbox.md, "Post transacional do LinkedIn". A foto de cada perfil vem da função `linkedin-ref-photos` (Bright Data), chamada quando a página abre; a cópia fica no bucket `creator-photos`, pasta `linkedin/`, e renova a cada 30 dias. Post e perfil sem foto mostram as iniciais.
+
+## Agendar publicação pelo hub (sem bot)
+
+Pedido do Felipe em 14/12: depois de aprovado, agendar direto pelo hub, escolhendo LinkedIn e/ou Instagram, e ver tudo no Calendário Editorial.
+
+- **Onde**: bloco **Publicação** no detalhe do conteúdo aprovado, no Transacional (`post_linkedin`), no Fundo de funil (`post_linkedin_fundo`) e na Revisão dos bots para carrossel e post tweet. Escolhe a rede (pílulas), o dia e a hora (de 30 em 30 minutos, horário de Brasília) e clica **Agendar**.
+- **Como sai**: a `production-room` agenda no Zernio (`POST /v1/posts` com `scheduledFor` e `timezone: America/Sao_Paulo`), um post por rede, com a copy aprovada (`caption`) e a mídia final do item. A mídia sai do bucket e sobe para o Zernio (`/v1/media/presign`) na hora de agendar, então não depende de link assinado.
+- **Que mídia vai**: os anexos que não são opção de estilo, na ordem. Sem eles, o estilo escolhido (`cover_path`). Sem nenhum, post só de texto (só LinkedIn).
+- **Regras da rede**: o Instagram não aceita GIF nem post só de texto (a pílula fica travada, com o motivo). O LinkedIn recusa imagem acima de 5 MB e vídeo com imagem no mesmo post. Texto: até 3.000 caracteres no LinkedIn e 2.200 no Instagram.
+- **Status do item**: alguma rede agendada → **Agendado**; todas as ativas publicadas → **Published** com o link; nenhuma ativa (cancelou ou falhou) → volta para **Aprovado** e dá para agendar de novo. Agendado trava a decisão, como antes.
+- **Cancelar**: apaga o post no Zernio e marca cancelado. Se o Zernio não apagar (já está saindo), nada muda aqui e a tela diz o motivo.
+- **Resultado**: o Calendário Editorial chama `sync_publications` ao abrir, que lê no Zernio o que já passou do horário e marca publicado (com o link) ou falhou (com o motivo do Zernio).
+- **Fora daqui**: Reels editado continua no "Dia e hora do Reels" (o Social Media agenda, porque depende da DM do Instagram Magnet). Item que o Social Media já agendou aparece como "agendado pelo Social Media" e o hub não agenda de novo.
+- **Calendário**: a view `v_calendar_publications` (chave pública, só leitura) junta o que o hub agendou e o que o Social Media agendou. Cada post aparece no dia, com o ícone da rede e a hora, e na lista "Agenda do mês". Publicado que a coleta já trouxe (mesma rede, mesmo dia) aparece uma vez só, com as métricas.
+
+| Ação | Campos | Devolve |
+|---|---|---|
+| `schedule_publication` | `item_id`, `networks` (`["linkedin"]`, `["instagram"]` ou os dois), `date` (`AAAA-MM-DD`), `time` (`HH:MM`), `reviewer` | `results`: uma linha por rede, `{ network, ok, publication }` ou `{ network, ok: false, error }`. Uma rede saiu e a outra não: `200` com `partial: true`. Nenhuma: `502` com o motivo. Regra do banco (não aprovado, rede já agendada): `409`. Mídia que a rede recusa: `400`. Sem `ZERNIO_API_KEY`: `503`. |
+| `cancel_publication` | `id`, `reviewer` | A linha cancelada. |
+| `publications` | `item_id` | As linhas do item, mais novas primeiro. |
+| `sync_publications` | nenhum | `checked`, `published`, `failed`. |
+
+Segredos: `ZERNIO_API_KEY` (obrigatório). As contas do Victor no Zernio ficam no código (`DEFAULT_ACCOUNTS` em `_shared/publications.ts`); se ele reconectar e o id mudar, `ZERNIO_LINKEDIN_ACCOUNT_ID` e `ZERNIO_INSTAGRAM_ACCOUNT_ID` trocam sem deploy.
+
+Migração: `supabase/migrations/20261214201708_agendamento_pelo_hub.sql` (tabela `content_publications`, funções `schedule_publication`, `set_publication_zernio`, `drop_publication`, `cancel_publication`, `mark_publication`, `refresh_item_schedule`, view `v_calendar_publications`). Prova: `supabase/tests/agendamentoPeloHub.migration.test.js`.
 
 ## Prévia na tela
 

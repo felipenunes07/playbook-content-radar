@@ -24,6 +24,7 @@ import ReferenceForm from '../references/ReferenceForm.jsx';
 import LinkedinIcon from '../LinkedinIcon.jsx';
 import LinkedinReferences from './LinkedinReferences.jsx';
 import NewIdeaPanel, { NEW_IDEA_TARGETS } from './NewIdeaPanel.jsx';
+import PublishScheduler, { publishableKind } from './PublishScheduler.jsx';
 import victorPhoto from '../assets/victor.png';
 
 const KIND_ICON = {
@@ -2549,6 +2550,10 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const notesMode = editNotesOn && api.sendEditNotes ? { count: data?.edit_notes?.length || 0, onSend: () => sendNotes() } : null;
   const isLinkedin = isLinkedinKind(item?.content_kind);
   const isFunnel = item?.content_kind === LINKEDIN_FUNNEL_KIND;
+  // Agendar pelo hub no Zernio (sem bot) depois de aprovado.
+  const scheduler = item && api.schedulePublication && publishableKind(item.content_kind) && ['Aprovado', 'Agendado', 'Published'].includes(item.status)
+    ? <PublishScheduler key={`${item.id}-${item.status}`} item={item} api={api} currentUser={currentUser} onChanged={() => { load(); onChanged(); }} />
+    : null;
   const options = item ? coverOptions(item.attachments) : [];
   const styleNumber = options.findIndex((o) => o.path === cover) + 1;
   const hasGif = Boolean(item?.attachments?.some((a) => !isCoverOption(a)));
@@ -2688,6 +2693,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             )}
           </div>
           <div className="lfp-side">
+            {scheduler}
             <FunnelChips meta={item.meta} />
             <FunnelResult item={item} currentUser={currentUser} api={api} onSaved={() => { load(); onChanged(); }} />
             <LinkedinTools item={item} media={media} canEdit={!editBlock(item, currentUser)} onEdit={() => startEdit('caption')} />
@@ -2732,6 +2738,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             })()}
           </div>
           <div className="lfp-side">
+            {scheduler}
             <LinkedinTools item={item} media={media} canEdit={!editBlock(item, currentUser)} onEdit={() => startEdit('caption')} />
             {posts.length > 1 && (
               <button type="button" className="lft-btn lft-compare-btn" onClick={() => setComparing(true)}>
@@ -2765,6 +2772,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
           <section className="ipw-playbook-pane">
             {hasMedia && <div className="ipw-pane-label"><span>02</span><div><strong>Conteúdo</strong><small>Texto, fontes e histórico</small></div></div>}
             {!hasMedia && item.content_kind !== 'roteiro' && <Notice tone="warn">O bot ainda não enviou a mídia.</Notice>}
+            {scheduler}
             {!materialPhase && <WhatChanged diff={diff} sectionRef={diffRef} />}
             {editNotesOn && !materialPhase && (
               <EditNotes item={item} notes={data.edit_notes || []} currentUser={currentUser} api={api} onChanged={load} />
@@ -2897,8 +2905,8 @@ function NewsBell({ api, currentUser, onOpenItem, refreshKey }) {
 // Repositórios da Semana: o vídeo longo semanal, fora da fila dos Reels.
 const LINKEDIN_POST = { eyebrow: 'LinkedIn do Victor', one: 'post aguarda', many: 'posts aguardam', emptyTitle: 'Nenhum post aqui', empty: 'Quando o bot entregar um post do LinkedIn, aparece aqui.' };
 const PAGES = {
-  linkedin: { ...LINKEDIN_POST, linkedin: true, scope: { content_kind: LINKEDIN_KIND }, title: 'Transacional', lead: 'O aprovado fica pronto para copiar e postar.' },
-  'linkedin-fundo': { ...LINKEDIN_POST, linkedin: true, scope: { content_kind: LINKEDIN_FUNNEL_KIND }, title: 'Fundo de funil', lead: 'Post para trazer partner e marcar reunião. O aprovado fica pronto para copiar e postar.' },
+  linkedin: { ...LINKEDIN_POST, linkedin: true, scope: { content_kind: LINKEDIN_KIND }, title: 'Transacional', lead: 'O aprovado você agenda no LinkedIn ou no Instagram aqui mesmo.' },
+  'linkedin-fundo': { ...LINKEDIN_POST, linkedin: true, scope: { content_kind: LINKEDIN_FUNNEL_KIND }, title: 'Fundo de funil', lead: 'Post para trazer partner e marcar reunião. O aprovado você agenda no LinkedIn ou no Instagram aqui mesmo.' },
   repositorios: {
     linkedin: false, wide: true, scope: { origin_bot: REPOS_BOT }, eyebrow: 'Comunidade', title: 'Repositórios da Semana',
     one: 'vídeo aguarda', many: 'vídeos aguardam', lead: 'O bot publica na comunidade toda sexta.',

@@ -1,0 +1,97 @@
+/* @vitest-environment jsdom */
+import '@testing-library/jest-dom/vitest';
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import PublishScheduler, { instagramBlock, publishableKind } from './PublishScheduler.jsx';
+
+const png = { kind: 'image', mime: 'image/png', path: 'items/t9/v1/final.png', provider: 'storage', order: 0 };
+const post = { id: 'i1', code: 'T09', content_kind: 'post_linkedin', status: 'Aprovado', attachments: [png] };
+const agendado = { id: 'p1', network: 'linkedin', status: 'agendado', scheduled_for: '2030-01-10T12:30:00Z', post_url: null, error: null };
+
+function fakeApi(rows = []) {
+  return {
+    listPublications: vi.fn(async () => rows),
+    schedulePublication: vi.fn(async () => ({ results: [{ network: 'linkedin', ok: true }], partial: false })),
+    cancelPublication: vi.fn(async () => ({})),
+  };
+}
+
+afterEach(cleanup);
+
+describe('Agendar publicação', () => {
+  it('só os tipos que o hub agenda', () => {
+    expect(publishableKind('post_linkedin')).toBe(true);
+    expect(publishableKind('carrossel')).toBe(true);
+    expect(publishableKind('reels_editado')).toBe(false);
+    expect(publishableKind('roteiro')).toBe(false);
+  });
+
+  it('escolhe a rede, o dia e a hora e agenda no Zernio', async () => {
+    const api = fakeApi();
+    const onChanged = vi.fn();
+    render(<PublishScheduler item={post} api={api} currentUser="Victor" onChanged={onChanged} />);
+    await waitFor(() => expect(api.listPublications).toHaveBeenCalledWith('i1'));
+    expect(screen.getByRole('checkbox', { name: 'LinkedIn' })).toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Instagram' }));
+    fireEvent.change(screen.getByLabelText('Dia'), { target: { value: '2030-01-10' } });
+    fireEvent.change(screen.getByLabelText('Hora'), { target: { value: '09:30' } });
+    fireEvent.click(screen.getByRole('button', { name: /Agendar/ }));
+    await waitFor(() => expect(api.schedulePublication).toHaveBeenCalledWith({
+      itemId: 'i1', networks: ['linkedin', 'instagram'], date: '2030-01-10', time: '09:30', reviewer: 'Victor',
+    }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  it('sem rede ou sem dia, o botão fica travado', async () => {
+    render(<PublishScheduler item={post} api={fakeApi()} currentUser="Victor" onChanged={() => {}} />);
+    const agendar = await screen.findByRole('button', { name: /Agendar/ });
+    expect(agendar).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Dia'), { target: { value: '2030-01-10' } });
+    expect(agendar).toBeEnabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'LinkedIn' }));
+    expect(agendar).toBeDisabled();
+  });
+
+  it('mostra o que já está agendado, tira a rede do formulário e cancela com confirmação', async () => {
+    const api = fakeApi([agendado]);
+    render(<PublishScheduler item={{ ...post, status: 'Agendado' }} api={api} currentUser="Victor" onChanged={() => {}} />);
+    expect(await screen.findByText(/10\/01\/2030 às 09:30/)).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'LinkedIn' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    fireEvent.click(screen.getByRole('button', { name: /Sim, cancelar/ }));
+    await waitFor(() => expect(api.cancelPublication).toHaveBeenCalledWith({ id: 'p1', reviewer: 'Victor' }));
+  });
+
+  it('uma rede saiu e a outra não: diz qual e por quê', async () => {
+    const api = fakeApi();
+    api.schedulePublication = vi.fn(async () => ({ partial: true, results: [{ network: 'linkedin', ok: true }, { network: 'instagram', ok: false, error: 'O Instagram não aceita GIF' }] }));
+    render(<PublishScheduler item={post} api={api} currentUser="Victor" onChanged={() => {}} />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Instagram' }));
+    fireEvent.change(screen.getByLabelText('Dia'), { target: { value: '2030-01-10' } });
+    fireEvent.click(screen.getByRole('button', { name: /Agendar/ }));
+    expect(await screen.findByText(/Instagram: O Instagram não aceita GIF/)).toBeInTheDocument();
+  });
+
+  it('Agendado pelo Social Media (sem linha do hub): avisa e não oferece agendar', async () => {
+    render(<PublishScheduler item={{ ...post, content_kind: 'carrossel', status: 'Agendado' }} api={fakeApi([])} currentUser="Victor" onChanged={() => {}} />);
+    expect(await screen.findByText(/agendado pelo Social Media/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Agendar/ })).not.toBeInTheDocument();
+  });
+
+  it('post em GIF ou só texto: o Instagram fica travado com o motivo', async () => {
+    const gif = { ...png, mime: 'image/gif', path: 'items/t9/v5/final.gif' };
+    render(<PublishScheduler item={{ ...post, attachments: [gif] }} api={fakeApi()} currentUser="Victor" onChanged={() => {}} />);
+    expect(await screen.findByRole('checkbox', { name: 'Instagram' })).toBeDisabled();
+    expect(screen.getByText(/O Instagram não aceita GIF: este vai só para o LinkedIn/)).toBeInTheDocument();
+    expect(instagramBlock({ ...post, attachments: [] })).toMatch(/só texto/);
+    expect(instagramBlock(post)).toBeNull();
+  });
+
+  it('quem não revisa só vê', async () => {
+    render(<PublishScheduler item={post} api={fakeApi([agendado])} currentUser="Junior" onChanged={() => {}} />);
+    expect(await screen.findByText(/10\/01\/2030 às 09:30/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Agendar/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument();
+  });
+});

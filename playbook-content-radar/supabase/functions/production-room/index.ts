@@ -38,6 +38,7 @@ import {
 import { IDEA_FEED_COLUMNS, type IdeaFeedRow, type SavedIdeaRequest } from '../_shared/ideaRequests.ts';
 import { REFERENCE_FEED_COLUMNS, type ReferenceFeedRow, type SavedReference } from '../_shared/contentReferences.ts';
 import { NEW_IDEA_FEED_COLUMNS, type NewIdeaFeedRow, type SavedNewIdea } from '../_shared/newIdeas.ts';
+import { accountsFromEnv, PUBLICATION_COLUMNS, zernioClient, type PublicationRow, type PublishItem } from '../_shared/publications.ts';
 
 function respond(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -46,6 +47,9 @@ function respond(status: number, body: unknown) {
 const warn = (message: string) => console.warn(message);
 // Lido uma vez por instância. Nunca logar o valor: tem as chaves dos bots.
 const webhooks = botWebhooksFromEnv(Deno.env.toObject(), warn);
+// Agendamento pelo hub no Zernio. Nunca logar a chave.
+const zernioKey = Deno.env.get('ZERNIO_API_KEY')?.trim();
+const zernio = zernioKey ? { zernio: zernioClient(zernioKey), accounts: accountsFromEnv(Deno.env.toObject()) } : undefined;
 const REQUEST_COLUMNS = 'id, source_item_id, target_kind, target_bot, comment, requested_by, created_at, recording_path, recording_url';
 
 function deps(): RoomDeps {
@@ -364,6 +368,64 @@ function deps(): RoomDeps {
           .order('created_at', { ascending: false }).order('request_id', { ascending: true }).limit(limit);
         if (error) throw error;
         return (data ?? []) as unknown as ReferenceFeedRow[];
+      },
+    },
+    zernio,
+    // Agendamento pelo hub: content_publications e as RPCs de
+    // 20261214201708_agendamento_pelo_hub.sql; mídia baixada do bucket.
+    publications: {
+      async getItem(id) {
+        const { data, error } = await items().select('id, code, title, status, content_kind, caption, cover_path, attachments').eq('id', id).maybeSingle();
+        if (error) throw error;
+        return data as PublishItem | null;
+      },
+      async listForItem(itemId) {
+        const { data, error } = await client.from('content_publications').select(PUBLICATION_COLUMNS)
+          .eq('item_id', itemId).order('created_at', { ascending: false });
+        if (error) throw error;
+        return (data ?? []) as PublicationRow[];
+      },
+      async getPublication(id) {
+        const { data, error } = await client.from('content_publications').select(PUBLICATION_COLUMNS).eq('id', id).maybeSingle();
+        if (error) throw error;
+        return data as PublicationRow | null;
+      },
+      async listDue() {
+        const { data, error } = await client.from('content_publications').select(PUBLICATION_COLUMNS)
+          .eq('status', 'agendado').not('zernio_post_id', 'is', null)
+          .lte('scheduled_for', new Date(Date.now() - 2 * 60_000).toISOString())
+          .order('scheduled_for').limit(50);
+        if (error) throw error;
+        return (data ?? []) as PublicationRow[];
+      },
+      async reserve(itemId, network, scheduledFor, by) {
+        const { data, error } = await client.rpc('schedule_publication', { p_item_id: itemId, p_network: network, p_scheduled_for: scheduledFor, p_by: by }).single();
+        if (error) throw error;
+        return data as PublicationRow;
+      },
+      async attachZernio(id, zernioPostId) {
+        const { data, error } = await client.rpc('set_publication_zernio', { p_id: id, p_zernio_post_id: zernioPostId }).single();
+        if (error) throw error;
+        return data as PublicationRow;
+      },
+      async drop(id, by) {
+        const { error } = await client.rpc('drop_publication', { p_id: id, p_by: by });
+        if (error) throw error;
+      },
+      async cancel(id, by) {
+        const { data, error } = await client.rpc('cancel_publication', { p_id: id, p_by: by }).single();
+        if (error) throw error;
+        return data as PublicationRow;
+      },
+      async mark(id, status, url, err) {
+        const { data, error } = await client.rpc('mark_publication', { p_id: id, p_status: status, p_url: url, p_error: err }).single();
+        if (error) throw error;
+        return data as PublicationRow;
+      },
+      async download(path) {
+        const { data, error } = await client.storage.from(BUCKET).download(path);
+        if (error || !data) throw new Error(`Não consegui baixar ${path} do bucket`);
+        return new Uint8Array(await data.arrayBuffer());
       },
     },
     newIdeas: {
