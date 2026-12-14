@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import {
-  BarChart3, Bot, Calendar, ChevronDown, CirclePlay, Download, FileText, FolderGit2, KanbanSquare, ListTodo,
+  BarChart3, Calendar, Camera, ChevronDown, CirclePlay, Download, FileText, FolderGit2, KanbanSquare, ListTodo,
   Handshake, Magnet, Megaphone, Plus, RotateCcw, Star, Target, ThumbsUp, TrendingUp, Users, Zap,
 } from 'lucide-react';
 import LinkedinIcon from './LinkedinIcon.jsx';
@@ -32,7 +32,7 @@ export const NAV_SECTIONS = [
     id: 'aprovar',
     title: 'Aprovar',
     items: [
-      { view: 'bot-review', label: 'Revisão dos bots', short: 'Revisão bots', icon: Bot },
+      { view: 'bot-review', label: 'Instagram', short: 'Instagram', icon: Camera },
       { view: 'transacional', label: 'Transacional', short: 'Transacional', icon: Megaphone },
       { view: 'fundo-funil', label: 'Fundo de funil', short: 'Fundo funil', icon: Handshake },
       { view: 'repositorios', label: 'Repositórios da Semana', short: 'Repositórios', icon: FolderGit2 },

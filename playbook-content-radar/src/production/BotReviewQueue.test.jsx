@@ -542,7 +542,7 @@ describe('Revisão dos bots no padrão do app', () => {
   it('abre o primeiro da fila no detalhe, com cabeçalho e abas da Sala de produção', async () => {
     const api = fakeApi();
     render(<BotReviewQueue api={api} currentUser="Victor" />);
-    expect(screen.getByRole('heading', { level: 1, name: 'Revisão dos bots' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Instagram' })).toBeInTheDocument();
     expect(screen.getByText('Sala de produção')).toHaveClass('ipw-eyebrow');
     expect(statusTab(/Aguardando Victor/)).toHaveClass('active');
     await waitFor(() => expect(api.get).toHaveBeenCalledWith(REELS));

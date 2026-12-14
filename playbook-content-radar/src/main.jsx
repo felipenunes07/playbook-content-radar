@@ -1390,7 +1390,7 @@ function App({ roomApiOverride = null, initialUser = null, linkedinRefsApiOverri
             </React.Suspense>
           )}
           {view === 'bot-review' && (
-            <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando revisão dos bots...</div>}>
+            <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando Instagram...</div>}>
               <BotReviewQueue key={reviewFocusId || 'fila'} api={roomApi} currentUser={user}
                 referenceApi={isDemo ? null : referencesApi} focusId={reviewFocusId} />
             </React.Suspense>

@@ -3077,7 +3077,7 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
       <header className="ipw-command-header">
         <div>
           <span className="ipw-eyebrow">{ownPage ? ownPage.eyebrow : 'Sala de produção'}</span>
-          <h1 id="brq-title">{ownPage ? ownPage.title : 'Revisão dos bots'}</h1>
+          <h1 id="brq-title">{ownPage ? ownPage.title : 'Instagram'}</h1>
           {ownPage ? (
             <p>
               <strong data-testid="queue-count">{waiting}</strong> {waiting === 1 ? ownPage.one : ownPage.many} o Victor.
