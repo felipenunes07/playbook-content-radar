@@ -1189,6 +1189,10 @@ Se event não for "decisao_do_victor" ou content_kind não for "post_linkedin", 
 - decision "reject": anote o motivo (comment) para não repetir. Não refaça.
 ```
 
+### Trava da copy do Victor (no hub)
+
+Desde 14/12/2026 a `production-inbox` também protege isso sozinha, mesmo se o bot esquecer a regra acima. Se a versão atual tem texto do time (`edited_by` preenchido) e o bot manda um `caption` ou `script` **igual ao de uma versão anterior**, o hub mantém o texto atual. A resposta do `upsert_item` traz `kept_victor_text` (por exemplo `["caption"]`) e um `warning` explicando. Texto novo de verdade passa normalmente, porque o ajuste pode ter pedido para mudar a copy. Regra e testes: `keepVictorText` em `supabase/functions/_shared/productionInbox.ts`.
+
 ## Nova ideia (o Victor manda uma ideia do zero)
 
 Pedido do Felipe em 14/12/2026. No topo do Transacional, do Fundo de funil e da Revisão dos bots tem o botão **Nova ideia**: o Victor escreve ou fala (ditado do Chrome, em português) a ideia e manda para o bot da página. Embaixo ficam as ideias mandadas: "Post LinkedIn fazendo o post" até o bot entregar, depois "Pronto · abrir".

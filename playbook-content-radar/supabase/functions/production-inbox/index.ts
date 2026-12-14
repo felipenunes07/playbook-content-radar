@@ -30,7 +30,7 @@ import { REFERENCE_FEED_COLUMNS, type ReferenceFeedRow } from '../_shared/conten
 import { NEW_IDEA_FEED_COLUMNS, type NewIdeaFeedRow } from '../_shared/newIdeas.ts';
 import type { YoutubeVoteRow } from '../_shared/youtubeInbox.ts';
 
-const ITEM_COLUMNS = 'id, code, content_kind, origin_bot, version, status, updated_at, title, parent_id, attachments';
+const ITEM_COLUMNS = 'id, code, content_kind, origin_bot, version, status, updated_at, title, parent_id, attachments, edited_by, script, caption';
 
 function respond(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -51,6 +51,14 @@ function deps(keys: Array<[string, string]>): InboxDeps {
         .maybeSingle();
       if (error) throw error;
       return data as InboxItem | null;
+    },
+    async pastTexts(itemId) {
+      const { data, error } = await client.from('content_item_versions').select('snapshot').eq('item_id', itemId);
+      if (error) throw error;
+      return (data ?? []).map((r: { snapshot: Record<string, string | null> | null }) => ({
+        script: r.snapshot?.script ?? null,
+        caption: r.snapshot?.caption ?? null,
+      }));
     },
     async setCaptionOptions(bot, code, kind, options) {
       const { error } = await client.rpc('inbox_set_caption_options', { p_bot: bot, p_code: code, p_kind: kind, p_options: options });
