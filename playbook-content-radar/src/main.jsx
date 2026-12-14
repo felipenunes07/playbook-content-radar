@@ -26,6 +26,7 @@ import { createIdeaRequestApi } from './production/ideaRequestApi.js';
 import { createReferencesApi } from './references/referencesApi.js';
 import { createLinkedinReferencesApi } from './production/linkedinReferences.js';
 import LinkedinIcon from './LinkedinIcon.jsx';
+import { calendarEntries } from './calendarPublications.js';
 import { MobileNav, NavSectionHeader, SidebarNav, navSectionsFor, useCollapsedSections } from './appNav.jsx';
 import { buildScoreContext, scoreIdea, scoreLabel } from './ideaScore.js';
 
@@ -5268,6 +5269,21 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
   const [platformFilters, setPlatformFilters] = useState({ linkedin: true, youtube: true, instagram: true });
   // Autores sem chave no mapa permanecem sempre visíveis (ver visiblePublished).
   const [ownerFilters, setOwnerFilters] = useState({ victor: true });
+  // Agendado pelo hub no Zernio e pelo Social Media (v_calendar_publications).
+  const [publicationRows, setPublicationRows] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    const read = () => supabase.from('v_calendar_publications')
+      .select('id, item_id, network, scheduled_for, status, post_url, error, published_at, code, title, content_kind, caption, source')
+      .then(({ data }) => { if (active && data) setPublicationRows(data); });
+    read();
+    // O que passou do horário: lê o resultado no Zernio e relê se algo mudou.
+    supabase.functions.invoke('production-room', { body: { action: 'sync_publications' } })
+      .then(({ data }) => { if (data?.published || data?.failed) read(); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -5331,6 +5347,21 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
 
   const year = currentMonth.getFullYear();
   const month = currentMonth.getMonth();
+
+  const hubEntries = useMemo(
+    () => calendarEntries(publicationRows, publishedPosts).filter(e => platformFilters[e.platform]),
+    [publicationRows, publishedPosts, platformFilters],
+  );
+  const hubByDate = useMemo(() => {
+    const map = new Map();
+    for (const e of hubEntries) {
+      if (!map.has(e.dayKey)) map.set(e.dayKey, []);
+      map.get(e.dayKey).push(e);
+    }
+    return map;
+  }, [hubEntries]);
+  const monthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
+  const hubThisMonth = hubEntries.filter(e => e.dayKey.startsWith(monthKey) && e.status !== 'publicado');
 
   const prevMonth = () => {
     setCurrentMonth(new Date(year, month - 1, 1));
@@ -5444,7 +5475,7 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
       <div className="admin-view-header" style={{ marginBottom: '24px' }}>
         <p className="eyebrow">Planejamento</p>
         <h2>Calendário Editorial</h2>
-        <p>Programe e visualize as próximas publicações no LinkedIn da Playbook Lab.</p>
+        <p>Tudo o que está agendado e o que já saiu no LinkedIn, no Instagram e no YouTube. Agende o conteúdo aprovado na página dele.</p>
       </div>
 
       <div className="calendar-view-container">
@@ -5455,7 +5486,7 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
               <Calendar size={20} style={{ color: 'var(--linkedin-blue)' }} />
               <strong>{MONTH_NAMES[month]} {year}</strong>
               <span style={{ fontSize: '11px', background: 'rgba(10, 102, 194, 0.08)', color: 'var(--linkedin-blue)', padding: '2px 8px', borderRadius: '99px', fontWeight: 600 }}>
-                {scheduledPosts.length} agendados
+                {scheduledPosts.length + hubThisMonth.filter(e => e.status === 'agendado').length} agendados
               </span>
               <span style={{ fontSize: '11px', background: 'rgba(5, 118, 66, 0.08)', color: '#057642', padding: '2px 8px', borderRadius: '99px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                 <CheckCircle2 size={11} /> {publishedThisMonth.length} publicados
@@ -5538,6 +5569,21 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
                   <span className="day-number">{cell.date.getDate()}</span>
 
                   <div className="calendar-cell-posts-container">
+                    {(hubByDate.get(localDateKey(cell.date)) || []).map(entry => (
+                      <div
+                        key={entry.key}
+                        className={`calendar-hub-card platform-${entry.platform} status-${entry.status}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (entry.url) window.open(entry.url, '_blank', 'noopener');
+                        }}
+                        title={`${entry.platform === 'instagram' ? 'Instagram' : 'LinkedIn'} · ${entry.kind}${entry.code ? ` ${entry.code}` : ''} · ${entry.status === 'agendado' ? `agendado para ${entry.time}` : entry.status === 'falhou' ? `não saiu: ${entry.error || 'erro no Zernio'}` : `publicado às ${entry.time}`}${entry.source === 'social_media' ? ' · pelo Social Media' : ''}`}
+                      >
+                        {entry.platform === 'instagram' ? <InstagramIcon size={11} className="platform-icon" /> : <LinkedinIcon size={11} className="platform-icon" />}
+                        <span className="hub-time">{entry.time}</span>
+                        <span className="title-text">{entry.title}</span>
+                      </div>
+                    ))}
                     {cellPublished.map(post => {
                       const ownerFirstName = (post.owner_name || '').split(' ')[0];
                       const platformLabel = post.platform === 'youtube' ? 'YouTube' : post.platform === 'instagram' ? 'Instagram' : 'LinkedIn';
@@ -5686,7 +5732,22 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
             <p className="desc">Lista cronológica das publicações programadas.</p>
 
             <div className="calendar-sidebar-list">
-              {scheduledPosts.length === 0 ? (
+              {hubThisMonth.map(entry => (
+                <div key={entry.key} className={`calendar-sidebar-item calendar-hub-item status-${entry.status}`}>
+                  <div className="item-info">
+                    <span className="item-title" title={entry.title}>{entry.title}</span>
+                    <div className="item-meta">
+                      <strong style={{ color: '#0f172a' }}>{entry.dayKey.split('-').reverse().join('/')} · {entry.time}</strong>
+                      <span>•</span>
+                      <span className={`platform-tag platform-${entry.platform}`}>{entry.platform === 'instagram' ? 'Instagram' : 'LinkedIn'}</span>
+                      <span>•</span>
+                      <span>{entry.kind}{entry.code ? ` ${entry.code}` : ''}</span>
+                      {entry.status === 'falhou' && <><span>•</span><span className="hub-failed">não saiu</span></>}
+                    </div>
+                  </div>
+                </div>
+              ))}
+              {scheduledPosts.length === 0 && hubThisMonth.length === 0 ? (
                 <div className="calendar-empty-state">
                   Nenhuma publicação programada para este mês.
                 </div>

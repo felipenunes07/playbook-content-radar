@@ -18,6 +18,7 @@ import {
 } from './ideaRequests.ts';
 import { handleReference, isReferenceAction, type ReferenceDeps, type ReferenceWebhookPayload } from './contentReferences.ts';
 import { handleNewIdea, isNewIdeaAction, type NewIdeaDeps, type NewIdeaWebhookPayload } from './newIdeas.ts';
+import { handlePublication, isPublicationAction, type PublicationDeps, type PublicationContext } from './publications.ts';
 
 export { BUCKET };
 
@@ -1248,6 +1249,10 @@ export type RoomDeps = {
   references?: ReferenceDeps;
   /** Ideia do zero que o Victor escreve ou fala para o bot da página: newIdeas.ts. */
   newIdeas?: NewIdeaDeps;
+  /** Agendamento pelo hub direto no Zernio: publications.ts. */
+  publications?: PublicationDeps;
+  /** Cliente e contas do Zernio; sem a chave, o agendamento responde 503. */
+  zernio?: Pick<PublicationContext, 'zernio' | 'accounts'>;
   /** Link de upload assinado no bucket, para o navegador fazer o PUT do vídeo direto. */
   createSignedUploadUrl(path: string): Promise<{ signedUrl: string; token: string }>;
   /** Tamanho e tipo de um arquivo do bucket, ou null se ele não está lá. */
@@ -1811,6 +1816,15 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       return await handleNewIdea(body, deps.newIdeas, {
         reviewers: REVIEWERS,
         notify: (bot, payload) => notifyBot(deps, bot, payload),
+        warn: deps.warn,
+      });
+    }
+    // Agendamento pelo hub no Zernio, sem bot: à parte, em publications.ts.
+    if (isObj(body) && isPublicationAction(body.action)) {
+      return await handlePublication(body, deps.publications, {
+        reviewers: REVIEWERS,
+        zernio: deps.zernio?.zernio,
+        accounts: deps.zernio?.accounts ?? { linkedin: '', instagram: '' },
         warn: deps.warn,
       });
     }

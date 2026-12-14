@@ -537,12 +537,12 @@ describe('post transacional do LinkedIn', () => {
   });
 
   it('aprovado fica pronto para postar, sem esperar o Social Media', () => {
-    expect(nextStep({ ...post, status: 'Aprovado' })).toBe('Pronto para postar no LinkedIn');
+    expect(nextStep({ ...post, status: 'Aprovado' })).toBe('Pronto para agendar');
   });
 
   it('o aviso da decisão fala do bot dono, nunca do Social Media nem do Showrunner', () => {
     const notified = { 'Post LinkedIn': true };
-    expect(decisionToast('approve', post, at, notified)).toBe('T01 · Aprovado às 14:05. Pronto para postar: copie a copy e baixe o GIF aqui mesmo.');
+    expect(decisionToast('approve', post, at, notified)).toBe('T01 · Aprovado às 14:05. Agende em Publicação, ao lado do post: escolha a rede, o dia e a hora.');
     expect(decisionToast('adjust', post, at, notified)).toBe('T01 · Ajuste enviado às 14:05. O Post LinkedIn foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, volta para Aguardando Victor.');
     expect(decisionToast('adjust', post, at, { 'Post LinkedIn': false })).toBe('T01 · Ajuste enviado ao Post LinkedIn às 14:05. Ele vê na próxima vez que ler as decisões; quando abrir, a linha do tempo mostra "Bot recebeu".');
     expect(decisionToast('reject', post, at, notified)).toBe('T01 · Reprovado às 14:05. O Post LinkedIn foi avisado agora e guarda o motivo para os próximos.');

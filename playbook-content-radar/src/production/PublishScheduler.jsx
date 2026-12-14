@@ -1,0 +1,185 @@
+// Agendar publicação pelo hub, sem bot (Felipe, 14/12/2026): depois de
+// aprovado, escolhe LinkedIn e/ou Instagram, o dia e a hora, e a
+// production-room agenda no Zernio. Reels editado continua no "Dia e hora do
+// Reels" (o Social Media agenda, por causa da DM). Regras no banco:
+// 20261214150000_agendamento_pelo_hub.sql.
+import React, { useCallback, useEffect, useState } from 'react';
+import { CalendarDays, Check, ExternalLink, Loader2, X } from 'lucide-react';
+import LinkedinIcon from '../LinkedinIcon.jsx';
+import { canReview } from './botReview.js';
+import './publishScheduler.css';
+
+const KINDS = ['post_linkedin', 'post_linkedin_fundo', 'carrossel', 'post_tweet'];
+export const publishableKind = (kind) => KINDS.includes(kind);
+
+export const NETWORKS = [
+  { key: 'linkedin', label: 'LinkedIn' },
+  { key: 'instagram', label: 'Instagram' },
+];
+/** Mesmo critério do servidor (mediaFor/checkMedia): o Instagram precisa de imagem ou vídeo e não aceita GIF. */
+export function instagramBlock(item) {
+  const files = (item.attachments ?? []).filter((a) => a.provider === 'storage' && a.path);
+  const final = files.filter((a) => a.role !== 'cover_option');
+  const media = final.length ? final : files.filter((a) => a.path === item.cover_path);
+  if (!media.length && !item.cover_path) return 'O Instagram precisa de imagem ou vídeo; este post é só texto';
+  const isGif = (a) => a.mime === 'image/gif' || /\.gif$/i.test(a.path || '');
+  if (media.some(isGif) || /\.gif$/i.test(item.cover_path || '') && !final.length) return 'O Instagram não aceita GIF';
+  return null;
+}
+const label = (key) => NETWORKS.find((n) => n.key === key)?.label ?? key;
+const DEFAULT_TIME = '11:00';
+const TIMES = Array.from({ length: 36 }, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
+const STATUS = { agendado: 'Agendado', publicado: 'Publicado', falhou: 'Não saiu' };
+
+export function InstagramIcon({ size = 14, ...props }) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+      <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+    </svg>
+  );
+}
+export const NetworkIcon = ({ network, size = 14 }) => (network === 'instagram' ? <InstagramIcon size={size} aria-hidden="true" /> : <LinkedinIcon size={size} aria-hidden="true" />);
+
+/** "10/01/2030 às 09:30", sempre no horário de Brasília. */
+export function airTime(iso) {
+  const d = new Date(iso);
+  const day = d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric' });
+  const hour = d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+  return `${day} às ${hour}`;
+}
+
+export default function PublishScheduler({ item, api, currentUser, onChanged }) {
+  const [rows, setRows] = useState(null);
+  const [networks, setNetworks] = useState(() => (item.content_kind?.startsWith('post_linkedin') || instagramBlock(item) ? ['linkedin'] : ['instagram']));
+  const [date, setDate] = useState('');
+  const [time, setTime] = useState(DEFAULT_TIME);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const [canceling, setCanceling] = useState(null);
+  const can = canReview(currentUser);
+  const igBlock = instagramBlock(item);
+
+  const load = useCallback(async () => {
+    try {
+      setRows(await api.listPublications(item.id));
+    } catch (error) {
+      setRows([]);
+      setNotice({ tone: 'error', text: error.message || 'Não consegui ler os agendamentos.' });
+    }
+  }, [api, item.id]);
+  useEffect(() => { load(); }, [load]);
+
+  const shown = (rows ?? []).filter((r) => r.status !== 'cancelado');
+  const taken = new Set(shown.filter((r) => r.status === 'agendado' || r.status === 'publicado').map((r) => r.network));
+  const free = NETWORKS.filter((n) => !taken.has(n.key));
+  const chosen = networks.filter((n) => !taken.has(n) && !(n === 'instagram' && igBlock));
+  const byBot = item.status === 'Agendado' && rows !== null && !shown.some((r) => r.status === 'agendado');
+  const canSchedule = can && rows !== null && !byBot && ['Aprovado', 'Agendado'].includes(item.status) && free.length > 0;
+
+  const toggle = (key) => setNetworks((list) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]));
+
+  const schedule = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await api.schedulePublication({ itemId: item.id, networks: chosen, date, time, reviewer: currentUser });
+      const failed = (res.results ?? []).filter((r) => !r.ok);
+      setNotice(failed.length
+        ? { tone: 'warn', text: `Agendado em parte. ${failed.map((r) => `${label(r.network)}: ${r.error}`).join(' · ')}` }
+        : { tone: 'ok', text: `Agendado no Zernio para ${date.split('-').reverse().join('/')} às ${time}.` });
+      setDate('');
+      await load();
+      onChanged?.();
+    } catch (error) {
+      setNotice({ tone: 'error', text: error.message || 'Não consegui agendar.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancel = async (row) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await api.cancelPublication({ id: row.id, reviewer: currentUser });
+      setCanceling(null);
+      setNotice({ tone: 'ok', text: `Agendamento no ${label(row.network)} cancelado e apagado do Zernio.` });
+      await load();
+      onChanged?.();
+    } catch (error) {
+      setNotice({ tone: 'error', text: error.message || 'Não consegui cancelar.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const today = new Date().toLocaleDateString('en-CA');
+  return (
+    <section className="pbs" aria-label="Agendar publicação">
+      <h3 className="pbs-title"><CalendarDays size={14} aria-hidden="true" /> Publicação</h3>
+      {rows === null && <p className="pbs-muted"><Loader2 size={13} className="pbs-spin" /> Carregando…</p>}
+      {byBot && <p className="pbs-muted">Este conteúdo foi agendado pelo Social Media. Para mudar, fale com ele.</p>}
+
+      {shown.length > 0 && (
+        <ul className="pbs-list">
+          {shown.map((r) => (
+            <li key={r.id} className={`pbs-row is-${r.status}`}>
+              <span className={`pbs-net is-${r.network}`}><NetworkIcon network={r.network} /> {label(r.network)}</span>
+              <span className="pbs-when">
+                <strong>{STATUS[r.status]}</strong> {r.status === 'publicado' && r.published_at ? airTime(r.published_at) : airTime(r.scheduled_for)}
+                {r.status === 'falhou' && r.error && <small>{r.error}</small>}
+              </span>
+              {r.status === 'publicado' && r.post_url && (
+                <a className="pbs-link" href={r.post_url} target="_blank" rel="noreferrer">Ver post <ExternalLink size={12} /></a>
+              )}
+              {r.status === 'agendado' && can && canceling !== r.id && (
+                <button type="button" className="pbs-link is-danger" onClick={() => setCanceling(r.id)}>Cancelar</button>
+              )}
+              {canceling === r.id && (
+                <span className="pbs-confirm" role="alert">
+                  Apaga do Zernio.
+                  <button type="button" className="pbs-pill is-danger" disabled={busy} onClick={() => cancel(r)}>
+                    {busy ? <Loader2 size={13} className="pbs-spin" /> : <X size={13} />} Sim, cancelar
+                  </button>
+                  <button type="button" className="pbs-link" disabled={busy} onClick={() => setCanceling(null)}>Não</button>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {canSchedule && (
+        <div className="pbs-form">
+          <div className="pbs-nets" role="group" aria-label="Rede">
+            {free.map((n) => {
+              const off = n.key === 'instagram' && igBlock;
+              return (
+                <label key={n.key} className={`pbs-chip${chosen.includes(n.key) ? ' is-on' : ''}${off ? ' is-off' : ''}`} title={off || undefined}>
+                  <input type="checkbox" checked={chosen.includes(n.key)} disabled={Boolean(off)} onChange={() => toggle(n.key)} aria-label={n.label} />
+                  <NetworkIcon network={n.key} /> {n.label}
+                </label>
+              );
+            })}
+          </div>
+          {igBlock && free.some((n) => n.key === 'instagram') && <small className="pbs-muted">{igBlock}: este vai só para o LinkedIn.</small>}
+          <div className="pbs-when-form">
+            <label><span>Dia</span><input type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)} aria-label="Dia" /></label>
+            <label><span>Hora</span>
+              <select value={time} onChange={(e) => setTime(e.target.value)} aria-label="Hora">
+                {TIMES.map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </label>
+            <button type="button" className="pbs-pill is-primary" disabled={busy || !date || !chosen.length} onClick={schedule}>
+              {busy ? <Loader2 size={14} className="pbs-spin" /> : <Check size={14} />} Agendar
+            </button>
+          </div>
+          <small className="pbs-muted">Sai sozinho pelo Zernio no horário de Brasília. Dá para cancelar até lá.</small>
+        </div>
+      )}
+      {notice && <p className={`pbs-notice is-${notice.tone}`} role="status">{notice.text}</p>}
+    </section>
+  );
+}
