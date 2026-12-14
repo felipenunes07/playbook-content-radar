@@ -85,6 +85,7 @@ Pedido do Felipe em 14/12: depois de aprovado, agendar direto pelo hub, escolhen
 - **Que mídia vai**: os anexos que não são opção de estilo, na ordem. Sem eles, o estilo escolhido (`cover_path`). Sem nenhum, post só de texto (só LinkedIn).
 - **Regras da rede**: o Instagram não aceita GIF nem post só de texto (a pílula fica travada, com o motivo). O LinkedIn recusa imagem acima de 5 MB e vídeo com imagem no mesmo post. Texto: até 3.000 caracteres no LinkedIn e 2.200 no Instagram.
 - **Status do item**: alguma rede agendada → **Agendado**; todas as ativas publicadas → **Published** com o link; nenhuma ativa (cancelou ou falhou) → volta para **Aprovado** e dá para agendar de novo. Agendado trava a decisão, como antes.
+- **Publicar agora**: no mesmo bloco, com confirmação. Reserva a rede com o horário de agora (`publish_now_publication`, mesmas regras do agendamento) e manda ao Zernio com `publishNow`. Se a rede responder na hora, já fica Publicado com o link, ou "Não saiu" com o motivo. Se o Zernio ainda estiver publicando, fica Agendado e o `sync_publications` confere depois. Substitui o PR #95, que fazia isso pelo Social Media.
 - **Cancelar**: apaga o post no Zernio e marca cancelado. Se o Zernio não apagar (já está saindo), nada muda aqui e a tela diz o motivo.
 - **Resultado**: o Calendário Editorial chama `sync_publications` ao abrir, que lê no Zernio o que já passou do horário e marca publicado (com o link) ou falhou (com o motivo do Zernio).
 - **Fora daqui**: Reels editado continua no "Dia e hora do Reels" (o Social Media agenda, porque depende da DM do Instagram Magnet). Item que o Social Media já agendou aparece como "agendado pelo Social Media" e o hub não agenda de novo.
@@ -94,6 +95,7 @@ Pedido do Felipe em 14/12: depois de aprovado, agendar direto pelo hub, escolhen
 | Ação | Campos | Devolve |
 |---|---|---|
 | `schedule_publication` | `item_id`, `networks` (`["linkedin"]`, `["instagram"]` ou os dois), `date` (`AAAA-MM-DD`), `time` (`HH:MM`), `reviewer` | `results`: uma linha por rede, `{ network, ok, publication }` ou `{ network, ok: false, error }`. Uma rede saiu e a outra não: `200` com `partial: true`. Nenhuma: `502` com o motivo. Regra do banco (não aprovado, rede já agendada): `409`. Mídia que a rede recusa: `400`. Sem `ZERNIO_API_KEY`: `503`. |
+| `publish_now` | `item_id`, `networks`, `reviewer` | Igual ao `schedule_publication`; `publication.status` vem `publicado` quando a rede já respondeu. |
 | `cancel_publication` | `id`, `reviewer` | A linha cancelada. |
 | `publications` | `item_id` | As linhas do item, mais novas primeiro. |
 | `sync_publications` | nenhum | `checked`, `published`, `failed`. |
@@ -101,7 +103,7 @@ Pedido do Felipe em 14/12: depois de aprovado, agendar direto pelo hub, escolhen
 
 Segredos: `ZERNIO_API_KEY` (obrigatório). As contas do Victor no Zernio ficam no código (`DEFAULT_ACCOUNTS` em `_shared/publications.ts`); se ele reconectar e o id mudar, `ZERNIO_LINKEDIN_ACCOUNT_ID` e `ZERNIO_INSTAGRAM_ACCOUNT_ID` trocam sem deploy.
 
-Migração: `supabase/migrations/20261214201708_agendamento_pelo_hub.sql` (tabela `content_publications`, funções `schedule_publication`, `set_publication_zernio`, `drop_publication`, `cancel_publication`, `mark_publication`, `refresh_item_schedule`, view `v_calendar_publications`). Prova: `supabase/tests/agendamentoPeloHub.migration.test.js`.
+Migração: `supabase/migrations/20261214201708_agendamento_pelo_hub.sql` (tabela `content_publications`, funções `schedule_publication`, `publish_now_publication` (migração `20261214235500_publicar_agora_pelo_hub.sql`), `set_publication_zernio`, `drop_publication`, `cancel_publication`, `mark_publication`, `refresh_item_schedule`, view `v_calendar_publications`). Prova: `supabase/tests/agendamentoPeloHub.migration.test.js`.
 
 ## Prévia na tela
 

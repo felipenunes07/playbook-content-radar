@@ -14,6 +14,7 @@ function fakeApi(rows = []) {
     listPublications: vi.fn(async () => rows),
     schedulePublication: vi.fn(async () => ({ results: [{ network: 'linkedin', ok: true }], partial: false })),
     cancelPublication: vi.fn(async () => ({})),
+    publishNow: vi.fn(async () => ({ results: [{ network: 'linkedin', ok: true, publication: { status: 'publicado' } }] })),
   };
 }
 
@@ -86,6 +87,27 @@ describe('Agendar publicação', () => {
     expect(screen.getByText(/O Instagram não aceita GIF: este vai só para o LinkedIn/)).toBeInTheDocument();
     expect(instagramBlock({ ...post, attachments: [] })).toMatch(/só texto/);
     expect(instagramBlock(post)).toBeNull();
+  });
+
+  it('Publicar agora pede confirmação e manda já, sem dia nem hora', async () => {
+    const api = fakeApi();
+    const onChanged = vi.fn();
+    render(<PublishScheduler item={post} api={api} currentUser="Victor" onChanged={onChanged} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Publicar agora/ }));
+    expect(api.publishNow).not.toHaveBeenCalled();
+    expect(screen.getByText(/Sai agora no LinkedIn/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Sim, publicar/ }));
+    await waitFor(() => expect(api.publishNow).toHaveBeenCalledWith({ itemId: 'i1', networks: ['linkedin'], reviewer: 'Victor' }));
+    expect(await screen.findByText(/Publicado no LinkedIn/)).toBeInTheDocument();
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it('Publicar agora que o Zernio ainda está mandando: avisa que confere em seguida', async () => {
+    const api = { ...fakeApi(), publishNow: vi.fn(async () => ({ results: [{ network: 'linkedin', ok: true, publication: { status: 'agendado' } }] })) };
+    render(<PublishScheduler item={post} api={api} currentUser="Victor" onChanged={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Publicar agora/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Sim, publicar/ }));
+    expect(await screen.findByText(/O Zernio está publicando/)).toBeInTheDocument();
   });
 
   it('quem não revisa só vê', async () => {

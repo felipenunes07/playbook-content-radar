@@ -11,7 +11,7 @@
 // O resultado (publicado/falhou) é lido do Zernio por sync_publications, que o
 // calendário chama ao abrir.
 
-export const PUBLICATION_ACTIONS = ['schedule_publication', 'cancel_publication', 'publications', 'sync_publications', 'zernio_scheduled'] as const;
+export const PUBLICATION_ACTIONS = ['schedule_publication', 'cancel_publication', 'publications', 'sync_publications', 'zernio_scheduled', 'publish_now'] as const;
 export const NETWORKS = ['linkedin', 'instagram'] as const;
 export type Network = typeof NETWORKS[number];
 /** Espelho de public.hub_publishable_kind. */
@@ -61,6 +61,8 @@ export type PublicationDeps = {
   listDue(): Promise<PublicationRow[]>;
   /** public.schedule_publication. Erro do banco sobe com `code`. */
   reserve(itemId: string, network: Network, scheduledFor: string, by: string): Promise<PublicationRow>;
+  /** public.publish_now_publication: mesma reserva, com o horário de agora. */
+  reserveNow(itemId: string, network: Network, by: string): Promise<PublicationRow>;
   attachZernio(id: string, zernioPostId: string): Promise<PublicationRow>;
   drop(id: string, by: string): Promise<unknown>;
   cancel(id: string, by: string): Promise<PublicationRow>;
@@ -75,11 +77,13 @@ export type ZernioPostBody = {
   platforms: Array<{ platform: Network; accountId: string }>;
   scheduledFor?: string;
   timezone?: string;
+  publishNow?: boolean;
 };
 type ZernioPlatform = { platform?: string; status?: string; platformPostUrl?: string; errorMessage?: string };
 export type ZernioClient = {
   upload(file: { bytes: Uint8Array; mime: string; filename: string }): Promise<string>;
-  createPost(body: ZernioPostBody, idempotencyKey: string): Promise<{ id: string }>;
+  /** Com publishNow, platforms traz o resultado de cada rede. */
+  createPost(body: ZernioPostBody, idempotencyKey: string): Promise<{ id: string; platforms?: ZernioPlatform[] }>;
   deletePost(id: string): Promise<void>;
   getPost(id: string): Promise<{ status?: string; platforms?: ZernioPlatform[] }>;
   listScheduled(): Promise<ZernioListedPost[]>;
@@ -154,6 +158,7 @@ const FIELDS: Record<string, string[]> = {
   publications: ['item_id'],
   sync_publications: [],
   zernio_scheduled: [],
+  publish_now: ['item_id', 'networks', 'reviewer'],
 };
 
 function str(body: Obj, key: string): string {
@@ -198,13 +203,15 @@ export async function handlePublication(body: Obj, deps: PublicationDeps | undef
   }
 }
 
+/** Agendar (date/time) ou publicar agora (publish_now): mesmas regras, um post por rede no Zernio. */
 async function schedule(body: Obj, deps: PublicationDeps, ctx: PublicationContext, zernio: ZernioClient): Promise<Response> {
   const itemId = str(body, 'item_id');
-  const date = str(body, 'date');
-  const time = str(body, 'time');
+  const now = body.action === 'publish_now';
+  const date = now ? '' : str(body, 'date');
+  const time = now ? '' : str(body, 'time');
   const by = reviewer(body, ctx.reviewers);
-  if (!DATE.test(date)) throw new PublicationError('date deve ser AAAA-MM-DD');
-  if (!TIME.test(time)) throw new PublicationError('time deve ser HH:MM');
+  if (!now && !DATE.test(date)) throw new PublicationError('date deve ser AAAA-MM-DD');
+  if (!now && !TIME.test(time)) throw new PublicationError('time deve ser HH:MM');
   const raw = Array.isArray(body.networks) ? body.networks : [];
   const networks = [...new Set(raw)] as Network[];
   if (!networks.length || networks.some((n) => !(NETWORKS as readonly unknown[]).includes(n))) {
@@ -225,7 +232,9 @@ async function schedule(body: Obj, deps: PublicationDeps, ctx: PublicationContex
   for (const network of networks) {
     let reserved: PublicationRow;
     try {
-      reserved = await deps.reserve(item.id, network, `${date}T${time}:00${BRT_OFFSET}`, by);
+      reserved = now
+        ? await deps.reserveNow(item.id, network, by)
+        : await deps.reserve(item.id, network, `${date}T${time}:00${BRT_OFFSET}`, by);
     } catch (error) {
       if (!results.length) return dbError(error, 'Não consegui agendar');
       results.push({ network, ok: false, error: (error as { message?: string })?.message ?? 'Não consegui agendar' });
@@ -243,11 +252,20 @@ async function schedule(body: Obj, deps: PublicationDeps, ctx: PublicationContex
         content: text,
         ...(mediaItems.length ? { mediaItems } : {}),
         platforms: [{ platform: network, accountId: ctx.accounts[network] }],
-        scheduledFor: `${date}T${time}:00`,
-        timezone: TIMEZONE,
+        ...(now ? { publishNow: true } : { scheduledFor: `${date}T${time}:00`, timezone: TIMEZONE }),
       }, reserved.id);
       const saved = await deps.attachZernio(reserved.id, post.id);
-      results.push({ network, ok: true, publication: saved });
+      const done = (post.platforms ?? []).find((p) => p.platform === network);
+      if (now && done?.status === 'published') {
+        results.push({ network, ok: true, publication: await deps.mark(reserved.id, 'publicado', done.platformPostUrl ?? null, null) });
+      } else if (now && done?.status === 'failed') {
+        const why = done.errorMessage || 'a rede recusou no Zernio';
+        await deps.mark(reserved.id, 'falhou', null, why);
+        results.push({ network, ok: false, error: why });
+      } else {
+        // Agendado, ou o Zernio ainda publicando: o sync_publications confere depois.
+        results.push({ network, ok: true, publication: saved });
+      }
     } catch (error) {
       await deps.drop(reserved.id, by).catch((e) => ctx.warn(`publications: reserva ${reserved.id} ficou sem post no Zernio: ${msg(e)}`));
       results.push({ network, ok: false, error: msg(error) });
@@ -357,7 +375,7 @@ export function zernioClient(apiKey: string, fetcher: typeof fetch = fetch, base
       const post = (data.post ?? {}) as { _id?: string; id?: string };
       const id = post._id ?? post.id;
       if (!id) throw new Error('Zernio não devolveu o id do post');
-      return { id };
+      return { id, platforms: ((data.post as { platforms?: ZernioPlatform[] })?.platforms) ?? [] };
     },
     async deletePost(id) {
       try {
