@@ -3132,7 +3132,7 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
       ) : linkedinRefsOpen ? (
         // Cada página com as suas: LinkedIn (Transacional, Fundo de funil) ou
         // Instagram (conteúdos para o Showrunner e criadores que os bots leem).
-        linkedin ? <LinkedinReferences api={linkedinRefsApi} currentUser={currentUser} /> : renderReferences(openDelivered)
+        linkedin ? <LinkedinReferences api={linkedinRefsApi} currentUser={currentUser} bot={NEW_IDEA_TARGETS[page]?.bot} /> : renderReferences(openDelivered)
       ) : calendarOn ? (
         <div className="brq-grid-view">
           <div className="brq-grid-toolbar">
