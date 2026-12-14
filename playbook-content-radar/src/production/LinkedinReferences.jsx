@@ -42,7 +42,7 @@ function ReferenceRow({ item, onToggle, busy }) {
   );
 }
 
-export default function LinkedinReferences({ api, currentUser }) {
+export default function LinkedinReferences({ api, currentUser, bot = 'Post LinkedIn' }) {
   const [rows, setRows] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [form, setForm] = useState({ link: '', nome: '', observacao: '' });
@@ -141,7 +141,7 @@ export default function LinkedinReferences({ api, currentUser }) {
             {saving && <Loader2 size={14} className="brq-spin" />} Salvar referência
           </button>
         </form>
-        <p className="lir-intro">Toda segunda o bot do post transacional lê as referências ativas e traz ideias adaptadas para a Playbook. Pausar tira a referência da leitura sem apagar.</p>
+        <p className="lir-intro">Toda segunda o {bot} lê as referências ativas desta página e traz ideias adaptadas para a Playbook. Pausar tira a referência da leitura sem apagar.</p>
       </aside>
     </section>
   );
