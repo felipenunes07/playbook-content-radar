@@ -7,6 +7,7 @@
 
 import {
   BUCKET, CONTENT_KINDS, type EditNoteForBot, MAX_UPLOAD_BYTES, noteTime, notesForBot, REPOS_BOT, type SentNoteRow, type StoredObject, UPLOAD_URL_TTL_SECONDS,
+  constantTimeEqual,
 } from './productionInbox.ts';
 export { type EditNoteForBot, noteTime, notesForBot, REPOS_BOT, type SentNoteRow };
 import {
@@ -961,6 +962,13 @@ export type BotWebhooks = Record<string, BotWebhook>;
 
 /** A plataforma dos bots: até 20 s, uma tentativa, sem nova tentativa. O OpenBot chega a levar 5 s ou mais para responder. */
 export const WEBHOOK_TIMEOUT_MS = 20_000;
+/**
+ * Até 3 tentativas quando o OpenBot responde 429/5xx ou a rede cai (R10,
+ * 14/12/2026: a rotina do Reels Editor respondeu 503 e o aviso se perdeu).
+ * Espera 3 s e depois 8 s entre elas. Recusa (4xx) e timeout não repetem.
+ */
+export const WEBHOOK_ATTEMPTS = 3;
+export const WEBHOOK_RETRY_DELAYS_MS = [3000, 8000];
 export const WEBHOOK_EVENT = 'pedido_do_roteiro';
 export const DECISION_EVENT = 'decisao_do_victor';
 export const APPROVED_EVENT = 'aprovado_para_agendar';
@@ -1147,6 +1155,24 @@ export async function notifyBotWhy(deps: RoomDeps, bot: string, payload: AnyBotP
     deps.warn(`production-room: não consegui assinar o aviso para "${bot}" (${(error as Error)?.name || 'erro'}); o bot vê na próxima consulta`);
     return { ok: false, reason: 'O segredo da rotina deste bot está errado no hub' };
   }
+  let last: { ok: false; reason: string; log: string; retry: boolean } | null = null;
+  for (let attempt = 1; attempt <= WEBHOOK_ATTEMPTS; attempt++) {
+    if (attempt > 1) await (deps.sleep ?? sleep)(WEBHOOK_RETRY_DELAYS_MS[attempt - 2]);
+    const result = await postOnce(deps, hook.url, body, signature);
+    if (result.ok) return { ok: true, reason: null };
+    last = result;
+    if (!result.retry) break;
+  }
+  const tries = last!.retry ? ` (${WEBHOOK_ATTEMPTS} tentativas)` : '';
+  deps.warn(`production-room: ${last!.log.replace('{bot}', `"${bot}"`)}${tries}; o bot vê na próxima consulta`);
+  return { ok: false, reason: last!.reason };
+}
+
+/** Erro passageiro do OpenBot (fora do ar, sobrecarregado): vale tentar de novo. */
+const RETRY_STATUS = (status: number) => status === 429 || status >= 500;
+
+/** Um POST na rotina. `retry`: vale tentar de novo. Timeout não repete: o bot pode ter recebido. */
+async function postOnce(deps: RoomDeps, url: string, body: string, signature: Record<string, string>) {
   // Os 20 s contam só o POST.
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1158,7 +1184,7 @@ export async function notifyBotWhy(deps: RoomDeps, bot: string, payload: AnyBotP
   });
   try {
     const res = await Promise.race([
-      deps.postWebhook(hook.url, {
+      deps.postWebhook(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...signature },
         body,
@@ -1166,23 +1192,31 @@ export async function notifyBotWhy(deps: RoomDeps, bot: string, payload: AnyBotP
       }),
       timeout,
     ]);
-    if (res.status >= 200 && res.status < 300) return { ok: true, reason: null };
+    if (res.status >= 200 && res.status < 300) return { ok: true as const };
     // O motivo da recusa vem no corpo da resposta (texto do OpenBot, não tem o nosso segredo).
     const detail = res.detail ? `: ${res.detail.slice(0, 300)}` : '';
-    deps.warn(`production-room: a rotina de "${bot}" respondeu HTTP ${res.status}${detail}; o bot vê na próxima consulta`);
-    return { ok: false, reason: `HTTP ${res.status}${detail}`.slice(0, 300) };
+    return {
+      ok: false as const,
+      retry: RETRY_STATUS(res.status),
+      log: `a rotina de {bot} respondeu HTTP ${res.status}${detail}`,
+      reason: `HTTP ${res.status}${detail}`.slice(0, 300),
+    };
   } catch (error) {
     // Só o tipo do erro: a mensagem do fetch pode trazer a URL da rotina.
-    const why = controller.signal.aborted ? `passou de ${WEBHOOK_TIMEOUT_MS / 1000} s` : `falhou (${(error as Error)?.name || 'erro'})`;
-    deps.warn(`production-room: o aviso para "${bot}" ${why}; o bot vê na próxima consulta`);
+    const aborted = controller.signal.aborted;
+    const name = (error as Error)?.name || 'erro';
     return {
-      ok: false,
-      reason: controller.signal.aborted ? `O bot não respondeu em ${WEBHOOK_TIMEOUT_MS / 1000} s` : `Falha de rede (${(error as Error)?.name || 'erro'})`,
+      ok: false as const,
+      retry: !aborted,
+      log: aborted ? `o aviso para {bot} passou de ${WEBHOOK_TIMEOUT_MS / 1000} s` : `o aviso para {bot} falhou (${name})`,
+      reason: aborted ? `O bot não respondeu em ${WEBHOOK_TIMEOUT_MS / 1000} s` : `Falha de rede (${name})`,
     };
   } finally {
     clearTimeout(timer);
   }
 }
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 // ─── execução ───────────────────────────────────────────────────────────────
 
@@ -1251,6 +1285,14 @@ export type RoomDeps = {
   webhooks: BotWebhooks;
   /** POST na rotina (o fetch, no index.ts). Só o status importa. */
   postWebhook(url: string, init: { method: 'POST'; headers: Record<string, string>; body: string; signal: AbortSignal }): Promise<{ status: number; detail?: string }>;
+  /** Segredo CLEANUP_CRON_KEY: só o pg_cron chama nudge_stuck. */
+  cronKey?: string;
+  /** Ids dos pedidos parados (RPC stuck_production_requests), até `limit`. */
+  stuckRequests?(limit: number): Promise<string[]>;
+  /** Anota uma tentativa de aviso de pedido parado (content_request_nudges). */
+  logNudge?(requestId: string, ok: boolean, reason: string | null): Promise<void>;
+  /** Espera entre tentativas do aviso (teste passa uma que não espera). */
+  sleep?(ms: number): Promise<void>;
   /** Log de aviso. Nunca recebe o segredo nem a URL da rotina. */
   warn(message: string): void;
   /** Chama public.edit_content_text. Erro do banco sobe com `code` do Postgres. */
@@ -1789,6 +1831,31 @@ async function requestRecording(deps: RoomDeps, input: RecordingInput): Promise<
  * rotinas de webhook, ou o aviso da hora falhou). Entregue = existe filho do
  * roteiro com o mesmo code e o content_kind pedido, igual ao "Já criado" da tela.
  */
+/** Pedidos parados avisados por rodada do cron. */
+export const NUDGE_LIMIT = 10;
+
+/**
+ * Avisa de novo o bot de cada pedido parado (sem entrega e sem andamento do bot
+ * há horas; a regra de quem está parado é a função stuck_production_requests).
+ * Anota cada tentativa em content_request_nudges, para não insistir sem fim.
+ */
+async function nudgeStuck(body: Obj, deps: RoomDeps): Promise<RoomResponse> {
+  const given = typeof body.cron_key === 'string' ? body.cron_key : '';
+  if (!deps.cronKey || !given || !constantTimeEqual(given, deps.cronKey)) return fail(401, 'Chave do cron inválida', 'unauthorized');
+  if (!deps.stuckRequests || !deps.logNudge) return fail(501, 'O aviso de pedido parado ainda não está ligado');
+  const ids = await deps.stuckRequests(NUDGE_LIMIT);
+  const nudged: Array<{ request_id: string; bot: string; ok: boolean }> = [];
+  for (const id of ids) {
+    const request = await deps.getRequest(id);
+    const roteiro = request ? await deps.getItem(request.source_item_id) : null;
+    if (!request || !roteiro) continue;
+    const sent = await notifyBotWhy(deps, request.target_bot, webhookPayload(request, roteiro));
+    await deps.logNudge(id, sent.ok, sent.reason);
+    nudged.push({ request_id: id, bot: request.target_bot, ok: sent.ok });
+  }
+  return { status: 200, body: { ok: true, nudged } };
+}
+
 async function notifyRequest(deps: RoomDeps, input: NotifyInput): Promise<RoomResponse> {
   const request = await deps.getRequest(input.request_id);
   if (!request) return fail(404, 'Pedido não encontrado', 'not_found');
@@ -1830,6 +1897,8 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
         warn: deps.warn,
       });
     }
+    // Pedido parado: só o pg_cron chama, com a chave dele.
+    if (isObj(body) && body.action === 'nudge_stuck') return await nudgeStuck(body, deps);
     // Nova ideia (Transacional, Fundo de funil, Revisão dos bots): à parte, em newIdeas.ts.
     if (isObj(body) && isNewIdeaAction(body.action)) {
       return await handleNewIdea(body, deps.newIdeas, {

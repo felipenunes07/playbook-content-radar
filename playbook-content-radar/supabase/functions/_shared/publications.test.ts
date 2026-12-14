@@ -40,6 +40,7 @@ function setup(over: Partial<PublicationDeps> = {}, zOver: Partial<ZernioClient>
     createPost: vi.fn(async () => ({ id: 'zp_1' })),
     deletePost: vi.fn(async () => undefined),
     getPost: vi.fn(async () => ({ status: 'scheduled', platforms: [] })),
+    listScheduled: vi.fn(async () => []),
     ...zOver,
   };
   const ctx = { reviewers: REVIEWERS, zernio, accounts: ACCOUNTS, warn: vi.fn() };
@@ -53,6 +54,7 @@ const schedule = (extra: Record<string, unknown> = {}) => ({
 it('reconhece só as ações do agendamento', () => {
   expect(isPublicationAction('schedule_publication')).toBe(true);
   expect(isPublicationAction('sync_publications')).toBe(true);
+  expect(isPublicationAction('zernio_scheduled')).toBe(true);
   expect(isPublicationAction('set_publish_slot')).toBe(false);
 });
 
@@ -190,7 +192,42 @@ describe('sync_publications', () => {
   });
 });
 
+describe('zernio_scheduled', () => {
+  it('devolve uma linha por rede nas contas do Victor, com a copy cortada', async () => {
+    const { deps, ctx } = setup({}, {
+      listScheduled: vi.fn(async () => [
+        { _id: 'z1', content: 'a'.repeat(400), scheduledFor: '2030-01-10T12:30:00.000Z', status: 'scheduled',
+          platforms: [{ platform: 'linkedin', accountId: 'li-acc' }, { platform: 'instagram', accountId: 'ig-acc' }] },
+        { _id: 'z2', content: 'de outra conta', scheduledFor: '2030-01-11T12:30:00.000Z', status: 'scheduled',
+          platforms: [{ platform: 'linkedin', accountId: 'outra' }] },
+        { _id: 'z3', content: 'sem hora', status: 'scheduled', platforms: [{ platform: 'linkedin', accountId: 'li-acc' }] },
+      ]),
+    });
+    const res = await handlePublication({ action: 'zernio_scheduled' }, deps, ctx);
+    expect(res.status).toBe(200);
+    expect(res.body.posts).toEqual([
+      { id: 'z1-linkedin', zernio_post_id: 'z1', network: 'linkedin', scheduled_for: '2030-01-10T12:30:00.000Z', caption: 'a'.repeat(280) },
+      { id: 'z1-instagram', zernio_post_id: 'z1', network: 'instagram', scheduled_for: '2030-01-10T12:30:00.000Z', caption: 'a'.repeat(280) },
+    ]);
+  });
+
+  it('Zernio fora do ar: lista vazia e aviso, sem quebrar o calendário', async () => {
+    const { deps, ctx } = setup({}, { listScheduled: vi.fn(async () => { throw new Error('Zernio 500: down'); }) });
+    const res = await handlePublication({ action: 'zernio_scheduled' }, deps, ctx);
+    expect(res).toEqual({ status: 200, body: { ok: true, posts: [], error: 'Zernio 500: down' } });
+    expect(ctx.warn).toHaveBeenCalled();
+  });
+});
+
 describe('cliente do Zernio', () => {
+  it('lista os agendados das duas redes, do mais cedo para o mais tarde', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ posts: [{ _id: 'z1' }] })));
+    const z = zernioClient('sk_test', fetcher as unknown as typeof fetch);
+    expect(await z.listScheduled()).toEqual([{ _id: 'z1' }]);
+    const [url] = fetcher.mock.calls[0] as unknown as [string];
+    expect(url).toBe('https://zernio.com/api/v1/posts?status=scheduled&platform=linkedin%2Cinstagram&sortBy=scheduled-asc&limit=200');
+  });
+
   it('cria o post com a chave e o Idempotency-Key, e lê o id', async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ post: { _id: 'zp_7', status: 'scheduled' } }), { status: 201 }));
     const z = zernioClient('sk_test', fetcher as unknown as typeof fetch);

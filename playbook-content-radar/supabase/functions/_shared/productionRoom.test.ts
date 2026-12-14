@@ -74,6 +74,7 @@ function fakeDeps(over: Partial<RoomDeps> = {}): RoomDeps {
     getRequest: vi.fn(async () => null),
     webhooks: {},
     postWebhook: vi.fn(async () => ({ status: 200 })),
+    sleep: vi.fn(async () => {}),
     warn: vi.fn(),
     editText: vi.fn(async () => row({ version: 3 })),
     createSignedUploadUrl: vi.fn(async (path: string) => ({ signedUrl: `https://upload/${path}?token=t`, token: 't' })),
@@ -1241,6 +1242,44 @@ describe('aviso ao bot (rotina de webhook)', () => {
       semSegredo(logged(deps));
     });
 
+    // R10 (14/12/2026): a rotina do Reels Editor respondeu 503 e o Victor viu
+    // "Não consegui avisar o bot agora". Erro passageiro do OpenBot: tenta de novo.
+    it('rotina fora do ar por um instante (503): tenta de novo e avisa', async () => {
+      const postWebhook = vi.fn().mockResolvedValueOnce({ status: 503 }).mockResolvedValueOnce({ status: 200 });
+      const deps = withHooks({ postWebhook });
+      const res = await pedir(deps);
+      expect(res).toMatchObject({ status: 201, body: { notified: true } });
+      expect(postWebhook).toHaveBeenCalledTimes(2);
+      expect(deps.sleep).toHaveBeenCalledWith(3000);
+    });
+
+    it('503 nas 3 tentativas: notified false, e o log diz quantas foram', async () => {
+      const postWebhook = vi.fn(async () => ({ status: 503 }));
+      const deps = withHooks({ postWebhook });
+      const res = await pedir(deps);
+      expect(res).toMatchObject({ status: 201, body: { notified: false } });
+      expect(postWebhook).toHaveBeenCalledTimes(3);
+      expect((deps.sleep as any).mock.calls.map((c: number[]) => c[0])).toEqual([3000, 8000]);
+      expect(logged(deps)).toMatch(/HTTP 503.*3 tentativas/);
+    });
+
+    it('429 e rede fora também tentam de novo', async () => {
+      for (const first of [async () => ({ status: 429 }), async () => { throw new TypeError('rede'); }]) {
+        const postWebhook = vi.fn().mockImplementationOnce(first).mockResolvedValueOnce({ status: 200 });
+        const res = await pedir(withHooks({ postWebhook }));
+        expect(res.body).toMatchObject({ notified: true });
+        expect(postWebhook).toHaveBeenCalledTimes(2);
+      }
+    });
+
+    it('recusa de verdade (401, 400) não tenta de novo', async () => {
+      for (const status of [400, 401, 404]) {
+        const postWebhook = vi.fn(async () => ({ status }));
+        await pedir(withHooks({ postWebhook }));
+        expect(postWebhook).toHaveBeenCalledTimes(1);
+      }
+    });
+
     it('rede fora: notified false; o log não repete a mensagem do fetch (ela traz a URL)', async () => {
       const deps = withHooks({ postWebhook: vi.fn(async () => { throw new TypeError(`error sending request for url (${URL_TWEET}) secret=${KEY_TWEET}`); }) });
       const res = await pedir(deps);
@@ -1458,6 +1497,55 @@ describe('aviso ao bot (rotina de webhook)', () => {
       const comErro = withHooks({ getRequest: vi.fn(async () => pedido()), postWebhook: vi.fn(async () => ({ status: 401 })) });
       expect(await avisar(comErro)).toEqual({ status: 200, body: { ok: true, notified: false } });
       semSegredo(logged(comErro));
+    });
+  });
+
+  // R09 e R10 (09/12 a 14/12/2026): o Reels Editor parou no meio e ninguém avisou
+  // de novo por 5 dias. O pg_cron chama nudge_stuck a cada 30 min.
+  describe('nudge_stuck: avisar de novo o pedido parado', () => {
+    const CRON = 'chave-do-cron-de-teste-000000001';
+    const cutucar = (deps: RoomDeps, cron_key: unknown = CRON) => call({ action: 'nudge_stuck', cron_key }, deps);
+    const comCron = (over: Partial<RoomDeps> = {}) => withHooks({
+      cronKey: CRON,
+      stuckRequests: vi.fn(async () => [REQ]),
+      logNudge: vi.fn(async () => {}),
+      getRequest: vi.fn(async () => pedido()),
+      ...over,
+    });
+
+    it('sem a chave do cron, ou com a errada: 401 e ninguém é avisado', async () => {
+      for (const key of [null, '', 'errada']) {
+        const deps = comCron();
+        expect((await cutucar(deps, key)).status).toBe(401);
+        expect(deps.stuckRequests).not.toHaveBeenCalled();
+        expect(deps.postWebhook).not.toHaveBeenCalled();
+      }
+      const semSegredo = comCron({ cronKey: undefined });
+      expect((await cutucar(semSegredo)).status).toBe(401);
+    });
+
+    it('avisa o bot de cada pedido parado e anota a tentativa', async () => {
+      const deps = comCron();
+      const res = await cutucar(deps);
+      expect(res).toEqual({ status: 200, body: { ok: true, nudged: [{ request_id: REQ, bot: 'Carrossel Twitter', ok: true }] } });
+      expect(JSON.parse((deps.postWebhook as any).mock.calls[0][1].body)).toMatchObject({ event: 'pedido_do_roteiro', request_id: REQ, code: 'R10' });
+      expect(deps.logNudge).toHaveBeenCalledWith(REQ, true, null);
+    });
+
+    it('bot fora do ar: anota a falha com o motivo e segue para o próximo', async () => {
+      const OUTRO = '22222222-2222-4222-8222-222222222222';
+      const postWebhook = vi.fn(async () => ({ status: 503 }));
+      const deps = comCron({ stuckRequests: vi.fn(async () => [REQ, OUTRO]), postWebhook });
+      const res = await cutucar(deps);
+      expect(res.body.nudged).toHaveLength(2);
+      expect(deps.logNudge).toHaveBeenCalledWith(REQ, false, 'HTTP 503');
+      expect(deps.logNudge).toHaveBeenCalledWith(OUTRO, false, 'HTTP 503');
+    });
+
+    it('pedido que sumiu ou já foi entregue no meio do caminho: pula sem avisar', async () => {
+      const deps = comCron({ getRequest: vi.fn(async () => null) });
+      expect((await cutucar(deps)).body).toEqual({ ok: true, nudged: [] });
+      expect(deps.postWebhook).not.toHaveBeenCalled();
     });
   });
 });

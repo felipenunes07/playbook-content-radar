@@ -40,6 +40,7 @@ const productionRoomApi = createProductionRoomApi(supabase);
 const ideaRequestApi = createIdeaRequestApi(supabase);
 const referencesApi = createReferencesApi(supabase);
 const linkedinRefsApi = createLinkedinReferencesApi(supabase);
+const linkedinFundoRefsApi = createLinkedinReferencesApi(supabase, 'fundo');
 const ContentMetricsWorkspace = React.lazy(() => import('./contentMetrics/ContentMetricsWorkspace.jsx'));
 const PipelineBoard = React.lazy(() => import('./pipeline/PipelineBoard.jsx'));
 const NotionDevelopmentBoard = React.lazy(() => import('./notionDevelopment/NotionDevelopmentBoard.jsx'));
@@ -1390,9 +1391,11 @@ function App({ roomApiOverride = null, initialUser = null, linkedinRefsApiOverri
             </React.Suspense>
           )}
           {view === 'bot-review' && (
-            <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando revisão dos bots...</div>}>
-              <BotReviewQueue key={reviewFocusId || 'fila'} api={roomApi} currentUser={user}
-                referenceApi={isDemo ? null : referencesApi} focusId={reviewFocusId} />
+            <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando Instagram...</div>}>
+              <BotReviewQueue key={reviewFocusId || 'fila'} api={roomApi} currentUser={user} focusId={reviewFocusId}
+                renderReferences={isDemo ? null : (openItem) => (
+                  <ReferencesPage client={supabase} currentUser={user} referencesApi={referencesApi} onOpenReview={openItem} embedded />
+                )} />
             </React.Suspense>
           )}
           {view === 'transacional' && (
@@ -1403,7 +1406,8 @@ function App({ roomApiOverride = null, initialUser = null, linkedinRefsApiOverri
           )}
           {view === 'fundo-funil' && (
             <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando posts de fundo de funil...</div>}>
-              <BotReviewQueue key="fundo-funil" api={roomApi} currentUser={user} page="linkedin-fundo" />
+              <BotReviewQueue key="fundo-funil" api={roomApi} currentUser={user} page="linkedin-fundo"
+                linkedinRefsApi={linkedinRefsApiOverride || (isDemo ? null : linkedinFundoRefsApi)} />
             </React.Suspense>
           )}
           {view === 'cheat-sheet' && (
@@ -5276,6 +5280,8 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
   const [ownerFilters, setOwnerFilters] = useState({ victor: true });
   // Agendado pelo hub no Zernio e pelo Social Media (v_calendar_publications).
   const [publicationRows, setPublicationRows] = useState([]);
+  // Agendado direto no app do Zernio (fora do hub).
+  const [zernioPosts, setZernioPosts] = useState([]);
 
   useEffect(() => {
     let active = true;
@@ -5283,6 +5289,9 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
       .select('id, item_id, network, scheduled_for, status, post_url, error, published_at, code, title, content_kind, caption, source')
       .then(({ data }) => { if (active && data) setPublicationRows(data); });
     read();
+    supabase.functions.invoke('production-room', { body: { action: 'zernio_scheduled' } })
+      .then(({ data }) => { if (active && Array.isArray(data?.posts)) setZernioPosts(data.posts); })
+      .catch(() => {});
     // O que passou do horário: lê o resultado no Zernio e relê se algo mudou.
     supabase.functions.invoke('production-room', { body: { action: 'sync_publications' } })
       .then(({ data }) => { if (data?.published || data?.failed) read(); })
@@ -5354,8 +5363,8 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
   const month = currentMonth.getMonth();
 
   const hubEntries = useMemo(
-    () => calendarEntries(publicationRows, publishedPosts).filter(e => platformFilters[e.platform]),
-    [publicationRows, publishedPosts, platformFilters],
+    () => calendarEntries(publicationRows, publishedPosts, zernioPosts).filter(e => platformFilters[e.platform]),
+    [publicationRows, publishedPosts, zernioPosts, platformFilters],
   );
   const hubByDate = useMemo(() => {
     const map = new Map();
@@ -5582,7 +5591,7 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
                           e.stopPropagation();
                           if (entry.url) window.open(entry.url, '_blank', 'noopener');
                         }}
-                        title={`${entry.platform === 'instagram' ? 'Instagram' : 'LinkedIn'} · ${entry.kind}${entry.code ? ` ${entry.code}` : ''} · ${entry.status === 'agendado' ? `agendado para ${entry.time}` : entry.status === 'falhou' ? `não saiu: ${entry.error || 'erro no Zernio'}` : `publicado às ${entry.time}`}${entry.source === 'social_media' ? ' · pelo Social Media' : ''}`}
+                        title={`${entry.platform === 'instagram' ? 'Instagram' : 'LinkedIn'} · ${entry.kind}${entry.code ? ` ${entry.code}` : ''} · ${entry.status === 'agendado' ? `agendado para ${entry.time}` : entry.status === 'falhou' ? `não saiu: ${entry.error || 'erro no Zernio'}` : `publicado às ${entry.time}`}${entry.source === 'social_media' ? ' · pelo Social Media' : entry.source === 'zernio' ? ' · agendado direto no Zernio' : ''}`}
                       >
                         {entry.platform === 'instagram' ? <InstagramIcon size={11} className="platform-icon" /> : <LinkedinIcon size={11} className="platform-icon" />}
                         <span className="hub-time">{entry.time}</span>
