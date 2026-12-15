@@ -1148,7 +1148,7 @@ function App({ roomApiOverride = null, initialUser = null, linkedinRefsApiOverri
 
   return (
     <div className={user
-      ? `app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${theme === 'dark' ? ' theme-dark' : ''}${view === 'bot-review' || view === 'transacional' || view === 'fundo-funil' || view === 'repositorios' ? ' on-bot-review' : ''}${view === 'production' ? ' on-lead-magnet' : ''}${view === 'youtube-radar' ? ' on-youtube-radar' : ''}${view === 'creators' ? ' on-creators' : ''}`
+      ? `app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${theme === 'dark' ? ' theme-dark' : ''}${view === 'bot-review' || view === 'transacional' || view === 'fundo-funil' || view === 'cheat-sheet' || view === 'repositorios' ? ' on-bot-review' : ''}${view === 'production' ? ' on-lead-magnet' : ''}${view === 'youtube-radar' ? ' on-youtube-radar' : ''}${view === 'creators' ? ' on-creators' : ''}`
       : "app-shell-centered"}>
       {user && sidebarCollapsed && (
         <button
@@ -1409,6 +1409,11 @@ function App({ roomApiOverride = null, initialUser = null, linkedinRefsApiOverri
             <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando posts de fundo de funil...</div>}>
               <BotReviewQueue key="fundo-funil" api={roomApi} currentUser={user} page="linkedin-fundo"
                 linkedinRefsApi={linkedinRefsApiOverride || (isDemo ? null : linkedinFundoRefsApi)} />
+            </React.Suspense>
+          )}
+          {view === 'cheat-sheet' && (
+            <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando cheat sheets...</div>}>
+              <BotReviewQueue key="cheat-sheet" api={roomApi} currentUser={user} page="cheat-sheet" />
             </React.Suspense>
           )}
           {view === 'repositorios' && (

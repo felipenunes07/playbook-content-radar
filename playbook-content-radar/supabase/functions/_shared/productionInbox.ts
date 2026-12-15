@@ -22,7 +22,7 @@ export const APPROVED_MAX_LIMIT = 100;
 
 /** Bot do vídeo longo semanal com repositórios: tem página própria no hub e posta ele mesmo na comunidade. */
 export const REPOS_BOT = 'Repositórios da Semana';
-export const CONTENT_KINDS = ['roteiro', 'reels_editado', 'reels_avatar', 'carrossel', 'post_tweet', 'video_longo', 'post_linkedin', 'post_linkedin_fundo'] as const;
+export const CONTENT_KINDS = ['roteiro', 'reels_editado', 'reels_avatar', 'carrossel', 'post_tweet', 'video_longo', 'post_linkedin', 'post_linkedin_fundo', 'cheat_sheet'] as const;
 export type ContentKind = typeof CONTENT_KINDS[number];
 
 export const MIME_EXT: Record<string, string> = {

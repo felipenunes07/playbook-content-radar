@@ -59,6 +59,16 @@ O vídeo sai do bucket 30 dias depois de o Reels editado ficar Published ou Repr
 
 Migração: `supabase/migrations/20261207130000_gravacao_do_victor.sql` (coluna `recording_path`, função `request_recording_edit`, `video/quicktime` no bucket). Prova: `supabase/tests/sql/90_prova_gravacao.sql`.
 
+## Página Cheat sheet (one-pager de vendas)
+
+Pedido do Victor na daily de 14/12/2026. Item em **Aprovar**, abaixo de Fundo de funil, preso ao `content_kind` `cheat_sheet`: material de uma página sobre vendas e gestão de time comercial (framework, planilha ou PDF) para imprimir e rabiscar, muitas vezes usado como lead magnet.
+
+- Abas Aguardando Victor, Com o bot, Aprovado, Reprovado e Todos; sem Gravação, Edição, Material, Agendado e Publicado, e sem filtros. A Revisão dos bots não vê nem conta esses itens.
+- O detalhe mostra o one-pager inteiro: PDF na altura de uma folha A4 (abre ajustado à largura, sem miniaturas) e imagem sem corte. Cada arquivo tem **Abrir** e **Baixar** (o link assinado ganha `download=`). Link de fora (planilha no Google, por exemplo) aparece como "Abrir o arquivo em …". Ao lado ficam o texto do post, as referências, as fontes e a linha do tempo.
+- Decisão: acorda só o bot dono (`decisao_do_victor`), nunca o Showrunner nem o Social Media. Não há agendamento pelo hub: o aprovado o Victor baixa e posta ou manda como lead magnet.
+
+Migração: `supabase/migrations/20261214220000_cheat_sheet.sql`. Prova: `supabase/tests/cheatSheet.migration.test.js`.
+
 ## Página Fundo de funil (post do LinkedIn para marcar reunião)
 
 Item no menu lateral, logo abaixo de Transacional. É a mesma tela da página Transacional, presa ao `content_kind` `post_linkedin_fundo` (bot **LinkedIn Fundo de Funil**). Cada página vê só o seu tipo e a Revisão dos bots não vê nenhum dos dois. Não tem a aba Referências. A decisão acorda só o bot dono do post.

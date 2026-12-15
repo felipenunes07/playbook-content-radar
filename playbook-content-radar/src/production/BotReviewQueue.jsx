@@ -5,7 +5,7 @@
 // precisa estar em BOT_REVIEWERS (src/teamConfig.js).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, AlignLeft, ArrowRightCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
+  AlertTriangle, AlignLeft, ArrowRightCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, ClipboardList, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
   Bell, BellRing, Bookmark, Bot, Copy, Download, Globe2, MessageSquare, Repeat2, ThumbsUp, Gift, Hand, Maximize2, Plus, MapPin, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, User, X, XCircle,
 } from 'lucide-react';
@@ -16,7 +16,7 @@ import {
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, tabLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
-  returnedLabel, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, REPOS_BOT, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment,
+  returnedLabel, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, onePagerFiles, REPOS_BOT, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
@@ -35,6 +35,7 @@ const KIND_ICON = {
   video_longo: PlayCircle,
   post_linkedin: LinkedinIcon,
   post_linkedin_fundo: LinkedinIcon,
+  cheat_sheet: ClipboardList,
 };
 
 const STATUS_ICON = {
@@ -429,6 +430,44 @@ function DocumentPreview({ documents }) {
               {src && <a href={src} target="_blank" rel="noreferrer noopener"><ExternalLink size={13} /> Abrir o PDF</a>}
             </div>
           </div>
+        );
+      })}
+    </section>
+  );
+}
+
+// Cheat sheet: o one-pager inteiro (PDF na altura de uma página A4, imagem sem
+// corte), cada arquivo com Baixar. É o que o Victor imprime e rabisca.
+function OnePagerPreview({ attachments, code }) {
+  const files = onePagerFiles(attachments, code);
+  if (!files.length) return <Notice tone="warn">O bot ainda não enviou o arquivo.</Notice>;
+  const count = (type) => files.filter((f) => f.type === type).length;
+  const nth = (f) => (count(f.type) > 1 ? ` ${files.filter((g) => g.type === f.type).indexOf(f) + 1}` : '');
+  return (
+    <section className="csh-preview" aria-label="One-pager">
+      {files.map((f, i) => {
+        if (f.type === 'link') {
+          return (
+            <a key={f.src} className="csh-link" href={f.src} target="_blank" rel="noreferrer noopener">
+              <Link2 size={14} /> Abrir o arquivo em {f.label} <ExternalLink size={12} />
+            </a>
+          );
+        }
+        const size = fileSizeLabel(f.a.size);
+        const name = f.type === 'pdf' ? `o PDF${nth(f)}` : `a imagem${nth(f)}`;
+        return (
+          <figure key={f.a.path || f.src || i} className={`csh-file is-${f.type}`}>
+            {f.type === 'pdf'
+              ? <iframe src={`${f.src}#view=FitH&navpanes=0`} title={`PDF do one-pager${nth(f)}`} loading="lazy" />
+              : <img src={f.src} alt={`Imagem do one-pager${nth(f)}`} loading="lazy" />}
+            <figcaption className="csh-file-bar">
+              <span className="csh-pill">{f.type === 'pdf' ? <FileText size={12} /> : <ImageIcon size={12} />} {f.label}{nth(f)}{size && <small>{size}</small>}</span>
+              <span className="csh-file-actions">
+                <a href={f.src} target="_blank" rel="noreferrer noopener"><ExternalLink size={13} /> Abrir</a>
+                {f.href && <a className="lft-btn is-primary" href={f.href} download target="_blank" rel="noreferrer"><Download size={14} /> Baixar {name}</a>}
+              </span>
+            </figcaption>
+          </figure>
         );
       })}
     </section>
@@ -1158,7 +1197,7 @@ function LinkList({ title, items, render }) {
 }
 
 // Carrossel e post tweet não têm roteiro, só legenda.
-const NO_SCRIPT_KINDS = ['carrossel', 'post_tweet', LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND];
+const NO_SCRIPT_KINDS = ['carrossel', 'post_tweet', LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND];
 
 // Post do LinkedIn: a prévia como o post aparece no feed (foto, nome, a copy
 // cortada no "…mais" do LinkedIn e o GIF), para o Victor julgar o gancho como
@@ -1551,7 +1590,9 @@ function TextBlocks({ item, currentUser, draft, setDraft, saving, notice, onStar
     { key: 'script', label: 'Roteiro', icon: FileText, empty: 'Sem roteiro.' },
     isLinkedinKind(item.content_kind)
       ? { key: 'caption', label: 'Copy do post', icon: AlignLeft, empty: 'O bot não mandou a copy.' }
-      : { key: 'caption', label: 'Legenda', icon: AlignLeft, empty: 'Sem legenda ainda.' },
+      : item.content_kind === CHEAT_SHEET_KIND
+        ? { key: 'caption', label: 'Texto do post', icon: AlignLeft, empty: 'Sem texto ainda.' }
+        : { key: 'caption', label: 'Legenda', icon: AlignLeft, empty: 'Sem legenda ainda.' },
   ].filter((f) => !(f.key === 'script' && noScript));
   const shown = all.filter((f) => item[f.key] || (!blocked && (f.key === 'caption' ? item.content_kind !== 'roteiro' : true)));
   const editing = all.filter((f) => f.key !== 'caption' || item.content_kind !== 'roteiro' || item.caption || draft?.caption);
@@ -2549,6 +2590,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const notesMode = editNotesOn && api.sendEditNotes ? { count: data?.edit_notes?.length || 0, onSend: () => sendNotes() } : null;
   const isLinkedin = isLinkedinKind(item?.content_kind);
   const isFunnel = item?.content_kind === LINKEDIN_FUNNEL_KIND;
+  const isCheatSheet = item?.content_kind === CHEAT_SHEET_KIND;
   // Agendar pelo hub no Zernio (sem bot) depois de aprovado.
   const scheduler = item && api.schedulePublication && publishableKind(item.content_kind) && ['Aprovado', 'Agendado', 'Published'].includes(item.status)
     ? <PublishScheduler key={`${item.id}-${item.status}`} item={item} api={api} currentUser={currentUser} onChanged={() => { load(); onChanged(); }} />
@@ -2752,7 +2794,26 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
           </div>
         </div>
       )}
-      {item && !isLinkedin && (
+      {item && isCheatSheet && (
+        <div className="lfp-grid is-cheat">
+          <div className="lfp-col">
+            {versionTabs}
+            <OnePagerPreview key={shownOld ? shownOld.version : 'atual'} attachments={shownOld ? shownOld.attachments : item.attachments} code={item.code} />
+          </div>
+          <div className="lfp-side">
+            <WhatChanged diff={diff} sectionRef={diffRef} />
+            <TextBlocks item={item} currentUser={currentUser} draft={draft} setDraft={setDraft} saving={saving}
+              notice={draft ? notice : null} onStart={startEdit} onCancel={cancelEdit} onSave={saveText} />
+            <ReferenceVideos items={item.inspiration} />
+            <LinkList title="Fontes" items={item.source_links} render={(l, i) => {
+              const href = safeHref(l?.url);
+              return <li key={i}>{href ? <a className="ipw-inline-link" href={href} target="_blank" rel="noreferrer noopener">{l.label || hostLabel(href)} <ExternalLink size={12} /></a> : <span>{l?.label || 'link inválido'}</span>}<small>{href && hostLabel(href)}</small></li>;
+            }} />
+            <Timeline events={data.timeline} item={item} />
+          </div>
+        </div>
+      )}
+      {item && !isLinkedin && !isCheatSheet && (
         <div className={`ipw-editorial-grid ${hasMedia ? '' : 'is-text-only'}`}>
           {hasMedia && (
             <section className="ipw-original-pane" aria-label="Prévia">
@@ -2902,10 +2963,16 @@ function NewsBell({ api, currentUser, onOpenItem, refreshKey }) {
 // (isso é do Reels) e sem filtros: é um bot, um tipo, uma plataforma.
 // Fundo de funil: a mesma tela, para o post que chama partner para uma reunião.
 // Repositórios da Semana: o vídeo longo semanal, fora da fila dos Reels.
+// Cheat sheet: one-pager de vendas (PDF ou imagem) para baixar; sem agendar, então sem Agendado e Publicado.
 const LINKEDIN_POST = { eyebrow: 'LinkedIn do Victor', one: 'post aguarda', many: 'posts aguardam', emptyTitle: 'Nenhum post aqui', empty: 'Quando o bot entregar um post do LinkedIn, aparece aqui.' };
 const PAGES = {
   linkedin: { ...LINKEDIN_POST, linkedin: true, scope: { content_kind: LINKEDIN_KIND }, title: 'Transacional', lead: 'O aprovado você agenda no LinkedIn ou no Instagram aqui mesmo.' },
   'linkedin-fundo': { ...LINKEDIN_POST, linkedin: true, scope: { content_kind: LINKEDIN_FUNNEL_KIND }, title: 'Fundo de funil', lead: 'Post para trazer partner e marcar reunião. O aprovado você agenda no LinkedIn ou no Instagram aqui mesmo.' },
+  'cheat-sheet': {
+    linkedin: false, reviewOnly: true, scope: { content_kind: CHEAT_SHEET_KIND }, eyebrow: 'Vendas e gestão comercial', title: 'Cheat sheet',
+    one: 'cheat sheet aguarda', many: 'cheat sheets aguardam', lead: 'One-pager para imprimir e rabiscar. O aprovado você baixa aqui mesmo.',
+    emptyTitle: 'Nenhum cheat sheet aqui', empty: 'Quando o bot entregar um one-pager, aparece aqui.',
+  },
   repositorios: {
     linkedin: false, wide: true, scope: { origin_bot: REPOS_BOT }, eyebrow: 'Comunidade', title: 'Repositórios da Semana',
     one: 'vídeo aguarda', many: 'vídeos aguardam', lead: 'O bot publica na comunidade toda sexta.',
@@ -3025,7 +3092,7 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
   const rest = statusTabs.slice(1);
   const afterApproved = rest.findIndex((t) => t.key === 'Aprovado') + 1;
   const allTab = { key: '', label: 'Todos', icon: Layers, count: data.facets?.total ?? 0 };
-  const tabs = linkedin ? [...statusTabs.filter((t) => !['Agendado', 'Published'].includes(t.key)), allTab]
+  const tabs = linkedin || ownPage?.reviewOnly ? [...statusTabs.filter((t) => !['Agendado', 'Published'].includes(t.key)), allTab]
     : ownPage ? [...statusTabs, allTab]
     : [statusTabs[0], recordingTab, editTab, ...rest.slice(0, afterApproved), materialTab, ...rest.slice(afterApproved), allTab];
   const recording = status === RECORDING_QUEUE;

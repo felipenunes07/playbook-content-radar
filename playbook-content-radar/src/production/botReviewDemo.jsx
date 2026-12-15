@@ -37,6 +37,18 @@ const layersArt = (() => {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 })();
 
+// One-pager do cheat sheet do demo: página A4 em pé, com blocos para imprimir e rabiscar.
+const onePagerArt = (title, rows) => {
+  const blocks = rows.map((r, i) => {
+    const y = 330 + i * 330;
+    return `<rect x="90" y="${y}" width="1060" height="290" rx="18" fill="#fff" stroke="#d5dbe3" stroke-width="3"/><text x="130" y="${y + 70}" font-family="Arial" font-weight="bold" font-size="44" fill="#0a66c2">${i + 1}. ${r}</text>${[0, 1, 2].map((l) => `<line x1="130" x2="1110" y1="${y + 140 + l * 50}" y2="${y + 140 + l * 50}" stroke="#e3e7ec" stroke-width="3"/>`).join('')}`;
+  }).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1754" viewBox="0 0 1240 1754"><rect width="1240" height="1754" fill="#f6f8fa"/><text x="90" y="170" font-family="Arial" font-weight="bold" font-size="72" fill="#142033">${title}</text><text x="90" y="245" font-family="Arial" font-size="36" fill="#56687a">Imprima, rabisque e use na próxima reunião</text>${blocks}<text x="90" y="1700" font-family="Arial" font-size="30" fill="#8a97a6">@playbooklab · placeholder</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+};
+const oneOnOneArt = onePagerArt('One-on-one de vendas', ['Como foi a semana', 'Números do pipeline', 'Uma call para revisar', 'Próximo passo combinado']);
+const callReviewArt = onePagerArt('Monitoria de call', ['Abertura e agenda', 'Descoberta da dor', 'Próximo passo marcado', 'Nota e um ponto a treinar']);
+
 const SLIDE_COLORS = ['#0a66c2', '#142033', '#0d8a5c', '#b25e00', '#5b3aa8', '#c8372b', '#0a66c2'];
 const SLIDE_TEXT = [
   'Cursor 3 mudou', 'O modo agente', 'Antes: 1 arquivo', 'Agora: o repo todo',
@@ -79,6 +91,9 @@ const ids = {
   fundo2: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaf2',
   fundoPub: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaf0',
   agendado: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
+  cheat: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1',
+  cheat2: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd2',
+  cheatOk: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd0',
 };
 
 const ago = (h) => new Date(Date.now() - h * 3600_000).toISOString();
@@ -201,6 +216,31 @@ function seed() {
       caption: '80% das vendas pedem 5 follow-ups. A maioria dos vendedores desiste no segundo.\n\nA gente colocou um agente que faz o terceiro, o quarto e o quinto por eles.\n\nQuer ver rodando? Me chama na DM.',
       caption_options: [], meta: { angulo: 'Dado de mercado', modelo: 'Número + solução', pedido: 'DM' },
       source_links: [], inspiration: [], attachments: [],
+    },
+    {
+      id: ids.cheat, code: 'CS01', content_kind: 'cheat_sheet', origin_bot: 'Cheat Sheet', title: 'One-on-one com o time de vendas',
+      status: 'Aguardando Victor', platform: 'LinkedIn', version: 1, publish_date: null, created_at: ago(1), updated_at: ago(1), parent_id: null,
+      script: null,
+      caption: 'O one-on-one com vendedor vira conversa solta quando não tem roteiro.\n\nEste é o que eu uso: 4 blocos, 30 minutos, uma folha.\n\nImprime, rabisca e me conta se mudou alguma coisa na sua semana.',
+      source_links: [], inspiration: [],
+      attachments: [
+        stored('items/cs01/v1/one-on-one.pdf', PDF, { kind: 'document', mime: 'application/pdf', order: 0, size: 1_048_576 }),
+        stored('items/cs01/v1/one-on-one.png', oneOnOneArt, { kind: 'image', mime: 'image/png', order: 1, width: 1240, height: 1754 }),
+      ],
+    },
+    {
+      id: ids.cheat2, code: 'CS02', content_kind: 'cheat_sheet', origin_bot: 'Cheat Sheet', title: 'Monitoria de call em uma folha',
+      status: 'Aguardando Victor', platform: 'LinkedIn', version: 1, publish_date: null, created_at: ago(3), updated_at: ago(3), parent_id: null,
+      script: null, caption: 'A planilha de monitoria de call que o gestor preenche ouvindo a gravação.',
+      source_links: [], inspiration: [],
+      attachments: [stored('items/cs02/v1/monitoria.png', callReviewArt, { kind: 'image', mime: 'image/png', order: 0, width: 1240, height: 1754 })],
+    },
+    {
+      id: ids.cheatOk, code: 'CS00', content_kind: 'cheat_sheet', origin_bot: 'Cheat Sheet', title: 'Checklist de qualificação BANT',
+      status: 'Aprovado', platform: 'LinkedIn', version: 2, publish_date: null, created_at: ago(50), updated_at: ago(20), parent_id: null,
+      script: null, caption: 'Quatro perguntas antes de marcar a segunda reunião.',
+      source_links: [], inspiration: [],
+      attachments: [stored('items/cs00/v2/bant.png', onePagerArt('Qualificação BANT', ['Budget', 'Authority', 'Need', 'Timing']), { kind: 'image', mime: 'image/png', order: 0, width: 1240, height: 1754 })],
     },
     {
       id: ids.carrossel, code: 'C12', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C12 - Cursor 3 em 7 slides',
