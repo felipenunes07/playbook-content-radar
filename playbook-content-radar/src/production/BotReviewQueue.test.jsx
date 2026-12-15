@@ -2230,11 +2230,11 @@ describe('página Cheat sheet: one-pager de vendas para imprimir e rabiscar', ()
     expect(tabs.getByRole('button', { name: /Reprovado/ })).toBeInTheDocument();
   });
 
-  it('a prévia mostra o arquivo inteiro (PDF e imagem) e cada um tem Baixar', async () => {
+  it('com PDF e imagem, mostra só a imagem e o PDF vira link de baixar', async () => {
     render(<BotReviewQueue api={api()} currentUser="Victor" page="cheat-sheet" />);
     const article = await openCard('One-on-one com o time de vendas');
     const preview = within(article).getByRole('region', { name: 'One-pager' });
-    expect(within(preview).getByTitle('PDF do one-pager')).toHaveAttribute('src', `${signed('items/cs01/v1/one-on-one.pdf')}#view=FitH&navpanes=0`);
+    expect(within(preview).queryByTitle('PDF do one-pager')).not.toBeInTheDocument();
     expect(within(preview).getByRole('img', { name: 'Imagem do one-pager' })).toHaveAttribute('src', signed('items/cs01/v1/one-on-one.png'));
     expect(within(preview).getByRole('link', { name: /Baixar o PDF/ })).toHaveAttribute('href', `${signed('items/cs01/v1/one-on-one.pdf')}&download=CS01-one-on-one.pdf`);
     expect(within(preview).getByRole('link', { name: /Baixar a imagem/ })).toHaveAttribute('href', `${signed('items/cs01/v1/one-on-one.png')}&download=CS01-one-on-one.png`);
@@ -2255,5 +2255,48 @@ describe('página Cheat sheet: one-pager de vendas para imprimir e rabiscar', ()
     fireEvent.click(within(article).getByRole('button', { name: /^Aprovar/ }));
     await waitFor(() => expect(review).toHaveBeenCalledWith(expect.objectContaining({ id: ID, version: 1, decision: 'approve', reviewer: 'Victor' })));
     expect(await screen.findByText(/Baixe o arquivo aqui mesmo/)).toBeInTheDocument();
+  });
+
+  it('só com PDF, a prévia continua mostrando o PDF', async () => {
+    render(<BotReviewQueue api={api({ attachments: [FILES[0]] })} currentUser="Victor" page="cheat-sheet" />);
+    const article = await openCard('One-on-one com o time de vendas');
+    expect(within(article).getByTitle('PDF do one-pager')).toHaveAttribute('src', `${signed('items/cs01/v1/one-on-one.pdf')}#view=FitH&navpanes=0`);
+  });
+
+  describe('várias opções de layout lado a lado', () => {
+    const OPTS = ['a', 'b', 'c', 'd', 'e'].map((x, i) => ({ kind: 'image', provider: 'storage', path: `items/cs03/v1/${x}.png`, order: i, signed_url: signed(`items/cs03/v1/${x}.png`) }));
+    const many = (over = {}) => api({ attachments: OPTS }, over);
+
+    it('mostra as 5 opções em grade, com letra A a E', async () => {
+      render(<BotReviewQueue api={many()} currentUser="Victor" page="cheat-sheet" />);
+      const article = await openCard('One-on-one com o time de vendas');
+      const grid = within(article).getByRole('list', { name: 'Opções de layout' });
+      expect(within(grid).getAllByRole('listitem')).toHaveLength(5);
+      ['A', 'B', 'C', 'D', 'E'].forEach((l) => expect(within(grid).getByRole('img', { name: `Opção ${l}` })).toBeInTheDocument());
+      expect(within(article).getByText('5 opções de layout')).toBeInTheDocument();
+    });
+
+    it('clicar numa opção abre grande e dá para escolher ali', async () => {
+      render(<BotReviewQueue api={many()} currentUser="Victor" page="cheat-sheet" />);
+      const article = await openCard('One-on-one com o time de vendas');
+      fireEvent.click(within(article).getByRole('button', { name: 'Ver a opção C grande' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Opção C de 5' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Escolher a opção C' }));
+      expect(within(dialog).getByText('Opção C de 5 · escolhida')).toBeInTheDocument();
+      const grid = within(article).getByRole('list', { name: 'Opções de layout' });
+      expect(within(grid).getByRole('button', { name: 'Desmarcar a opção C' })).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('sem opção marcada não aprova; marcada, a letra vai no comentário', async () => {
+      const review = vi.fn(async () => ({ ok: true, item: { ...sheet, status: 'Aprovado' }, notified: { 'Cheat Sheet': true } }));
+      render(<BotReviewQueue api={many({ review })} currentUser="Victor" page="cheat-sheet" />);
+      const article = await openCard('One-on-one com o time de vendas');
+      expect(within(article).getByTestId('pick-hint')).toHaveTextContent('Marque a opção de layout para aprovar.');
+      expect(within(article).getByRole('button', { name: /^Aprovar/ })).toBeDisabled();
+      fireEvent.click(within(article).getByRole('button', { name: 'Escolher a opção B' }));
+      expect(within(article).getByTestId('pick-note')).toHaveTextContent('Opção escolhida: B (de 5).');
+      fireEvent.click(within(article).getByRole('button', { name: /^Aprovar/ }));
+      await waitFor(() => expect(review).toHaveBeenCalledWith(expect.objectContaining({ decision: 'approve', comment: expect.stringContaining('Opção escolhida: B (de 5).') })));
+    });
   });
 });

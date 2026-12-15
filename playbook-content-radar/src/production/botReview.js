@@ -381,6 +381,22 @@ export function onePagerFiles(list, code = '') {
   });
 }
 
+/** A, B, C… (a 27ª opção vira 27). */
+export const optionLetter = (i) => (i >= 0 && i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
+
+/** Opções de layout do cheat sheet: as imagens, na ordem (order 0 = A). */
+export const sheetOptions = (list) => sortMedia(list).filter((a) => a.kind === 'image' && a.path);
+
+/**
+ * Frase que vai no comentário da decisão quando o Victor marca uma opção:
+ * "Opção escolhida: C (de 5)." Uma imagem só, ou nada marcado: vazio.
+ */
+export function sheetPickComment(list, path) {
+  const options = sheetOptions(list);
+  const i = options.findIndex((a) => a.path === path);
+  return options.length > 1 && i >= 0 ? `Opção escolhida: ${optionLetter(i)} (de ${options.length}).` : '';
+}
+
 // ─── "o que mudou" ──────────────────────────────────────────────────────────
 
 const mediaKey = (list) => JSON.stringify(sortMedia(list).map((a) => a.path || a.url || ''));

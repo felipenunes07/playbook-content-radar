@@ -254,6 +254,7 @@
 
 /* escolha da capa */
 .brq-cover-hint{flex-basis:100%;display:inline-flex;align-items:center;gap:6px;margin:0;color:var(--vote-amber);font-size:12px;font-weight:700}
+.brq-cover-hint.is-ok{color:#1f7a4d}
 
 /* vídeo de referência */
 .brq-reference{display:flex;flex-direction:column;gap:12px}
@@ -1073,4 +1074,22 @@
 .idea-production-workspace.brq .csh-file-actions{display:inline-flex;flex-wrap:wrap;align-items:center;gap:10px}
 .idea-production-workspace.brq .csh-file-actions > a:not(.lft-btn){display:inline-flex;align-items:center;gap:5px;color:#56687a;font-size:12.5px;font-weight:600;text-decoration:none}
 .idea-production-workspace.brq .csh-file-actions > a:not(.lft-btn):hover{color:#0a66c2}
+/* Opções de layout lado a lado: miniatura inteira (A4 em pé), letra no canto, escolhida em azul. */
+.idea-production-workspace.brq .csh-grid-hint{justify-self:stretch;margin:0;color:inherit;opacity:.75;font-size:13px}
+.idea-production-workspace.brq .csh-grid-hint strong{color:inherit}
+.idea-production-workspace.brq .csh-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(124px,1fr));gap:14px;justify-self:stretch;width:100%}
+.idea-production-workspace.brq .csh-option{display:grid;grid-template-rows:auto auto;margin:0;overflow:hidden;border:1px solid #e0dfdc;border-radius:12px;background:#fff;transition:border-color .15s,box-shadow .15s}
+.idea-production-workspace.brq .csh-option.is-selected{border-color:#0a66c2;box-shadow:0 0 0 2px #0a66c2}
+.idea-production-workspace.brq .csh-thumb{position:relative;display:block;padding:0;border:0;background:#f6f8fa;cursor:zoom-in}
+.idea-production-workspace.brq .csh-thumb img{display:block;width:100%;aspect-ratio:210/297;object-fit:contain;background:#fff}
+.idea-production-workspace.brq .csh-thumb:hover img{opacity:.92}
+.idea-production-workspace.brq .csh-letter{position:absolute;top:8px;left:8px;display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:#142033;color:#fff;font-size:14px;font-weight:800}
+.idea-production-workspace.brq .csh-option.is-selected .csh-letter{background:#0a66c2}
+.idea-production-workspace.brq .csh-option-bar{display:flex;align-items:center;gap:6px;padding:6px;border-top:1px solid #ececea}
+.idea-production-workspace.brq .csh-option-bar .lft-btn{flex:1;justify-content:center;padding:5px 8px;font-size:12px}
+.idea-production-workspace.brq .csh-option-bar .lft-btn:not(.is-primary){background:#fff;color:#142033;border:1px solid #d5dbe3}
+.idea-production-workspace.brq .csh-option-bar a{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;color:#56687a}
+.idea-production-workspace.brq .csh-option-bar a:hover{background:#f0f2f5;color:#142033}
+.csh-pick-big{margin-top:4px}
+.idea-production-workspace.brq .csh-link small{margin-left:4px;color:#6b7b8f;font-weight:500}
 .idea-production-workspace.brq .csh-link{display:inline-flex;align-items:center;gap:7px;justify-self:stretch;max-width:720px;padding:12px 14px;border:1px solid #d6dde6;border-radius:12px;background:#fff;color:#0a66c2;font-size:13px;font-weight:700;text-decoration:none}
