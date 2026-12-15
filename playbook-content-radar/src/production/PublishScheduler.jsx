@@ -1,10 +1,11 @@
 // Agendar publicação pelo hub, sem bot (Felipe, 14/12/2026): depois de
 // aprovado, escolhe LinkedIn e/ou Instagram, o dia e a hora, e a
-// production-room agenda no Zernio. Reels editado continua no "Dia e hora do
-// Reels" (o Social Media agenda, por causa da DM). Regras no banco:
-// 20261214150000_agendamento_pelo_hub.sql.
+// production-room agenda no Zernio. "Publicar agora" manda na hora (publishNow).
+// Reels editado continua no "Dia e hora do Reels" (o Social Media agenda, por
+// causa da DM). Regras no banco: 20261214201708_agendamento_pelo_hub.sql e
+// 20261214222853_publicar_agora_pelo_hub.sql.
 import React, { useCallback, useEffect, useState } from 'react';
-import { CalendarDays, Check, ExternalLink, Loader2, X } from 'lucide-react';
+import { CalendarDays, Check, ExternalLink, Loader2, Send, X } from 'lucide-react';
 import LinkedinIcon from '../LinkedinIcon.jsx';
 import { canReview } from './botReview.js';
 import './publishScheduler.css';
@@ -58,6 +59,7 @@ export default function PublishScheduler({ item, api, currentUser, onChanged }) 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
   const [canceling, setCanceling] = useState(null);
+  const [confirmNow, setConfirmNow] = useState(false);
   const can = canReview(currentUser);
   const igBlock = instagramBlock(item);
 
@@ -94,6 +96,30 @@ export default function PublishScheduler({ item, api, currentUser, onChanged }) 
       onChanged?.();
     } catch (error) {
       setNotice({ tone: 'error', text: error.message || 'Não consegui agendar.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const publishNow = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await api.publishNow({ itemId: item.id, networks: chosen, reviewer: currentUser });
+      const results = res.results ?? [];
+      const failed = results.filter((r) => !r.ok);
+      const live = results.filter((r) => r.ok && r.publication?.status === 'publicado').map((r) => label(r.network));
+      const going = results.filter((r) => r.ok && r.publication?.status !== 'publicado').map((r) => label(r.network));
+      const parts = [];
+      if (live.length) parts.push(`Publicado no ${live.join(' e no ')}.`);
+      if (going.length) parts.push(`O Zernio está publicando no ${going.join(' e no ')}; o link aparece aqui em seguida.`);
+      if (failed.length) parts.push(failed.map((r) => `${label(r.network)}: ${r.error}`).join(' · '));
+      setNotice({ tone: failed.length ? 'warn' : 'ok', text: parts.join(' ') });
+      setConfirmNow(false);
+      await load();
+      onChanged?.();
+    } catch (error) {
+      setNotice({ tone: 'error', text: error.message || 'Não consegui publicar.' });
     } finally {
       setBusy(false);
     }
@@ -177,6 +203,19 @@ export default function PublishScheduler({ item, api, currentUser, onChanged }) 
             </button>
           </div>
           <small className="pbs-muted">Sai sozinho pelo Zernio no horário de Brasília. Dá para cancelar até lá.</small>
+          {api.publishNow && (confirmNow ? (
+            <span className="pbs-confirm" role="alert">
+              Sai agora no {chosen.map(label).join(' e no ')}, sem volta.
+              <button type="button" className="pbs-pill is-primary" disabled={busy || !chosen.length} onClick={publishNow}>
+                {busy ? <Loader2 size={13} className="pbs-spin" /> : <Send size={13} />} Sim, publicar
+              </button>
+              <button type="button" className="pbs-link" disabled={busy} onClick={() => setConfirmNow(false)}>Não</button>
+            </span>
+          ) : (
+            <button type="button" className="pbs-pill" disabled={busy || !chosen.length} onClick={() => setConfirmNow(true)}>
+              <Send size={14} /> Publicar agora
+            </button>
+          ))}
         </div>
       )}
       {notice && <p className={`pbs-notice is-${notice.tone}`} role="status">{notice.text}</p>}

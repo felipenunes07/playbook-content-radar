@@ -28,6 +28,7 @@ function setup(over: Partial<PublicationDeps> = {}, zOver: Partial<ZernioClient>
     getPublication: vi.fn(async () => row()),
     listDue: vi.fn(async () => []),
     reserve: vi.fn(async (_id, network, scheduled_for) => row({ id: `p${++n}`, network, scheduled_for })),
+    reserveNow: vi.fn(async (_id, network) => row({ id: `p${++n}`, network, scheduled_for: '2026-12-14T23:00:00Z' })),
     attachZernio: vi.fn(async (id, zid) => row({ id, zernio_post_id: zid })),
     drop: vi.fn(async () => undefined),
     cancel: vi.fn(async (id) => row({ id, status: 'cancelado' })),
@@ -55,6 +56,7 @@ it('reconhece só as ações do agendamento', () => {
   expect(isPublicationAction('schedule_publication')).toBe(true);
   expect(isPublicationAction('sync_publications')).toBe(true);
   expect(isPublicationAction('zernio_scheduled')).toBe(true);
+  expect(isPublicationAction('publish_now')).toBe(true);
   expect(isPublicationAction('set_publish_slot')).toBe(false);
 });
 
@@ -156,6 +158,51 @@ describe('schedule_publication', () => {
   });
 });
 
+describe('publish_now', () => {
+  const now = (extra: Record<string, unknown> = {}) => ({ action: 'publish_now', item_id: 'i1', networks: ['linkedin'], reviewer: 'Victor', ...extra });
+
+  it('reserva com o horário de agora, manda com publishNow e já marca publicado com o link', async () => {
+    const { deps, zernio, ctx } = setup({}, {
+      createPost: vi.fn(async () => ({ id: 'zp_9', platforms: [{ platform: 'linkedin', status: 'published', platformPostUrl: 'https://li/9' }] })),
+    });
+    const res = await handlePublication(now(), deps, ctx);
+    expect(res.status).toBe(200);
+    expect(deps.reserveNow).toHaveBeenCalledWith('i1', 'linkedin', 'Victor');
+    expect(deps.reserve).not.toHaveBeenCalled();
+    expect(zernio.createPost).toHaveBeenCalledWith({
+      content: 'Copy aprovada',
+      mediaItems: [{ type: 'image', url: 'https://media.zernio.com/temp/final.gif' }],
+      platforms: [{ platform: 'linkedin', accountId: 'li-acc' }],
+      publishNow: true,
+    }, 'p1');
+    expect(deps.mark).toHaveBeenCalledWith('p1', 'publicado', 'https://li/9', null);
+    expect(res.body).toMatchObject({ ok: true, results: [{ network: 'linkedin', ok: true, publication: { status: 'publicado' } }] });
+  });
+
+  it('a rede recusou na hora: marca "não saiu" com o motivo do Zernio', async () => {
+    const { deps, ctx } = setup({}, {
+      createPost: vi.fn(async () => ({ id: 'zp_9', platforms: [{ platform: 'linkedin', status: 'failed', errorMessage: 'token expirado' }] })),
+    });
+    const res = await handlePublication(now(), deps, ctx);
+    expect(deps.mark).toHaveBeenCalledWith('p1', 'falhou', null, 'token expirado');
+    expect(res.status).toBe(502);
+    expect(res.body).toMatchObject({ ok: false, error: 'token expirado', results: [{ network: 'linkedin', ok: false }] });
+  });
+
+  it('o Zernio ainda está publicando: fica agendado e o sync confere depois', async () => {
+    const { deps, ctx } = setup({}, { createPost: vi.fn(async () => ({ id: 'zp_9', platforms: [{ platform: 'linkedin', status: 'publishing' }] })) });
+    const res = await handlePublication(now(), deps, ctx);
+    expect(deps.mark).not.toHaveBeenCalled();
+    expect(deps.attachZernio).toHaveBeenCalledWith('p1', 'zp_9');
+    expect(res.body).toMatchObject({ ok: true, results: [{ network: 'linkedin', ok: true }] });
+  });
+
+  it('não aceita dia nem hora', async () => {
+    const { deps, ctx } = setup();
+    expect((await handlePublication(now({ date: '2030-01-10' }), deps, ctx)).status).toBe(400);
+  });
+});
+
 describe('cancel_publication', () => {
   it('apaga no Zernio e marca cancelado', async () => {
     const { deps, zernio, ctx } = setup({ listForItem: vi.fn(async () => []) });
@@ -231,7 +278,7 @@ describe('cliente do Zernio', () => {
   it('cria o post com a chave e o Idempotency-Key, e lê o id', async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ post: { _id: 'zp_7', status: 'scheduled' } }), { status: 201 }));
     const z = zernioClient('sk_test', fetcher as unknown as typeof fetch);
-    expect(await z.createPost({ content: 'x', platforms: [], scheduledFor: '2030-01-10T09:30:00', timezone: 'America/Sao_Paulo' }, 'p1')).toEqual({ id: 'zp_7' });
+    expect(await z.createPost({ content: 'x', platforms: [], scheduledFor: '2030-01-10T09:30:00', timezone: 'America/Sao_Paulo' }, 'p1')).toEqual({ id: 'zp_7', platforms: [] });
     const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('https://zernio.com/api/v1/posts');
     expect(init.headers).toMatchObject({ Authorization: 'Bearer sk_test', 'Idempotency-Key': 'p1' });

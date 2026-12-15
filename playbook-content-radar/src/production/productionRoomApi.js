@@ -116,6 +116,7 @@ export function createProductionRoomApi(client) {
     deleteIdeaDraft: ({ id, reviewer }) => call({ action: 'delete_idea_draft', id, reviewer }),
     /** Agenda no Zernio pelo hub. Devolve { results: [{ network, ok, publication|error }], partial }. */
     schedulePublication: ({ itemId, networks, date, time, reviewer }) => call({ action: 'schedule_publication', item_id: itemId, networks, date, time, reviewer }),
+    publishNow: ({ itemId, networks, reviewer }) => call({ action: 'publish_now', item_id: itemId, networks, reviewer }),
     cancelPublication: ({ id, reviewer }) => call({ action: 'cancel_publication', id, reviewer }),
     listPublications: async (itemId) => (await call({ action: 'publications', item_id: itemId })).publications || [],
     /** Lê no Zernio o resultado do que já passou do horário. */
