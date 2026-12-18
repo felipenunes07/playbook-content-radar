@@ -29,6 +29,7 @@ import {
   RECORDING_BOT,
   RECORDING_KIND,
   botWebhooksFromEnv,
+  optionsAfterEdit,
 } from './productionRoom.ts';
 import { MAX_UPLOAD_BYTES, UPLOAD_URL_TTL_SECONDS } from './productionInbox.ts';
 
@@ -2335,5 +2336,22 @@ describe('post transacional do LinkedIn', () => {
     const res = await call({ action: 'review', id: LI, version: 1, decision: 'approve', comment: null, reviewer: 'Victor' }, deps);
     expect(res.body.notified).toEqual({ 'Post LinkedIn': true });
     expect(urls(deps)).toEqual([HOOKS['Post LinkedIn'].url]);
+  });
+});
+
+describe('optionsAfterEdit: a copy que ficou no post vira a opção 1', () => {
+  it('escolheu a opção 3: ela sobe', () => {
+    expect(optionsAfterEdit(['A', 'B', 'C'], 'A', 'C')).toEqual(['C', 'A', 'B']);
+  });
+  it('editou a opção que estava no post: o texto novo entra no lugar dela, em primeiro', () => {
+    expect(optionsAfterEdit(['A', 'B', 'C'], 'B', 'B editada')).toEqual(['B editada', 'A', 'C']);
+  });
+  it('editou um texto que não era opção: entra em primeiro, até 5', () => {
+    expect(optionsAfterEdit(['A', 'B', 'C', 'D', 'E'], 'X', 'Y')).toEqual(['Y', 'A', 'B', 'C', 'D']);
+  });
+  it('sem opções ou já em primeiro: nada muda', () => {
+    expect(optionsAfterEdit([], 'A', 'B')).toBeNull();
+    expect(optionsAfterEdit(null, 'A', 'B')).toBeNull();
+    expect(optionsAfterEdit(['A', 'B'], 'A', 'A')).toBeNull();
   });
 });
