@@ -23,7 +23,7 @@ import { handleReference, isReferenceAction, type ReferenceDeps, type ReferenceW
 import { handleNewIdea, isNewIdeaAction, type NewIdeaDeps, type NewIdeaWebhookPayload } from './newIdeas.ts';
 import { handleVideo, isReposVideo, isVideoAction, videoEvent, type VideoDeps } from './videoSchedule.ts';
 import { handlePublication, isPublicationAction, type PublicationDeps, type PublicationContext } from './publications.ts';
-import { handleMedia, isMediaAction, type MediaDeps, type MediaWebhookPayload } from './mediaStudio.ts';
+import { handleMedia, isMediaAction, type MediaDeps, type MediaFeedRow, type MediaWebhookPayload } from './mediaStudio.ts';
 
 export { BUCKET };
 
@@ -1380,8 +1380,8 @@ export type RoomDeps = {
   publications?: PublicationDeps;
   /** Página Mídia (pedir mídia a qualquer bot, biblioteca): mediaStudio.ts. */
   media?: MediaDeps;
-  /** Código do post, para o aviso do pedido de mídia. */
-  itemCode?(itemId: string): Promise<string | null>;
+  /** O pedido de mídia como o bot vê (v_media_request_feed), para o aviso. */
+  mediaFeedRow?(requestId: string): Promise<MediaFeedRow | null>;
   /** Agendar o vídeo longo do Repositórios da Semana: videoSchedule.ts. */
   videos?: VideoDeps;
   /** Cliente e contas do Zernio; sem a chave, o agendamento responde 503. */
@@ -2141,7 +2141,7 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       return await handleMedia(body, deps.media, {
         reviewers: REVIEWERS,
         notify: (bot, payload) => notifyBot(deps, bot, payload),
-        itemCode: async (id) => (deps.itemCode ? await deps.itemCode(id) : null),
+        feedRow: deps.mediaFeedRow,
         warn: deps.warn,
       });
     }

@@ -10,7 +10,7 @@
 //   escolhidas, versões antigas e entregas dos pedidos), com Gostei / Não gostei.
 
 export const MEDIA_BOTS = ['Post LinkedIn', 'LinkedIn Fundo de Funil', 'Carrossel Twitter', 'Segundo Cérebro', 'Cheat Sheet', 'Reels Avatar'] as const;
-export const MEDIA_ACTIONS = ['request_media', 'media_requests', 'media_library', 'media_feedback', 'use_media', 'media_posts'] as const;
+export const MEDIA_ACTIONS = ['request_media', 'media_requests', 'media_library', 'media_feedback', 'use_media', 'media_posts', 'notify_media'] as const;
 export const MEDIA_INBOX_ACTIONS = ['media_upload', 'deliver_media'] as const;
 export const MEDIA_EVENT = 'pedido_midia';
 export const LIBRARY_LIMIT = 400;
@@ -70,13 +70,28 @@ export type MediaDeps = {
 export type MediaWebhookPayload = {
   type: typeof MEDIA_EVENT; event: typeof MEDIA_EVENT; timestamp: string;
   request_id: string; item_code: string | null; note: string | null; requested_by: string;
+  /** O pedido inteiro, igual ao de `requests`: o bot começa sem consultar nada. */
+  pedido: ReturnType<typeof mediaRequestForBot> | null;
+  /** Como entregar, para o bot que ainda não tem a instrução da página Mídia. */
+  instrucoes: string;
 };
+
+/** Vai em todo aviso: assim até o bot que ainda não aprendeu o pedido de mídia sabe entregar. */
+export const MEDIA_INSTRUCTIONS = [
+  'Pedido de mídia da página Mídia do hub: o Victor quer que você faça a mídia (imagem, GIF, carrossel, PDF ou vídeo) do post em "pedido.post", seguindo "pedido.observacao".',
+  'O post pode ser de outro bot: NÃO use upsert_item, request_upload nem attach_file com o code dele. A entrega vai no pedido.',
+  'Antes, chame "lessons" na production-inbox e leia "media_feedback" (o que o Victor gostou e não gostou nas mídias).',
+  '1) Para cada arquivo: POST na production-inbox {"action":"media_upload","request_id":"<request_id>","file_name":"arquivo.png","mime":"image/png","size":<bytes>} (png, jpeg, webp, gif, mp4 ou pdf, até 50 MB).',
+  '2) PUT do arquivo na upload_url da resposta, com o mesmo content-type.',
+  '3) Um único {"action":"deliver_media","request_id":"<request_id>","note":"o que você fez","files":[{"path":"<path do media_upload>","width":1080,"height":1350}]} com todos os arquivos, na ordem.',
+  'Se a observação pedir mudança no TEXTO do post, faça só a mídia: texto muda pelo "Ajustar" do post. Depois de entregar, diga no chat o code do post e quantos arquivos mandou.',
+].join('\n');
 
 export type MediaContext = {
   reviewers: readonly string[];
   notify(bot: string, payload: MediaWebhookPayload): Promise<boolean>;
-  /** Código e título do post, para o aviso ao bot e a resposta. */
-  itemCode(itemId: string): Promise<string | null>;
+  /** O pedido como o bot vê (v_media_request_feed), para o aviso. */
+  feedRow?(requestId: string): Promise<MediaFeedRow | null>;
   warn(message: string): void;
 };
 
@@ -92,6 +107,7 @@ const FIELDS: Record<string, string[]> = {
   media_requests: ['item_id'],
   media_library: [],
   media_posts: [],
+  notify_media: ['request_id', 'reviewer'],
   media_feedback: ['path', 'item_id', 'maker_bot', 'verdict', 'comment', 'reviewer'],
   use_media: ['request_id', 'path', 'reviewer'],
 };
@@ -180,6 +196,25 @@ export function libraryEntries(items: LibraryItem[], versions: LibraryVersion[],
 
 // ─── hub (production-room) ──────────────────────────────────────────────────
 
+/** Acorda o bot com o pedido inteiro e o passo a passo. Nunca lança. */
+async function notifyMedia(saved: MediaRequestRow, deps: MediaDeps, ctx: MediaContext): Promise<boolean> {
+  let row: MediaFeedRow | null = null;
+  let signed: Record<string, string> = {};
+  try {
+    row = ctx.feedRow ? await ctx.feedRow(saved.id) : null;
+    const paths = row ? mediaPathsForBot([row]) : [];
+    if (paths.length) signed = await deps.signUrls(paths);
+  } catch (error) {
+    ctx.warn(`pedido de mídia ${saved.id}: não montei o post para o aviso: ${(error as Error).message}`);
+  }
+  return await ctx.notify(saved.target_bot, {
+    type: MEDIA_EVENT, event: MEDIA_EVENT, timestamp: new Date().toISOString(),
+    request_id: saved.id, item_code: row?.code ?? null, note: saved.note, requested_by: saved.requested_by,
+    pedido: row ? mediaRequestForBot(row, signed) : null,
+    instrucoes: MEDIA_INSTRUCTIONS,
+  });
+}
+
 export async function handleMedia(body: Obj, deps: MediaDeps | undefined, ctx: MediaContext): Promise<Response> {
   if (!deps) return fail(500, 'Página Mídia não configurada');
   const action = body.action as typeof MEDIA_ACTIONS[number];
@@ -199,12 +234,17 @@ export async function handleMedia(body: Obj, deps: MediaDeps | undefined, ctx: M
       } catch (error) {
         return dbError(error, 'Não consegui pedir a mídia');
       }
-      const code = await ctx.itemCode(itemId).catch(() => null);
-      const notified = await ctx.notify(bot, {
-        type: MEDIA_EVENT, event: MEDIA_EVENT, timestamp: new Date().toISOString(),
-        request_id: saved.id, item_code: code, note: saved.note, requested_by: by,
-      });
+      const notified = await notifyMedia(saved, deps, ctx);
       return { status: 200, body: { ok: true, request: saved, notified } };
+    }
+
+    if (action === 'notify_media') {
+      const requestId = uuid(body, 'request_id') as string;
+      reviewerOf(body, ctx.reviewers);
+      const saved = (await deps.listRequests(null, LIBRARY_LIMIT)).find((r) => r.id === requestId);
+      if (!saved) return fail(404, 'Pedido de mídia não encontrado', 'not_found');
+      if (saved.delivered_at) return fail(409, 'O bot já entregou este pedido', 'already_delivered');
+      return { status: 200, body: { ok: true, notified: await notifyMedia(saved, deps, ctx) } };
     }
 
     if (action === 'media_requests') {
