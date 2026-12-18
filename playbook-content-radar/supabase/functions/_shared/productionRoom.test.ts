@@ -1778,6 +1778,29 @@ describe('andamento, linha do tempo e novidades', () => {
     expect(await returned(1, [])).toBeNull();
   });
 
+  it('list: o que o bot refez depois do ajuste sai de Aguardando Victor e vai para a aba Ajuste feito, com a contagem', async () => {
+    const A = 'aaaaaaaa-0000-4000-8000-00000000000a';
+    const B = 'bbbbbbbb-0000-4000-8000-00000000000b';
+    const post = (id: string, version: number) => row({ id, version, content_kind: 'post_linkedin', origin_bot: 'Post LinkedIn', platform: 'LinkedIn', parent_id: null, code: id === A ? 'T01' : 'T02' });
+    const items = [post(A, 2), post(B, 1)];
+    const reviews = [{ item_id: A, version: 1, decision: 'adjust', reviewer: 'Victor', created_at: '2026-12-10T16:36:00Z' }];
+    const deps = fakeDeps({
+      listItems: vi.fn(async () => items),
+      facetRows: vi.fn(async () => items.map(({ id, status, content_kind, origin_bot, platform, parent_id, version }) => ({ id, status, content_kind, origin_bot, platform, parent_id, version }))),
+      reviewItemIds: vi.fn(async (ids: string[]) => reviews.filter((r) => ids.includes(r.item_id))),
+    });
+    const queue = (await call({ action: 'list', status: 'Aguardando Victor', content_kind: 'post_linkedin' }, deps)).body as any;
+    expect(queue.items.map((i: any) => i.code)).toEqual(['T02']);
+    expect(queue.facets.counts['Aguardando Victor']).toBe(1);
+    expect(queue.facets.returned).toBe(1);
+    const back = (await call({ action: 'list', queue: 'ajuste_feito', content_kind: 'post_linkedin' }, deps)).body as any;
+    expect(back.items.map((i: any) => i.code)).toEqual(['T01']);
+    expect(back.items[0].returned).toMatchObject({ decision: 'adjust', from_version: 1 });
+    // Todos: os dois.
+    const all = (await call({ action: 'list', content_kind: 'post_linkedin' }, deps)).body as any;
+    expect(all.items).toHaveLength(2);
+  });
+
   it('news: valida since e devolve as novidades', async () => {
     const news = [{ item_id: ID, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R03', kind: 'nova_versao' as const, version: 2, at: '2026-12-02T10:00:00Z', detail: null }];
     const deps = fakeDeps({ news: vi.fn(async () => news) });

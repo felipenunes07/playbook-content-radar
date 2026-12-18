@@ -16,7 +16,7 @@ import {
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, tabLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
-  returnedLabel, queueGroups, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, onePagerFiles, REPOS_BOT, SECOND_BRAIN_BOT, FUNNEL_STAGES, stageLabel, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment,
+  returnedLabel, RETURNED_QUEUE, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, onePagerFiles, REPOS_BOT, SECOND_BRAIN_BOT, FUNNEL_STAGES, stageLabel, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
@@ -3065,7 +3065,7 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
   };
 
   const query = useMemo(() => {
-    const base = [RECORDING_QUEUE, EDIT_QUEUE, MATERIAL_QUEUE].includes(status) ? { queue: status } : { status };
+    const base = [RECORDING_QUEUE, EDIT_QUEUE, MATERIAL_QUEUE, RETURNED_QUEUE].includes(status) ? { queue: status } : { status };
     const scope = pageScope ? { ...pageScope, funnel_stage: ownPage?.stages ? stage : '' } : filters;
     return Object.fromEntries(Object.entries({ ...base, ...scope }).filter(([, v]) => v));
   }, [status, filters, pageScope, stage, ownPage]);
@@ -3094,7 +3094,8 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
   }, [data, queryKey, selectedId]);
 
   const counts = data.facets?.counts || {};
-  const waiting = counts[QUEUE_STATUS] || 0;
+  // Espera o Victor: o novo (Aguardando Victor) e o que voltou do ajuste (aba Ajuste feito).
+  const waiting = (counts[QUEUE_STATUS] || 0) + (data.facets?.returned ?? 0);
   const setFilter = (key) => (e) => { setSelectedId(null); setFilters((f) => ({ ...f, [key]: e.target.value })); };
   const anyFilter = Object.values(filters).some(Boolean);
 
@@ -3126,7 +3127,12 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
   };
 
   const recordingTab = { key: RECORDING_QUEUE, label: 'Gravação', icon: Clapperboard, count: data.facets?.to_record ?? 0 };
-  const statusTabs = REVIEW_STATUSES.map((s) => ({ key: s, label: tabLabel(s), icon: STATUS_ICON[s], count: counts[s] || 0 }));
+  // Ajuste feito: o que o bot refez depois do ajuste, logo depois de Com o bot (Felipe, 18/12/2026).
+  const returnedTab = { key: RETURNED_QUEUE, label: 'Ajuste feito', icon: GitCompare, count: data.facets?.returned ?? 0 };
+  const statusTabs = REVIEW_STATUSES.flatMap((s) => {
+    const tab = { key: s, label: tabLabel(s), icon: STATUS_ICON[s], count: counts[s] || 0 };
+    return s === 'Ajustar' ? [tab, returnedTab] : [tab];
+  });
   const editTab = { key: EDIT_QUEUE, label: 'Edição', icon: Scissors, count: data.facets?.in_edit ?? 0 };
   const materialTab = { key: MATERIAL_QUEUE, label: 'Material', icon: Gift, count: data.facets?.in_material ?? 0 };
   const rest = statusTabs.slice(1);
@@ -3138,7 +3144,7 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
     : [statusTabs[0], recordingTab, editTab, ...rest.slice(0, afterApproved), materialTab, ...rest.slice(afterApproved), allTab];
   const recording = status === RECORDING_QUEUE;
   const editing = status === EDIT_QUEUE;
-  const activeLabel = recording ? 'Gravação' : editing ? 'Edição' : status === MATERIAL_QUEUE ? 'Material' : status ? tabLabel(status) : 'Todos os conteúdos';
+  const activeLabel = recording ? 'Gravação' : editing ? 'Edição' : status === MATERIAL_QUEUE ? 'Material' : status === RETURNED_QUEUE ? 'Ajuste feito' : status ? tabLabel(status) : 'Todos os conteúdos';
   const emptyList = !error && (recording ? (
     <div className="ipw-list-empty"><Clapperboard size={20} /><strong>Nada para gravar agora</strong><span>Roteiro aprovado aparece aqui até você enviar o vídeo gravado.</span></div>
   ) : status === MATERIAL_QUEUE ? (
@@ -3281,12 +3287,7 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
             <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando…</strong></div>
           ) : data.items.length ? (
             <ul className={`brq-grid${ownPage?.wide ? ' is-wide' : ''}`} aria-label="Conteúdos em grade" aria-busy={loading}>
-              {queueGroups(data.items, status).map((g) => (
-                <React.Fragment key={g.key}>
-                  {g.label && <li role="presentation" className="brq-group-title is-grid"><h3>{g.label} <span>{g.items.length}</span></h3></li>}
-                  {g.items.map((c) => <GridCard key={c.id} card={c} onOpen={setModalId} />)}
-                </React.Fragment>
-              ))}
+              {data.items.map((c) => <GridCard key={c.id} card={c} onOpen={setModalId} />)}
             </ul>
           ) : emptyList}
           {modalId && (
@@ -3307,13 +3308,8 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
             <div className="ipw-work-list" aria-busy={loading}>
               {loading && !data.items.length ? (
                 <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando…</strong></div>
-              ) : data.items.length ? queueGroups(data.items, status).map((g) => (
-                <React.Fragment key={g.key}>
-                  {g.label && <h3 className="brq-group-title is-rail">{g.label} <span>{g.items.length}</span></h3>}
-                  {g.items.map((card) => (
-                    <BotCard key={card.id} card={card} selected={card.id === selectedId} onOpen={open} showStatus={!status} />
-                  ))}
-                </React.Fragment>
+              ) : data.items.length ? data.items.map((card) => (
+                <BotCard key={card.id} card={card} selected={card.id === selectedId} onOpen={open} showStatus={!status} />
               )) : emptyList}
             </div>
           </aside>

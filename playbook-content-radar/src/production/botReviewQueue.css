@@ -1093,13 +1093,3 @@
 .idea-production-workspace.brq .csh-file-actions > a:not(.lft-btn):hover{color:#0a66c2}
 .idea-production-workspace.brq .csh-link{display:inline-flex;align-items:center;gap:7px;justify-self:stretch;max-width:720px;padding:12px 14px;border:1px solid #d6dde6;border-radius:12px;background:#fff;color:#0a66c2;font-size:13px;font-weight:700;text-decoration:none}
 
-/* Fila do Victor em dois blocos: voltaram do ajuste e novos. */
-.idea-production-workspace.brq .brq-group-title.is-grid{grid-column:1/-1;list-style:none;margin:8px 0 -4px}
-.idea-production-workspace.brq .brq-group-title.is-grid:first-child{margin-top:0}
-.idea-production-workspace.brq .brq-group-title h3{display:flex;align-items:center;gap:8px;margin:0;font:inherit}
-.idea-production-workspace.brq .brq-group-title{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#475569}
-.idea-production-workspace.brq .brq-group-title span{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#eef2f7;font-size:11px;color:#334155}
-.idea-production-workspace.brq .brq-group-title.is-rail{margin:14px 16px 6px}
-.idea-production-workspace.brq .brq-group-title.is-rail:first-child{margin-top:6px}
-.app-shell.theme-dark .idea-production-workspace.brq .brq-group-title{color:#94a3b8}
-.app-shell.theme-dark .idea-production-workspace.brq .brq-group-title span{background:var(--cl-panel-3);color:var(--cl-text, #e5e7eb)}

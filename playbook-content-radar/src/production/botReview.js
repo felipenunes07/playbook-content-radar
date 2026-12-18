@@ -39,6 +39,8 @@ export const kindLabel = (kind) => KIND_LABELS[kind] || kind || 'Conteúdo';
 // Ordem dos filtros de status na tela. A fila do Victor vem primeiro.
 export const REVIEW_STATUSES = ['Aguardando Victor', 'Ajustar', 'Aprovado', 'Reprovado', 'Agendado', 'Published'];
 export const QUEUE_STATUS = 'Aguardando Victor';
+/** Aba "Ajuste feito": o bot refez depois do ajuste e espera o Victor (igual a RETURNED_QUEUE da função). Não é status. */
+export const RETURNED_QUEUE = 'ajuste_feito';
 
 export const STATUS_TONE = {
   'Aguardando Victor': 'waiting',
@@ -648,7 +650,7 @@ export function decisionToast(decision, item, when = new Date(), notified = null
         ? `${code}Aprovado às ${at}. Baixe o arquivo aqui mesmo para postar ou mandar como lead magnet.`
         : `${code}Aprovado às ${at}. Agende em Publicação, ao lado do post: escolha a rede, o dia e a hora.`;
     }
-    if (decision === 'adjust' && now(bot)) return `${code}Ajuste enviado às ${at}. O ${bot} foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, volta para Aguardando Victor.`;
+    if (decision === 'adjust' && now(bot)) return `${code}Ajuste enviado às ${at}. O ${bot} foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, vai para a aba Ajuste feito.`;
     if (decision === 'reject' && now(bot)) return `${code}Reprovado às ${at}. O ${bot} foi avisado agora e guarda o motivo para os próximos.`;
   }
   if (decision === 'adjust' && now('Showrunner')) {
@@ -714,21 +716,6 @@ export function returnedLabel(card) {
   const r = card?.returned;
   if (!r || card.version <= 1 || card.status !== QUEUE_STATUS) return null;
   return `${r.decision === 'adjust' ? 'Ajuste feito' : 'Refeito'} · v${card.version}`;
-}
-
-/**
- * Fila do Victor em dois blocos (Felipe, 18/12): o que voltou do ajuste em cima,
- * o novo embaixo. O status é o mesmo (Aguardando Victor); só a lista separa.
- */
-export function queueGroups(items, status) {
-  if (status !== QUEUE_STATUS) return [{ key: 'todos', label: null, items }];
-  const back = items.filter((c) => returnedLabel(c));
-  if (!back.length) return [{ key: 'todos', label: null, items }];
-  const fresh = items.filter((c) => !returnedLabel(c));
-  return [
-    { key: 'voltou', label: 'Voltaram do ajuste', items: back },
-    ...(fresh.length ? [{ key: 'novo', label: 'Novos', items: fresh }] : []),
-  ];
 }
 
 /**
