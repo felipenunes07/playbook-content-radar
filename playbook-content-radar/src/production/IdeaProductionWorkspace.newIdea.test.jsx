@@ -24,3 +24,14 @@ it('quem não revisa não vê a Nova ideia', () => {
   render(<IdeaProductionWorkspace ideas={[]} currentUser="Gaio" updateState={vi.fn()} onSchedule={vi.fn()} roomApi={roomApi()} />);
   expect(screen.queryByRole('button', { name: /Nova ideia/ })).not.toBeInTheDocument();
 });
+
+it('o quadro mostra quantas ideias estão salvas, e Salvas abre a lista para continuar', async () => {
+  const draft = { id: 'd1', code: 'NI-0000000D', target_kind: 'lead_magnet', idea: 'Checklist de CRM para SDR', requested_by: 'Victor', created_at: '2026-12-14T19:05:00Z', delivered: null };
+  const api = { listNewIdeasAndDrafts: vi.fn(async () => ({ items: [], drafts: [draft] })) };
+  render(<IdeaProductionWorkspace ideas={[]} currentUser="Victor" updateState={vi.fn()} onSchedule={vi.fn()} roomApi={api} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Salvas\s*1/ }));
+  expect(screen.getByRole('heading', { name: 'Salvas para o Lead Magnet' })).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('button', { name: 'Continuar' }));
+  expect(screen.getByLabelText('Qual é a ideia?')).toHaveValue('Checklist de CRM para SDR');
+  expect(screen.getByRole('heading', { name: 'Nova ideia de Lead Magnet' })).toBeInTheDocument();
+});
