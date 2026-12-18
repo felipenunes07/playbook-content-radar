@@ -3,6 +3,8 @@
 // app do Zernio (zernio_scheduled) e, ao lado, o que a coleta trouxe.
 // Dia e hora sempre em Brasília.
 
+import { chosenCover, coverOptions, isLinkedinKind, linkedinMedia, mediaSrc, postMedia } from './production/botReview.js';
+
 export const KIND_LABELS = {
   post_linkedin: 'Transacional',
   post_linkedin_fundo: 'Fundo de funil',
@@ -14,6 +16,9 @@ export const KIND_LABELS = {
 };
 
 const TZ = 'America/Sao_Paulo';
+// A view põe em Instagram tudo o que o Social Media agendou e não é LinkedIn.
+// O Repositórios da Semana (código RS-) só sai no hub da comunidade na Whop.
+const networkOf = (r) => (/^RS-/i.test(r.code || '') ? 'comunidade' : r.network);
 const dayKeyOf = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: TZ });
 const timeOf = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
 const minuteOf = (iso) => Math.floor(new Date(iso).getTime() / 60000);
@@ -38,7 +43,7 @@ export function calendarEntries(rows, collected, zernioPosts = []) {
       return {
         key: r.key || `pub-${r.id}`,
         itemId: r.item_id,
-        platform: r.network,
+        platform: networkOf(r),
         status: r.status,
         source: r.source || 'hub',
         title: firstLine(r.caption) || r.title,
@@ -78,6 +83,7 @@ export function calendarItems(hubEntries, collected, ideas) {
       url: p.url,
       owner: p.owner_name,
       media: p.media || null,
+      mediaType: p.mediaType || null,
       metrics: { likes: p.likes ?? null, comments: p.comments ?? null, shares: p.shares ?? null, views: p.views ?? null, engagement: p.engagement_total ?? null },
     }));
   const pautas = (ideas || [])
@@ -99,4 +105,24 @@ export function calendarItems(hubEntries, collected, ideas) {
     }));
   const order = (x) => `${x.dayKey} ${x.time || '99:99'}`;
   return [...hub, ...coletados, ...pautas].sort((a, b) => order(a).localeCompare(order(b)));
+}
+
+/**
+ * Mídia da prévia: do item da produção (agendado pelo hub, com a capa escolhida
+ * no lugar das opções), da coleta (imagem/vídeo do post, capa do YouTube) ou da
+ * pauta. Só imagem e vídeo com endereço; link e documento ficam de fora.
+ */
+export function previewMedia(item, productionItem = null) {
+  if (productionItem) {
+    const att = productionItem.attachments || [];
+    const list = isLinkedinKind(productionItem.content_kind)
+      ? linkedinMedia(att, productionItem.cover_path)
+      : postMedia(att, chosenCover(productionItem), coverOptions(att)[0]?.path);
+    return list
+      .filter((a) => a.kind === 'image' || a.kind === 'video')
+      .map((a) => ({ kind: a.kind, src: mediaSrc(a) }))
+      .filter((m) => m.src);
+  }
+  if (!item.media) return [];
+  return [{ kind: /video/i.test(item.mediaType || '') ? 'video' : 'image', src: item.media }];
 }

@@ -6146,6 +6146,7 @@ a.rail-closest:hover {
 }
 .cal-chip.platform-youtube, .cal-row.platform-youtube, .cal-detail.platform-youtube, .cal-platform-badge.platform-youtube { --pc: #dc2626; }
 .cal-chip.platform-instagram, .cal-row.platform-instagram, .cal-detail.platform-instagram, .cal-platform-badge.platform-instagram { --pc: #c026d3; }
+.cal-chip.platform-comunidade, .cal-row.platform-comunidade, .cal-detail.platform-comunidade, .cal-platform-badge.platform-comunidade { --pc: #ea580c; }
 .cal-chip:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgba(15, 23, 42, 0.10); background: color-mix(in srgb, var(--pc) 17%, #fff); }
 .cal-chip.active { box-shadow: 0 0 0 2px var(--pc); }
 .cal-chip.status-agendado { background: #fff; border: 1px dashed color-mix(in srgb, var(--pc) 55%, #fff); }
@@ -6230,11 +6231,6 @@ a.rail-closest:hover {
 .cal-detail-metrics > div { background: #f8fafc; border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 1px; }
 .cal-detail-metrics strong { font-size: 15px; color: #0f172a; font-variant-numeric: tabular-nums; }
 .cal-detail-metrics span { font-size: 10.5px; color: #64748b; }
-.cal-detail-media { width: 100%; max-height: 220px; object-fit: cover; border-radius: 10px; margin-bottom: 12px; border: 1px solid #eef2f6; }
-.cal-detail-text {
-  font-size: 13px; line-height: 1.55; color: #1e293b; white-space: pre-wrap; word-break: break-word;
-  max-height: 340px; overflow-y: auto; padding-right: 4px;
-}
 .cal-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .cal-detail-actions:empty { display: none; }
 .cal-detail-primary, .cal-detail-danger {
@@ -6261,3 +6257,45 @@ a.rail-closest:hover {
   .cal-chip-time, .cal-chip-title { display: none; }
   .cal-chip-more { padding: 0; text-align: center; }
 }
+
+/* --- Calendário: prévia do post (LinkedIn, Instagram, YouTube) --- */
+.cal-detail-preview { margin: 4px -4px 0; padding: 12px; border-radius: 12px; background: #f3f2ef; }
+.cpp {
+  overflow: hidden; border: 1px solid #e0dfdc; border-radius: 10px; background: #fff; color: rgba(0, 0, 0, .9);
+  font-family: -apple-system, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+.cpp-head { display: flex; gap: 9px; align-items: flex-start; padding: 12px 14px 0; }
+.cpp-head img { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; }
+.cpp-head div { display: grid; gap: 1px; min-width: 0; }
+.cpp-head strong { font-size: 13.5px; font-weight: 600; }
+.cpp-head span, .cpp-head small { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; color: rgba(0, 0, 0, .6); }
+.cpp-head.is-compact { align-items: center; padding: 10px 12px; }
+.cpp-head.is-compact img { width: 30px; height: 30px; }
+.cpp-text { margin: 0; padding: 10px 14px 12px; font-size: 13.5px; line-height: 1.43; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cpp-text button { border: 0; background: none; padding: 0; font: inherit; color: rgba(0, 0, 0, .6); cursor: pointer; }
+.cpp-text button:hover { color: #0a66c2; text-decoration: underline; }
+.cpp-media { position: relative; background: #000; }
+.cpp-media img, .cpp-media video { display: block; width: 100%; max-height: 420px; object-fit: contain; background: #f3f2ef; }
+.cpp-media.is-empty { display: grid; place-items: center; background: #f1f5f9; color: #94a3b8; font-size: 12px; aspect-ratio: 16 / 9; }
+.cpp-nav {
+  position: absolute; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center; border: 0; background: rgba(255, 255, 255, .92); color: #0f172a;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .25); cursor: pointer;
+}
+.cpp-nav.is-prev { left: 8px; }
+.cpp-nav.is-next { right: 8px; }
+.cpp-nav:disabled { opacity: 0; pointer-events: none; }
+.cpp-count { position: absolute; top: 8px; right: 8px; font-size: 11px; font-weight: 600; color: #fff; background: rgba(0, 0, 0, .6); padding: 2px 8px; border-radius: 99px; }
+.cpp-bar { display: flex; justify-content: space-around; border-top: 1px solid #e9e7e3; margin: 0 10px; padding: 4px 0; }
+.cpp-bar span { display: inline-flex; align-items: center; gap: 5px; padding: 8px 4px; font-size: 12px; font-weight: 600; color: rgba(0, 0, 0, .6); }
+.cpp-ig-actions { display: flex; gap: 14px; padding: 10px 12px 4px; color: #0f172a; }
+.cpp-ig-actions .is-end { margin-left: auto; }
+.cpp-instagram .cpp-text { padding: 4px 12px 12px; font-size: 13px; }
+.cpp-yt-title { margin: 0; padding: 10px 12px 0; font-size: 14px; line-height: 1.35; font-weight: 700; color: #0f0f0f; }
+.cpp-youtube .cpp-head.is-compact { padding: 8px 12px; }
+.cpp-yt-desc { margin: 0 12px 12px; border-radius: 10px; background: #f2f2f2; }
+.cpp-yt-desc .cpp-text { padding: 10px 12px; font-size: 12.5px; }
+
+.calendar-platform-chip.active.platform-comunidade { background: #fff7ed; color: #c2410c; border-color: #fed7aa; }
+.cpp-comunidade .cpp-yt-title { padding: 10px 14px 0; }
+.cpp-comunidade .cpp-media { margin: 0 14px 14px; border-radius: 8px; overflow: hidden; }
