@@ -578,10 +578,15 @@ function deps(): RoomDeps {
         if (error) throw error;
         return data === true;
       },
+      async archive(id) {
+        const { data, error } = await client.rpc('archive_new_idea', { p_id: id });
+        if (error) throw error;
+        return data === true;
+      },
       async listDrafts(targetKind, limit) {
         const { data, error } = await client.from('content_new_ideas')
           .select('id, code, target_kind, target_bot, idea, requested_by, created_at')
-          .eq('target_kind', targetKind).is('sent_at', null)
+          .eq('target_kind', targetKind).is('sent_at', null).is('archived_at', null)
           .order('created_at', { ascending: false }).limit(limit);
         if (error) throw error;
         return (data ?? []) as SavedNewIdea[];

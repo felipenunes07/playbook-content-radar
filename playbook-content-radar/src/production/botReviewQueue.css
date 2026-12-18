@@ -1048,6 +1048,11 @@
 .idea-production-workspace.brq .brq-idea-state{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font:inherit;font-size:12px;font-weight:700}
 .idea-production-workspace.brq .brq-idea-state.is-working{background:var(--linkedin-bg);color:var(--linkedin-blue)}
 .idea-production-workspace.brq .brq-idea-state.is-ready{border:0;background:#e3f4ea;color:#1d7a46;cursor:pointer}
+.idea-production-workspace.brq .brq-idea-state.is-draft{background:#f1f4f8;color:var(--ipw-muted,#5f6b7a)}
+.idea-production-workspace.brq .brq-idea-hint{margin:-4px 0 12px;font-size:13px;color:var(--ipw-muted,#5f6b7a)}
+.idea-production-workspace.brq .brq-idea > .brq-idea-hint{margin:12px 2px 0}
+.idea-production-workspace.brq .brq-idea-link{padding:0;border:0;background:none;color:var(--linkedin-blue);font:inherit;font-weight:700;cursor:pointer}
+.idea-production-workspace.brq .brq-idea-link:hover{text-decoration:underline}
 /* Rascunho (Victor, 14/12): salvar sem mandar fica ao lado do Mandar, mais discreto. */
 .idea-production-workspace.brq .brq-idea-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .idea-production-workspace.brq .brq-idea-editing{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--ipw-muted,#5f6b7a)}

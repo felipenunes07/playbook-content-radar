@@ -22,7 +22,7 @@ import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
 import LinkedinIcon from '../LinkedinIcon.jsx';
 import LinkedinReferences from './LinkedinReferences.jsx';
-import NewIdeaPanel, { NEW_IDEA_TARGETS, useIdeaDraftCount } from './NewIdeaPanel.jsx';
+import NewIdeaPanel, { NEW_IDEA_TARGETS, useIdeaSavedCount } from './NewIdeaPanel.jsx';
 import PublishScheduler, { publishableKind } from './PublishScheduler.jsx';
 import victorPhoto from '../assets/victor.png';
 
@@ -3031,12 +3031,12 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
   const [modalId, setModalId] = useState(() => (focusId && readLayout() === 'grade' ? focusId : null));
   const [linkedinRefsOpen, setLinkedinRefsOpen] = useState(false);
   // Nova ideia ('new'): o Victor escreve ou fala a ideia e manda ao bot da página.
-  // Salvas ('drafts'): os rascunhos dele à vista, para mandar depois.
+  // Salvas ('drafts'): o que ele escreveu, rascunho ou mandada, até arquivar.
   const [ideaView, setIdeaView] = useState(null);
   const ideaOpen = ideaView !== null;
   const setIdeaOpen = (open) => setIdeaView(open ? 'new' : null);
   const ideaTarget = canReview(currentUser) ? NEW_IDEA_TARGETS[page || 'revisao'] || null : null;
-  const [draftCount, setDraftCount] = useIdeaDraftCount(ideaTarget ? api : null, ideaTarget?.kind);
+  const [savedCount, setSavedCount] = useIdeaSavedCount(ideaTarget ? api : null, ideaTarget?.kind);
   // Aba que não é fila de conteúdo (Referências ou Nova ideia): some o seletor de lista/grade.
   const panelOpen = linkedinRefsOpen || ideaOpen;
   const latest = useRef(0);
@@ -3050,7 +3050,7 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
   const closeModal = useCallback(() => setModalId(null), []);
   const onIdeaSent = (request, notified) => {
     const bot = ideaTarget?.bot || 'bot';
-    setToast(`Ideia mandada ao ${bot}${notified ? '' : ' (ele vê na próxima rodada)'}. Acompanhe aqui em Ideias mandadas: fica “Pronto” quando ele entregar.`);
+    setToast(`Ideia mandada ao ${bot}${notified ? '' : ' (ele vê na próxima rodada)'}. Ela fica em Salvas e vira “Pronto” quando ele entregar.`);
   };
   // "Pronto · abrir" numa ideia: mostra o que o bot entregou, em Todos.
   const openDelivered = (id) => {
@@ -3225,7 +3225,7 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
         ))}
         {ideaTarget && (
           <button type="button" aria-pressed={ideaView === 'drafts'} className={`brq-saved-tab${ideaView === 'drafts' ? ' active' : ''}`} onClick={() => { setIdeaView('drafts'); setLinkedinRefsOpen(false); }}>
-            <FileText size={15} /><span>Salvas</span><strong className={draftCount ? '' : 'is-zero'}>{draftCount}</strong>
+            <FileText size={15} /><span>Salvas</span><strong className={savedCount ? '' : 'is-zero'}>{savedCount}</strong>
           </button>
         )}
         {((linkedin && linkedinRefsApi) || (!ownPage && renderReferences)) && (
@@ -3246,7 +3246,7 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
 
       {ideaOpen && ideaTarget ? (
         <NewIdeaPanel api={api} currentUser={currentUser} target={ideaTarget} onOpenItem={openDelivered} onSent={onIdeaSent}
-          view={ideaView} onView={setIdeaView} onDraftsCount={setDraftCount} />
+          view={ideaView} onView={setIdeaView} onSavedCount={setSavedCount} />
       ) : linkedinRefsOpen ? (
         // Cada página com as suas: LinkedIn (Transacional, Fundo de funil) ou
         // Instagram (conteúdos para o Showrunner e criadores que os bots leem).
