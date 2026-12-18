@@ -3526,6 +3526,12 @@ kbd {
   color: #c026d3;
 }
 
+.calendar-platform-chip.active.platform-comunidade {
+  background: rgba(194, 65, 12, 0.07);
+  border-color: rgba(194, 65, 12, 0.3);
+  color: #c2410c;
+}
+
 .calendar-filter-divider {
   width: 1px;
   align-self: stretch;
@@ -6146,6 +6152,7 @@ a.rail-closest:hover {
 }
 .cal-chip.platform-youtube, .cal-row.platform-youtube, .cal-detail.platform-youtube, .cal-platform-badge.platform-youtube { --pc: #dc2626; }
 .cal-chip.platform-instagram, .cal-row.platform-instagram, .cal-detail.platform-instagram, .cal-platform-badge.platform-instagram { --pc: #c026d3; }
+.cal-chip.platform-comunidade, .cal-row.platform-comunidade, .cal-detail.platform-comunidade, .cal-platform-badge.platform-comunidade { --pc: #c2410c; }
 .cal-chip:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgba(15, 23, 42, 0.10); background: color-mix(in srgb, var(--pc) 17%, #fff); }
 .cal-chip.active { box-shadow: 0 0 0 2px var(--pc); }
 .cal-chip.status-agendado { background: #fff; border: 1px dashed color-mix(in srgb, var(--pc) 55%, #fff); }

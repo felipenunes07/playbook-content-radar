@@ -8,7 +8,7 @@ import {
   CheckCircle2, XCircle, AlertTriangle, ArrowLeft, Archive,
   ThumbsUp, ThumbsDown, Lightbulb, MoreHorizontal, Calendar, SkipForward, SkipBack,
   Sparkles, Zap, Eye, Award, Flame, Clock,
-  PanelLeftClose, PanelLeftOpen, Moon, Sun, Globe2, Bot, ChevronLeft, ChevronRight
+  PanelLeftClose, PanelLeftOpen, Moon, Sun, Globe2, Bot, ChevronLeft, ChevronRight, Users
 } from 'lucide-react';
 import { PostMediaGallery, PostText, normalizeMedia, playsAsVideo } from './postMedia.jsx';
 import './styles.css';
@@ -5278,13 +5278,14 @@ const localDateKey = (date) => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
 
-const PLATFORM_LABEL = { linkedin: 'LinkedIn', youtube: 'YouTube', instagram: 'Instagram' };
+const PLATFORM_LABEL = { linkedin: 'LinkedIn', youtube: 'YouTube', instagram: 'Instagram', comunidade: 'Comunidade (Whop)' };
 const STATUS_LABEL = { agendado: 'Agendado', publicado: 'Publicado', falhou: 'Não saiu' };
-const ORIGIN_LABEL = { social_media: 'pelo Social Media', zernio: 'direto no Zernio', hub: 'pelo hub' };
+const ORIGIN_LABEL = { social_media: 'pelo Social Media', zernio: 'direto no Zernio', hub: 'pelo hub', repositorios: 'pelo bot Repositórios da Semana' };
 
 function PlatformIcon({ platform, size = 12 }) {
   if (platform === 'youtube') return <YoutubeIcon size={size} />;
   if (platform === 'instagram') return <InstagramIcon size={size} />;
+  if (platform === 'comunidade') return <Users size={size} aria-hidden="true" />;
   return <LinkedinIcon size={size} />;
 }
 
@@ -5375,7 +5376,7 @@ function CalendarDetail({ item, onBack, onClose, currentUser, onScheduleIdea, on
       <div className="cal-detail-actions">
         {item.url && (
           <a className="cal-detail-primary" href={item.url} target="_blank" rel="noopener noreferrer">
-            Abrir no {PLATFORM_LABEL[item.platform]} <ExternalLink size={13} />
+            Abrir {item.platform === 'comunidade' ? 'na' : 'no'} {PLATFORM_LABEL[item.platform]} <ExternalLink size={13} />
           </a>
         )}
         {item.source === 'pauta' && currentUser === 'Felipe' && (
@@ -5392,7 +5393,7 @@ function CalendarDetail({ item, onBack, onClose, currentUser, onScheduleIdea, on
 function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onScheduleDate, addToast }) {
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [publishedPosts, setPublishedPosts] = useState([]);
-  const [platformFilters, setPlatformFilters] = useState({ linkedin: true, youtube: true, instagram: true });
+  const [platformFilters, setPlatformFilters] = useState({ linkedin: true, youtube: true, instagram: true, comunidade: true });
   // Autores sem chave no mapa permanecem sempre visíveis (ver visiblePublished).
   const [ownerFilters, setOwnerFilters] = useState({ victor: true });
   // Agendado pelo hub no Zernio e pelo Social Media (v_calendar_publications).
@@ -5571,7 +5572,7 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
       <div className="admin-view-header" style={{ marginBottom: '24px' }}>
         <p className="eyebrow">Planejamento</p>
         <h2>Calendário Editorial</h2>
-        <p>Tudo o que está agendado e o que já saiu no LinkedIn, no Instagram e no YouTube. Clique num post para ver o texto e os números.</p>
+        <p>Tudo o que está agendado e o que já saiu no LinkedIn, no Instagram, no YouTube e na comunidade. Clique num post para ver o texto e os números.</p>
       </div>
 
       <div className="calendar-view-container">
@@ -5583,7 +5584,7 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
               <span className="cal-count status-publicado">{publishedThisMonth.length} publicados</span>
             </div>
             <div className="calendar-platform-filters">
-              {['linkedin', 'youtube', 'instagram'].map(id => (
+              {['linkedin', 'youtube', 'instagram', 'comunidade'].map(id => (
                 <button
                   key={id}
                   type="button"
