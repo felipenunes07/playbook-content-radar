@@ -1125,3 +1125,10 @@
 .idea-production-workspace.brq .brq-ask-media .lsa-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid #0a66c2;color:#0a66c2}
 .idea-production-workspace.brq .brq-ask-media .lsa-pill:hover:not(:disabled){background:#eef3f8}
 .idea-production-workspace.brq .brq-ask-media .lsa-pill:disabled{opacity:.45;cursor:not-allowed}
+/* Quem faz a imagem ou o GIF (Felipe, 18/12) */
+.idea-production-workspace.brq .brq-ask-makers{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.idea-production-workspace.brq .brq-ask-makers > span{margin-right:2px;font-size:12px;font-weight:700;color:var(--ipw-muted,#5f6b7a)}
+.idea-production-workspace.brq .brq-ask-makers button{height:28px;padding:0 12px;border:1px solid #d5dde7;border-radius:999px;background:#fff;color:var(--ipw-ink,#142033);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.idea-production-workspace.brq .brq-ask-makers button:hover:not(:disabled){border-color:#0a66c2}
+.idea-production-workspace.brq .brq-ask-makers button.is-on{border-color:#0a66c2;background:#e8f1fb;color:#0a66c2}
+.idea-production-workspace.brq .brq-ask-makers button:disabled{opacity:.45;cursor:not-allowed}

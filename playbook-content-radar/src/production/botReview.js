@@ -479,9 +479,21 @@ export function pinsComment(pins, where) {
 /** Junta os pedaços de comentário que têm texto. */
 export const joinComment = (...parts) => parts.map((p) => String(p || '').trim()).filter(Boolean).join('\n\n');
 
-/** Post de fundo de funil que veio só texto: o Victor pede imagem ou GIF (Felipe, 18/12). */
-export const ASK_IMAGES_COMMENT = 'Quero imagem neste post. Faça as opções de imagem como num post com imagem (no padrão visual aprovado) e mande como opções de estilo, com a mesma copy e o mesmo code.';
-export const ASK_GIF_COMMENT = 'Quero este post com GIF animado. Faça a imagem no padrão visual aprovado, anime e mande o GIF (attach_file, order 0, sem role, replace true), com a mesma copy e o mesmo code.';
+/**
+ * Post de fundo de funil que veio só texto: o Victor escolhe quem faz a imagem
+ * ou o GIF e pede (Felipe, 18/12). Tudo vai ao LinkedIn Fundo de Funil, que faz
+ * no estilo pedido ou pede ao bot certo e anexa no mesmo post.
+ */
+export const MEDIA_MAKERS = [
+  { key: 'fundo', label: 'Fundo de Funil', how: 'com as suas opções de sempre (estilo da referência, Jonas Castro, Impeccable e a do LinkedIn Transacional)' },
+  { key: 'transacional', label: 'Transacional', how: 'feita pelo LinkedIn Transacional (peça a ele como nas opções extras e anexe aqui)' },
+  { key: 'jonas', label: 'Jonas Castro', how: 'só no estilo Jonas Castro' },
+  { key: 'impeccable', label: 'Impeccable', how: 'só no estilo Impeccable' },
+  { key: 'segundo', label: 'Segundo Cérebro', how: 'no visual do Segundo Cérebro (Founders OS, com os mascotes e os quadros de C:\\Users\\Felipe\\Desktop\\founders-os-frontend\\sessoes\\instagram\\)' },
+];
+const makerHow = (key) => (MEDIA_MAKERS.find((m) => m.key === key) || MEDIA_MAKERS[0]).how;
+export const askImagesComment = (key) => `Quero imagem neste post, ${makerHow(key)}. Mande como opções de estilo, com a mesma copy e o mesmo code.`;
+export const askGifComment = (key) => `Quero este post com GIF animado, ${makerHow(key)}. Anime e mande o GIF (attach_file, order 0, sem role, replace true), com a mesma copy e o mesmo code.`;
 export const VARIATIONS_COMMENT = 'Não gostei de nenhum estilo. Faça outras variações para este mesmo post, diferentes das que você mandou, e mande de novo como opções de estilo.';
 export const gifComment = (n) => `Faça o GIF animado no estilo ${n}.`;
 
