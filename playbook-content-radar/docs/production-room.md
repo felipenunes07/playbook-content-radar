@@ -59,6 +59,10 @@ O vídeo sai do bucket 30 dias depois de o Reels editado ficar Published ou Repr
 
 Migração: `supabase/migrations/20261207130000_gravacao_do_victor.sql` (coluna `recording_path`, função `request_recording_edit`, `video/quicktime` no bucket). Prova: `supabase/tests/sql/90_prova_gravacao.sql`.
 
+## Página Segundo Cérebro (topo, meio e fundo de funil do curso)
+
+Item no menu lateral, logo abaixo de Repositórios da Semana. É a mesma tela da revisão, presa ao bot **Segundo Cérebro** (pelo `origin_bot`, não pelo tipo): post do LinkedIn, carrossel e roteiro de Reels na mesma lista. Cada cartão mostra a etapa do funil (`funnel_stage`) e um filtro Todas, Topo, Meio, Fundo fica acima da lista (`list` aceita `funnel_stage`). O post do LinkedIn desse bot mora aqui, não no Transacional, e nada dele aparece na página Instagram, com uma exceção: roteiro aprovado sai daqui e entra na Gravação de lá. A decisão acorda só o próprio bot; post e carrossel aprovados o Victor agenda no bloco Publicação.
+
 ## Página Cheat sheet (one-pager de vendas)
 
 Pedido do Victor na daily de 14/12/2026. Item em **Aprovar**, abaixo de Fundo de funil, preso ao `content_kind` `cheat_sheet`: material de uma página sobre vendas e gestão de time comercial (framework, planilha ou PDF) para imprimir e rabiscar, muitas vezes usado como lead magnet.

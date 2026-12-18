@@ -164,7 +164,8 @@ describe('ciclo do pedido: roteiro → pedido do Victor → bot lê → bot entr
       '../migrations/20261210160000_dia_do_reels_no_hub.sql',
       '../migrations/20261210170000_reagendar_pelo_hub.sql',
       '../migrations/20261210180000_cancelar_agendamento_pelo_hub.sql',
-      '../migrations/20261211120000_fundo_de_funil.sql']) {
+      '../migrations/20261211120000_fundo_de_funil.sql',
+      '../migrations/20261216120000_etapa_do_funil.sql']) {
       await db.exec(read(f));
     }
     const criado = await inbox(KEY_SHOW, { action: 'upsert_item', item: {

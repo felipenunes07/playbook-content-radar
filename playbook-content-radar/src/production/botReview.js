@@ -21,6 +21,15 @@ export const LINKEDIN_FUNNEL_KIND = 'post_linkedin_fundo';
 /** Todo post de LinkedIn feito por bot: mesma tela de revisão, cada tipo na sua página. */
 /** Bot do vídeo longo semanal com repositórios: página própria (Repositórios da Semana), fora da Revisão dos bots. */
 export const REPOS_BOT = 'Repositórios da Semana';
+/** Bot do curso de segundo cérebro: topo, meio e fundo de funil em post do LinkedIn, carrossel e roteiro. Página própria (Segundo Cérebro). */
+export const SECOND_BRAIN_BOT = 'Segundo Cérebro';
+/** Etapas do funil, na ordem: a etiqueta do cartão e o filtro da página Segundo Cérebro. */
+export const FUNNEL_STAGES = [
+  { key: 'topo', label: 'Topo' },
+  { key: 'meio', label: 'Meio' },
+  { key: 'fundo', label: 'Fundo' },
+];
+export const stageLabel = (stage) => FUNNEL_STAGES.find((s) => s.key === stage)?.label ?? null;
 export const isLinkedinKind = (kind) => kind === LINKEDIN_KIND || kind === LINKEDIN_FUNNEL_KIND;
 /** Cheat sheet / one-pager de vendas (página Cheat sheet): PDF ou imagem para baixar e postar; decisão vai direto ao bot dono. */
 export const CHEAT_SHEET_KIND = 'cheat_sheet';
@@ -629,7 +638,11 @@ export function decisionToast(decision, item, when = new Date(), notified = null
   const bot = item.origin_bot || 'o bot';
   const at = hourOf(when);
   const now = (who) => notified?.[who] === true;
-  if (isLinkedinKind(item.content_kind) || item.content_kind === CHEAT_SHEET_KIND) {
+  // Bot que recebe a decisão direto, sem passar pelo Showrunner.
+  if (isLinkedinKind(item.content_kind) || item.content_kind === CHEAT_SHEET_KIND || bot === SECOND_BRAIN_BOT) {
+    if (decision === 'approve' && item.content_kind === 'roteiro') {
+      return `${code}Roteiro aprovado às ${at}. Saiu desta página e foi para a Gravação, na página Instagram.`;
+    }
     if (decision === 'approve') {
       return item.content_kind === CHEAT_SHEET_KIND
         ? `${code}Aprovado às ${at}. Baixe o arquivo aqui mesmo para postar ou mandar como lead magnet.`

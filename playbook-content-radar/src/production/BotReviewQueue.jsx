@@ -16,7 +16,7 @@ import {
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, tabLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
-  returnedLabel, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, onePagerFiles, REPOS_BOT, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment,
+  returnedLabel, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, onePagerFiles, REPOS_BOT, SECOND_BRAIN_BOT, FUNNEL_STAGES, stageLabel, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
@@ -171,6 +171,12 @@ function ScriptCover({ card }) {
   );
 }
 
+// Etapa do funil que o bot marcou (página Segundo Cérebro). Sem etapa, nada.
+function StageTag({ stage }) {
+  const label = stageLabel(stage);
+  return label ? <span className={`brq-stage-tag is-${stage}`}>{label} de funil</span> : null;
+}
+
 // showStatus: só na aba Todos; numa aba de status todos os itens teriam o mesmo rótulo.
 function BotCard({ card, selected, onOpen, showStatus }) {
   const Icon = KIND_ICON[card.content_kind] || FileText;
@@ -181,7 +187,7 @@ function BotCard({ card, selected, onOpen, showStatus }) {
           : botAvatar(card.origin_bot) ? <img className="is-bot" src={botAvatar(card.origin_bot)} alt="" /> : <Icon size={18} />}
       </span>
       <span className="ipw-work-copy">
-        <span className="ipw-work-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)}</span><CreatorChip creator={card.creator} />{showStatus && <StatusText status={card.status} />}</span>
+        <span className="ipw-work-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)}</span><CreatorChip creator={card.creator} /><StageTag stage={card.funnel_stage} />{showStatus && <StatusText status={card.status} />}</span>
         <strong>{card.title}</strong>
         <Journey journey={card.journey} status={card.status} materialReady={card.material_ready} />
         {isLinkedinKind(card.content_kind) ? (
@@ -216,7 +222,7 @@ function GridCard({ card, onOpen }) {
           {hasMedia && <span className="brq-grid-badge">{mediaHint(card)}</span>}
         </span>
         <span className="brq-grid-body">
-          <span className="brq-grid-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)} · v{card.version}</span><CreatorChip creator={card.creator} /></span>
+          <span className="brq-grid-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)} · v{card.version}</span><CreatorChip creator={card.creator} /><StageTag stage={card.funnel_stage} /></span>
           <strong>{card.title}</strong>
           <Journey journey={card.journey} status={card.status} materialReady={card.material_ready} />
           <span className="brq-grid-foot"><span className="brq-grid-bot"><BotAvatar name={card.origin_bot} size={18} /><span>{card.origin_bot}</span></span><StatusText status={card.status} /></span>
@@ -2965,6 +2971,8 @@ function NewsBell({ api, currentUser, onOpenItem, refreshKey }) {
 // Repositórios da Semana: o vídeo longo semanal, fora da fila dos Reels.
 // Cheat sheet: one-pager de vendas (PDF ou imagem) para baixar; sem agendar, então sem Agendado e Publicado.
 const LINKEDIN_POST = { eyebrow: 'LinkedIn do Victor', one: 'post aguarda', many: 'posts aguardam', emptyTitle: 'Nenhum post aqui', empty: 'Quando o bot entregar um post do LinkedIn, aparece aqui.' };
+// Segundo Cérebro: o bot do curso faz topo, meio e fundo de funil em três
+// formatos. Filtro só de etapa; roteiro aprovado vai para a Gravação.
 const PAGES = {
   linkedin: { ...LINKEDIN_POST, linkedin: true, scope: { content_kind: LINKEDIN_KIND }, title: 'Transacional', lead: 'O aprovado você agenda no LinkedIn ou no Instagram aqui mesmo.' },
   'linkedin-fundo': { ...LINKEDIN_POST, linkedin: true, scope: { content_kind: LINKEDIN_FUNNEL_KIND }, title: 'Fundo de funil', lead: 'Post para trazer partner e marcar reunião. O aprovado você agenda no LinkedIn ou no Instagram aqui mesmo.' },
@@ -2978,6 +2986,11 @@ const PAGES = {
     one: 'vídeo aguarda', many: 'vídeos aguardam', lead: 'O bot publica na comunidade toda sexta.',
     emptyTitle: 'Nenhum vídeo aqui', empty: 'Quando o bot entregar o vídeo da semana, aparece aqui.',
   },
+  'segundo-cerebro': {
+    linkedin: false, stages: true, scope: { origin_bot: SECOND_BRAIN_BOT }, eyebrow: 'Curso Segundo Cérebro', title: 'Segundo Cérebro',
+    one: 'conteúdo aguarda', many: 'conteúdos aguardam', lead: 'Post e carrossel aprovados você agenda aqui mesmo. Roteiro aprovado vai para a Gravação, no Instagram.',
+    emptyTitle: 'Nenhum conteúdo aqui', empty: 'Quando o bot entregar um conteúdo do curso, aparece aqui.',
+  },
 };
 
 export default function BotReviewQueue({ api, currentUser, focusId = null, page = null, linkedinRefsApi = null, renderReferences = null }) {
@@ -2987,6 +3000,7 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
   // focusId: atalho da página Referências para o roteiro que o bot entregou; abre em Todos.
   const [status, setStatus] = useState(focusId ? '' : QUEUE_STATUS);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [stage, setStage] = useState('');
   const [data, setData] = useState({ items: [], facets: null, key: null });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -3030,9 +3044,9 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
 
   const query = useMemo(() => {
     const base = [RECORDING_QUEUE, EDIT_QUEUE, MATERIAL_QUEUE].includes(status) ? { queue: status } : { status };
-    const scope = pageScope || filters;
+    const scope = pageScope ? { ...pageScope, funnel_stage: ownPage?.stages ? stage : '' } : filters;
     return Object.fromEntries(Object.entries({ ...base, ...scope }).filter(([, v]) => v));
-  }, [status, filters, pageScope]);
+  }, [status, filters, pageScope, stage, ownPage]);
   const queryKey = JSON.stringify(query);
 
   const load = useCallback(async () => {
@@ -3111,7 +3125,15 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
   ) : (
     <div className="ipw-list-empty"><CheckCircle2 size={20} /><strong>{status === QUEUE_STATUS ? 'Nada esperando o Victor agora' : ownPage ? ownPage.emptyTitle : 'Nada com esses filtros'}</strong><span>{ownPage ? ownPage.empty : 'Quando um bot entregar, aparece aqui.'}</span></div>
   ));
-  const filtersBar = ownPage ? null : (
+  const stageBar = ownPage?.stages ? (
+    <div className="brq-layout-toggle brq-stage-filter" role="group" aria-label="Etapa do funil">
+      {[{ key: '', label: 'Todas' }, ...FUNNEL_STAGES].map(({ key, label }) => (
+        <button type="button" key={key || 'todas'} aria-pressed={stage === key} className={stage === key ? 'active' : ''}
+          onClick={() => { setStage(key); setSelectedId(null); }}>{label}</button>
+      ))}
+    </div>
+  ) : null;
+  const filtersBar = ownPage ? stageBar : (
     <div className="brq-filters">
       <label className="ipw-search"><span>Tipo</span>
         <select value={filters.content_kind} onChange={setFilter('content_kind')}>

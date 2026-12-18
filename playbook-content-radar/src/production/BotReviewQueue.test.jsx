@@ -1837,6 +1837,24 @@ describe('página Transacional (post do LinkedIn)', () => {
     expect(within(grid).getByRole('button', { name: /Repositórios da Semana #02/ }).querySelector('.brq-grid-cover')).toHaveClass('is-wide');
   });
 
+  it('página Segundo Cérebro: pede só o bot dela, mostra a etapa no cartão e filtra por etapa', async () => {
+    const sc = card({ id: VIDEO, code: 'SC02', content_kind: 'carrossel', origin_bot: 'Segundo Cérebro', title: 'Pare de reexplicar seu contexto', funnel_stage: 'meio' });
+    const a = api({
+      list: vi.fn(async () => ({ ok: true, items: [sc], facets: { counts: { 'Aguardando Victor': 1 }, total: 1, origin_bots: ['Segundo Cérebro'], platforms: ['Instagram'], content_kinds: ['carrossel'] } })),
+      get: vi.fn(async () => detail(sc)),
+    });
+    render(<BotReviewQueue api={a} currentUser="Victor" page="segundo-cerebro" />);
+    expect(await screen.findByRole('heading', { name: 'Segundo Cérebro' })).toBeInTheDocument();
+    await waitFor(() => expect(a.list).toHaveBeenCalledWith({ status: 'Aguardando Victor', origin_bot: 'Segundo Cérebro' }));
+    expect(screen.getByTestId('queue-count').parentElement).toHaveTextContent('1 conteúdo aguarda o Victor.');
+    expect(await screen.findByText('Meio de funil')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Tipo')).not.toBeInTheDocument();
+    const etapas = within(screen.getByRole('group', { name: 'Etapa do funil' }));
+    fireEvent.click(etapas.getByRole('button', { name: 'Fundo' }));
+    await waitFor(() => expect(a.list).toHaveBeenLastCalledWith({ status: 'Aguardando Victor', origin_bot: 'Segundo Cérebro', funnel_stage: 'fundo' }));
+    expect(etapas.getByRole('button', { name: 'Fundo' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('pede só os posts do LinkedIn, sem as abas do Reels e sem os filtros de tipo', async () => {
     const a = api();
     render(<BotReviewQueue api={a} currentUser="Victor" page="linkedin" />);

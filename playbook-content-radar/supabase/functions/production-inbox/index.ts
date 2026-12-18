@@ -64,6 +64,10 @@ function deps(keys: Array<[string, string]>): InboxDeps {
       const { error } = await client.rpc('inbox_set_caption_options', { p_bot: bot, p_code: code, p_kind: kind, p_options: options });
       if (error) throw error;
     },
+    async setFunnelStage(bot, code, kind, stage) {
+      const { error } = await client.rpc('inbox_set_funnel_stage', { p_bot: bot, p_code: code, p_kind: kind, p_stage: stage });
+      if (error) throw error;
+    },
     async setMeta(bot, code, kind, meta) {
       const { error } = await client.rpc('inbox_set_meta', { p_bot: bot, p_code: code, p_kind: kind, p_meta: meta });
       if (error) throw error;
