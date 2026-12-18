@@ -646,6 +646,52 @@ export function createDemoRoomApi() {
     };
     db.materialEvents.push({ item_id: id, kind: 'automacao', actor: by, comment: status, notion_url: null, keyword: m.keyword, notified: by === 'Hub' ? true : null, created_at: new Date().toISOString() });
   }, 3000);
+  // Página Mídia no demo: pedidos em memória; o bot "entrega" 4 s depois com
+  // uma imagem que o demo já tem.
+  const mediaRequests = [];
+  const mediaFeedback = {};
+  const sampleImage = () => Object.keys(FILES).find((p) => /\.(png|jpe?g|webp)$/i.test(p));
+  deps.itemCode = async (id) => db.items.find((i) => i.id === id)?.code ?? null;
+  deps.media = {
+    async create(itemId, bot, note, by) {
+      if (!db.items.some((i) => i.id === itemId)) throw Object.assign(new Error('post não encontrado'), { code: 'P0002' });
+      const row = { id: crypto.randomUUID(), item_id: itemId, target_bot: bot, note, requested_by: by, created_at: new Date().toISOString(), files: [], bot_note: null, delivered_at: null, used_path: null, used_by: null, used_at: null };
+      mediaRequests.unshift(row);
+      setTimeout(() => {
+        const sample = sampleImage();
+        if (!sample) return;
+        const path = `media/${row.id}/${crypto.randomUUID()}.png`;
+        FILES[path] = FILES[sample];
+        row.files = [{ path, kind: 'image', mime: 'image/png', size: 1000, order: 0, width: 1080, height: 1350 }];
+        row.bot_note = 'Fiz no formato 4:5, com o título em destaque.';
+        row.delivered_at = new Date().toISOString();
+      }, 4000);
+      return row;
+    },
+    async listRequests(itemId) { return mediaRequests.filter((r) => !itemId || r.item_id === itemId); },
+    async posts() {
+      return db.items.filter((i) => i.origin_bot && i.status !== 'Reprovado').map((i) => ({ ...i, updated_at: i.updated_at ?? i.created_at }));
+    },
+    async libraryItems() {
+      return db.items.filter((i) => i.origin_bot && (i.attachments ?? []).length).map((i) => ({ ...i, updated_at: i.updated_at ?? i.created_at }));
+    },
+    async versions(ids) {
+      return db.versions.filter((v) => ids.includes(v.item_id)).map((v) => ({ item_id: v.item_id, version: v.version, created_at: v.created_at, attachments: v.snapshot?.attachments ?? null }));
+    },
+    async feedback(paths) { return paths.map((p) => mediaFeedback[p]).filter(Boolean); },
+    async setFeedback(row) { mediaFeedback[row.path] = { ...row, updated_at: new Date().toISOString() }; return mediaFeedback[row.path]; },
+    async use(requestId, path, by) {
+      const req = mediaRequests.find((r) => r.id === requestId);
+      const item = db.items.find((i) => i.id === req.item_id);
+      if (['Agendado', 'Published'].includes(item.status)) throw Object.assign(new Error(`o ${item.code} já está agendado; cancele o agendamento para trocar a mídia`), { code: '55000' });
+      const file = req.files.find((f) => f.path === path);
+      item.attachments = [...(item.attachments ?? []), { kind: 'image', provider: 'storage', path, mime: file.mime, role: 'cover_option', order: 90, made_by: req.target_bot, media_request_id: req.id }];
+      item.cover_path = path;
+      Object.assign(req, { used_path: path, used_by: by, used_at: new Date().toISOString() });
+      return { id: item.id, code: item.code, cover_path: path };
+    },
+    async signUrls(paths) { return Object.fromEntries(paths.filter((p) => FILES[p]).map((p) => [p, FILES[p]])); },
+  };
   const call = async (body) => {
     await new Promise((r) => setTimeout(r, 250));
     const res = await handleRoom({ method: 'POST', body: JSON.stringify(body) }, deps);
@@ -752,6 +798,12 @@ export function createDemoRoomApi() {
       if (row) row.status = 'cancelado';
       return { ok: true, publication: row };
     },
+    requestMedia: ({ itemId, bot, note, reviewer }) => call({ action: 'request_media', item_id: itemId, target_bot: bot, note: note || null, reviewer }),
+    listMediaRequests: async (itemId) => (await call({ action: 'media_requests', ...(itemId ? { item_id: itemId } : {}) })).requests || [],
+    mediaLibrary: () => call({ action: 'media_library' }),
+    mediaPosts: () => call({ action: 'media_posts' }),
+    mediaFeedback: ({ path, itemId, bot, verdict, comment, reviewer }) => call({ action: 'media_feedback', path, item_id: itemId || null, maker_bot: bot || null, verdict, comment: comment || null, reviewer }),
+    useMedia: ({ requestId, path, reviewer }) => call({ action: 'use_media', request_id: requestId, path, reviewer }),
   };
 }
 

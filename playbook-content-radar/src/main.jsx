@@ -47,6 +47,7 @@ const PipelineBoard = React.lazy(() => import('./pipeline/PipelineBoard.jsx'));
 const NotionDevelopmentBoard = React.lazy(() => import('./notionDevelopment/NotionDevelopmentBoard.jsx'));
 const IdeaProductionWorkspace = React.lazy(() => import('./production/IdeaProductionWorkspace.jsx'));
 const BotReviewQueue = React.lazy(() => import('./production/BotReviewQueue.jsx'));
+const MediaStudio = React.lazy(() => import('./production/MediaStudio.jsx'));
 const YouTubeRadar = React.lazy(() => import('./youtubeRadar/YouTubeRadar.jsx'));
 const CollaborativeStudioModal = React.lazy(() => import('./production/CollaborativeStudioModal.jsx'));
 const TeamWorkspace = React.lazy(() => import('./teamWorkspace/TeamWorkspace.jsx'));
@@ -1425,6 +1426,11 @@ function App({ roomApiOverride = null, initialUser = null, linkedinRefsApiOverri
           {view === 'segundo-cerebro' && (
             <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando Segundo Cérebro...</div>}>
               <BotReviewQueue key="segundo-cerebro" api={roomApi} currentUser={user} page="segundo-cerebro" />
+            </React.Suspense>
+          )}
+          {view === 'midia' && (
+            <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando Mídia...</div>}>
+              <MediaStudio api={roomApi} currentUser={user} />
             </React.Suspense>
           )}
           {view === 'new' && isAdmin(user) && (

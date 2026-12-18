@@ -7,6 +7,7 @@ import { handleLessons, type LessonDeps, LESSONS_ACTION } from './botLessons.ts'
 import { type IdeaFeedRow, ideaRequestForBot } from './ideaRequests.ts';
 import { type ReferenceFeedRow, referenceForBot } from './contentReferences.ts';
 import { type NewIdeaFeedRow, newIdeaForBot } from './newIdeas.ts';
+import { handleMediaInbox, isMediaInboxAction, type MediaFeedRow, type MediaInboxDeps, mediaPathsForBot, mediaRequestForBot } from './mediaStudio.ts';
 import { handleYoutube, isYoutubeAction, YOUTUBE_ACTIONS, type YoutubeDeps } from './youtubeInbox.ts';
 
 export const BUCKET = 'bot-deliveries';
@@ -829,6 +830,10 @@ export type InboxDeps = {
   referenceRequests?(since: string, targetBot: string, limit: number): Promise<ReferenceFeedRow[]>;
   /** Ideias do zero do Victor (v_new_idea_feed), do bot, depois de `since`. */
   newIdeaRequests?(since: string, targetBot: string, limit: number): Promise<NewIdeaFeedRow[]>;
+  /** Pedidos de mídia da página Mídia (v_media_request_feed), do bot, depois de `since`. */
+  mediaRequests?(since: string, targetBot: string, limit: number): Promise<MediaFeedRow[]>;
+  /** media_upload e deliver_media (página Mídia). */
+  media?: MediaInboxDeps;
   /** Itens com status Aprovado e code, menos roteiro, por data sugerida. */
   listApproved(limit: number): Promise<ApprovedItem[]>;
   /** Links assinados de leitura. Path sem link fica fora do mapa. */
@@ -1051,6 +1056,13 @@ export async function handleInbox(
       if (!deps.youtube) return fail(500, 'Radar Conteúdo YouTube não configurado');
       return await handleYoutube(bot, body as Record<string, unknown>, deps.youtube);
     }
+    // Pedido de mídia da página Mídia: o bot sobe e entrega no pedido, não no item.
+    if (body && typeof body === 'object' && !Array.isArray(body) && isMediaInboxAction((body as Record<string, unknown>).action)) {
+      if (!deps.media) return fail(500, 'Página Mídia não configurada');
+      return await handleMediaInbox(bot, body as Record<string, unknown>, deps.media, {
+        mimeExt: MIME_EXT, fileExts: FILE_EXTS, maxBytes: MAX_UPLOAD_BYTES, uploadTtl: UPLOAD_URL_TTL_SECONDS,
+      });
+    }
     if (body && typeof body === 'object' && !Array.isArray(body) && (body as Record<string, unknown>).action === LESSONS_ACTION) {
       if (!deps.lessons) return fail(500, 'Ação lessons não configurada');
       return await handleLessons(bot, body as Record<string, unknown>, deps.lessons, deps.now?.() ?? new Date());
@@ -1180,19 +1192,21 @@ export async function handleInbox(
         // Pedidos a partir de roteiro, de ideia (bot Lead Magnet), referências de
         // conteúdo (Showrunner) e ideias do zero do Victor, na ordem de chegada. Cada fonte vem limitada;
         // juntas, cortadas no limite.
-        const [rows, ideaRows, refRows, newRows] = await Promise.all([
+        const [rows, ideaRows, refRows, newRows, mediaRows] = await Promise.all([
           deps.requests(req.since, bot, req.limit),
           deps.ideaRequests ? deps.ideaRequests(req.since, bot, req.limit) : Promise.resolve([] as IdeaFeedRow[]),
           deps.referenceRequests ? deps.referenceRequests(req.since, bot, req.limit) : Promise.resolve([] as ReferenceFeedRow[]),
           deps.newIdeaRequests ? deps.newIdeaRequests(req.since, bot, req.limit) : Promise.resolve([] as NewIdeaFeedRow[]),
+          deps.mediaRequests ? deps.mediaRequests(req.since, bot, req.limit) : Promise.resolve([] as MediaFeedRow[]),
         ]);
-        const videos = rows.flatMap((r) => (r.recording_path ? [r.recording_path] : []));
+        const videos = [...rows.flatMap((r) => (r.recording_path ? [r.recording_path] : [])), ...mediaPathsForBot(mediaRows)];
         const signed = videos.length ? await deps.createSignedUrls(videos, SIGNED_URL_TTL_SECONDS) : {};
         const merged = [
           ...rows.map((r) => ({ at: r.created_at, id: r.request_id, item: roteiroRequestForBot(r, signed) })),
           ...ideaRows.map((r) => ({ at: r.created_at, id: r.request_id, item: ideaRequestForBot(r) })),
           ...refRows.map((r) => ({ at: r.created_at, id: r.request_id, item: referenceForBot(r) })),
           ...newRows.map((r) => ({ at: r.created_at, id: r.request_id, item: newIdeaForBot(r) })),
+          ...mediaRows.map((r) => ({ at: r.created_at, id: r.request_id, item: mediaRequestForBot(r, signed) })),
         ].sort((a, b) => cmp(a.at, b.at) || cmp(a.id, b.id));
         const page = merged.slice(0, req.limit);
         return {
@@ -1201,7 +1215,7 @@ export async function handleInbox(
             ok: true,
             items: page.map((p) => p.item),
             next_since: page.length ? page[page.length - 1].at : req.since,
-            has_more: merged.length > req.limit || [rows, ideaRows, refRows].some((r) => r.length === req.limit),
+            has_more: merged.length > req.limit || [rows, ideaRows, refRows, newRows, mediaRows].some((r) => r.length === req.limit),
           },
         };
       }

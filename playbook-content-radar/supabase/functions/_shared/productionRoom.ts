@@ -23,6 +23,7 @@ import { handleReference, isReferenceAction, type ReferenceDeps, type ReferenceW
 import { handleNewIdea, isNewIdeaAction, type NewIdeaDeps, type NewIdeaWebhookPayload } from './newIdeas.ts';
 import { handleVideo, isReposVideo, isVideoAction, videoEvent, type VideoDeps } from './videoSchedule.ts';
 import { handlePublication, isPublicationAction, type PublicationDeps, type PublicationContext } from './publications.ts';
+import { handleMedia, isMediaAction, type MediaDeps, type MediaWebhookPayload } from './mediaStudio.ts';
 
 export { BUCKET };
 
@@ -1189,7 +1190,7 @@ export function webhookPayload(request: RequestRow, roteiro: Pick<ItemRow, 'code
  * resposta de erro, rede fora ou mais de 20 s: false, e o bot vê o pedido na
  * próxima consulta de `requests`. Nunca lança.
  */
-type AnyBotPayload = BotEvent | IdeaWebhookPayload | ReferenceWebhookPayload | NewIdeaWebhookPayload | ResetWebhookPayload | ReopenWebhookPayload;
+type AnyBotPayload = BotEvent | IdeaWebhookPayload | ReferenceWebhookPayload | NewIdeaWebhookPayload | ResetWebhookPayload | ReopenWebhookPayload | MediaWebhookPayload;
 
 /** Avisa o bot. false = não chegou (o motivo vai para o log). */
 export async function notifyBot(deps: RoomDeps, bot: string, payload: AnyBotPayload): Promise<boolean> {
@@ -1377,6 +1378,10 @@ export type RoomDeps = {
   newIdeas?: NewIdeaDeps;
   /** Agendamento pelo hub direto no Zernio: publications.ts. */
   publications?: PublicationDeps;
+  /** Página Mídia (pedir mídia a qualquer bot, biblioteca): mediaStudio.ts. */
+  media?: MediaDeps;
+  /** Código do post, para o aviso do pedido de mídia. */
+  itemCode?(itemId: string): Promise<string | null>;
   /** Agendar o vídeo longo do Repositórios da Semana: videoSchedule.ts. */
   videos?: VideoDeps;
   /** Cliente e contas do Zernio; sem a chave, o agendamento responde 503. */
@@ -2129,6 +2134,15 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
         notify: (bot, payload, deliveryId) => notifyBotWhy(deps, bot, payload as unknown as BotEvent, deliveryId),
         cron: cronKeyOk(body, deps),
         onError: reviewErrorToResponse,
+      });
+    }
+    // Página Mídia: à parte, em mediaStudio.ts.
+    if (isObj(body) && isMediaAction(body.action)) {
+      return await handleMedia(body, deps.media, {
+        reviewers: REVIEWERS,
+        notify: (bot, payload) => notifyBot(deps, bot, payload),
+        itemCode: async (id) => (deps.itemCode ? await deps.itemCode(id) : null),
+        warn: deps.warn,
       });
     }
     // Agendamento pelo hub no Zernio, sem bot: à parte, em publications.ts.

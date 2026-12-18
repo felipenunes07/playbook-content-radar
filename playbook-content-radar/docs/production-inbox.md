@@ -406,6 +406,50 @@ Caso contrário:
 9. Diga no chat que entregou: o code LM-…, o título e que está esperando a revisão do Victor.
 ```
 
+#### Pedido de mídia: página Mídia (todos os bots que fazem mídia)
+
+Na página **Mídia** do hub, o Victor escolhe **qualquer post** (de qualquer bot, até um post só de texto) e pede a um destes bots que faça a mídia dele: Post LinkedIn, LinkedIn Fundo de Funil, Carrossel Twitter, Segundo Cérebro, Cheat Sheet, Reels Avatar.
+
+O pedido chega pela mesma ação `requests`, com `tipo: "midia"`:
+
+```json
+{ "tipo": "midia", "request_id": "6f1c…", "created_at": "…", "requested_by": "Victor", "delivered": false,
+  "observacao": "Uma imagem com o print do agente e o título grande",
+  "post": { "code": "T03", "content_kind": "post_linkedin", "origin_bot": "Post LinkedIn", "title": "T03 - …",
+            "caption": "Texto inteiro do post", "script": null,
+            "midia_atual": [ { "path": "items/…/v1/….png", "url": "https://… (vale 1 hora)" } ] },
+  "entrega": { "como": "…", "request_id": "6f1c…" } }
+```
+
+- O post é de outro bot: **não** use `upsert_item`, `request_upload` nem `attach_file` com o `code` dele. A entrega vai no pedido.
+- `observacao` pode vir `null`: aí faça a mídia que você faria para esse texto.
+- `midia_atual` é o que o post já tem (vazio = só texto). Use de referência, não copie.
+- Se `delivered` vier `true`, você já entregou; só entregue de novo se o Victor pedir.
+
+Como entregar:
+
+1. Para cada arquivo, `media_upload` com o `request_id`, `file_name`, `mime` e `size` (mesmos tipos e limite de 50 MB do `request_upload`). A resposta traz `path` e `upload_url`.
+2. `PUT` do arquivo na `upload_url` com o mesmo `content-type`.
+3. Um `deliver_media` com todos os arquivos (até 10), na ordem em que o Victor deve ver. `note` é opcional: uma frase sobre o que você fez.
+
+```bash
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
+  "action": "media_upload", "request_id": "6f1c…", "file_name": "t03.png", "mime": "image/png", "size": 482113
+}'
+curl -s -X PUT "$UPLOAD_URL" -H "content-type: image/png" --data-binary @t03.png
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
+  "action": "deliver_media", "request_id": "6f1c…", "note": "Formato 4:5, título em destaque",
+  "files": [ { "path": "media/6f1c…/….png", "width": 1080, "height": 1350 } ]
+}'
+```
+
+- Só o bot do pedido entrega (`403` para outro bot). Path que não veio do `media_upload` deste pedido: `403`. Arquivo que não subiu: `404`.
+- Mandar `deliver_media` de novo troca a lista inteira.
+- O Victor vê a entrega no post e na Biblioteca da página Mídia. Se ele gostar, "Usar no post" põe a imagem como capa do post.
+- O aviso na hora chega na sua rotina de webhook com `event: "pedido_midia"`, `request_id`, `item_code`, `note` e `requested_by`. O post inteiro vem em `requests`.
+
+**Feedback da biblioteca:** na página Mídia o Victor marca Gostei / Não gostei (com comentário) em cada arquivo que os bots fizeram. Isso vem no `lessons`, em `media_feedback` (`code`, `title`, `maker_bot`, `path`, `verdict` = `gostei` ou `nao_gostei`, `comment`). Antes de fazer mídia, leia: repita o que ele gostou e não repita o que ele não gostou.
+
 ### Ação `deliver_material`: material do Reels (bot Instagram Magnet)
 
 Vídeo editado aprovado vai para a aba **Material**. A production-room acorda o **Instagram Magnet** com o evento `material_para_criar` (`item_id`, `code`, `title`, `roteiro`, `legenda`, `links`, `reviewer`). O bot monta no Notion o material de quem comenta a palavra-chave e entrega:
