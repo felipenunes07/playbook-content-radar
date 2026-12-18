@@ -1543,6 +1543,27 @@ describe('Fase Material (Instagram Magnet)', () => {
     }));
   });
 
+  it('DM no Gaio com o hub: aprova, vê que o hub está ligando e desliga a automação', async () => {
+    const api = aprovado(MAT, { automation: REGRA, dm_autopilot: { enabled: true } });
+    api.approveDm = vi.fn(async () => ({ ok: true, notified: false, hub_liga_regra: true }));
+    api.setDmAutopilot = vi.fn(async () => ({ ok: true, dm_autopilot: { enabled: false }, returned: ['R03'], notified: true }));
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    const dm = within(block).getByRole('region', { name: 'Resposta automática no Gaio' });
+    expect(dm).toHaveTextContent(/o hub limita a regra a este post sozinho/);
+    fireEvent.click(within(dm).getByRole('button', { name: 'Aprovar a DM e ligar no Gaio' }));
+    expect(await within(block).findByText(/O hub está ligando no Gaio\./)).toBeInTheDocument();
+    fireEvent.click(within(dm).getByRole('button', { name: 'Desligar em todos os vídeos' }));
+    await waitFor(() => expect(api.setDmAutopilot).toHaveBeenCalledWith({ enabled: false, reviewer: 'Victor' }));
+    expect(await within(block).findByText(/Devolvido a ele: R03\./)).toBeInTheDocument();
+  });
+
+  it('DM no Gaio: sem a chave do Gaio o controle do hub não aparece', async () => {
+    render(<BotReviewQueue api={aprovado(MAT, { automation: REGRA, dm_autopilot: null })} currentUser="Victor" />);
+    const dm = within(await openCard('R03 reels')).getByRole('region', { name: 'Resposta automática no Gaio' });
+    expect(dm).not.toHaveTextContent(/hub/);
+  });
+
   it('DM no Gaio: texto editado sem o nome da pessoa avisa antes de salvar', async () => {
     render(<BotReviewQueue api={aprovado(MAT, { automation: REGRA })} currentUser="Victor" />);
     const dm = within(await openCard('R03 reels')).getByRole('region', { name: 'Resposta automática no Gaio' });

@@ -1260,7 +1260,7 @@ $$);
 
 Pedido do Felipe em 18/12/2026, depois do R10: o Reels foi ao ar com a regra ainda em rascunho no Gaio, e quem comentou antes de ligarem ficou sem o Direct.
 
-A cada 15 min o pg_cron chama a `production-room` com `{"action":"check_dm_rules","cron_key":"<CLEANUP_CRON_KEY>"}`. Ela lê no Gaio (`GET /v1/workflows/{id}`) a regra de cada Reels com palavra-chave já agendado, no ar há menos de 3 dias ou com problema aberto, e guarda o resultado em `content_dm_rule_checks`. **Só lê: não liga nem muda regra.**
+A cada 15 min o pg_cron chama a `production-room` com `{"action":"check_dm_rules","cron_key":"<CLEANUP_CRON_KEY>"}`. Ela lê no Gaio (`GET /v1/workflows/{id}`) a regra de cada Reels com palavra-chave já agendado, no ar há menos de 3 dias ou com problema aberto, e guarda o resultado em `content_dm_rule_checks`. A conferência só lê; quem liga é a seção de baixo, que roda na mesma chamada.
 
 - **É problema:** regra não relatada ao hub, apagada, desligada, sem o gatilho de comentário, com outra palavra, limitada a outro post antes de ir ao ar, ou com mudança salva e não publicada. Chave do Gaio recusada também aparece como problema, com esse nome.
 - **Gaio fora do ar:** a rodada pula e tenta de novo na próxima; vale a última conferência.
@@ -1268,7 +1268,7 @@ A cada 15 min o pg_cron chama a `production-room` com `{"action":"check_dm_rules
 - **Aviso ao bot:** o Social Media recebe `regra_dm_com_problema` (`item_id`, `code`, `title`, `scheduled_at`, `workflow_id`, `keyword`, `problem`) assim que o problema aparece, depois a cada 6 h, e a cada rodada de 1 h antes a 2 h depois de ir ao ar.
 - **Limite da API do Gaio:** ela mostra o gatilho do rascunho, não o que está no ar. Por isso "mudança não publicada" conta como problema.
 
-Precisa do segredo `GAIO_API_KEY` na função: chave criada em Configurações > Desenvolvedores > Chaves de API do Gaio, só com o escopo `workflows:read`. Toda chave do Gaio vence (no máximo 1 ano). Sem ela a ação responde 501 e nada muda.
+Precisa do segredo `GAIO_API_KEY` na função: chave criada em Configurações > Desenvolvedores > Chaves de API do Gaio, só com Automações: `workflows:read`, `workflows:write` e `workflows:publish`. O código não usa conversas nem mensagens. Para trocar a chave, basta gravar o segredo de novo. Toda chave do Gaio vence (no máximo 1 ano). Sem ela a ação responde 501 e nada muda.
 
 Regra e testes: `supabase/functions/_shared/gaioRule.ts`, migração `20261218150000_conferir_regra_gaio.sql`.
 
@@ -1285,6 +1285,29 @@ select cron.schedule('conferir-regra-gaio', '*/15 * * * *', $$
     timeout_milliseconds := 120000);
 $$);
 ```
+
+## O hub liga a regra no Gaio sozinho
+
+Pedido do Felipe em 18/12/2026. Com o piloto ligado, a DM aprovada no hub vira regra publicada no Gaio sem passar pelo bot. Roda na hora da aprovação e a cada 15 min, junto com `check_dm_rules`.
+
+1. **Aprovou:** `approve_dm` guarda o texto exato em `content_dm_approvals`. O hub cria a regra, ou corrige a do `workflow_id` relatado ou a que tem `(Rxx)` no título, com a palavra exata (`equals`) em qualquer post, publica e lê de volta.
+2. **O Reels saiu:** acha o post pelo link publicado ou pelo horário e começo da legenda, limita a regra a ele, troca para `contains`, publica e lê de volta.
+3. **Deu errado:** o motivo aparece no card e o Social Media recebe `regra_dm_com_problema`, no mesmo ritmo da conferência. Gaio fora do ar: tenta na próxima rodada.
+
+Quem mexe em cada regra:
+
+| `dm_aprovada` chega com | Quem liga no Gaio | O que o Social Media faz |
+|---|---|---|
+| `hub_liga_regra: true` | o hub | não cria, não edita e não publica a regra; agenda quando receber `regra_dm_ligada` |
+| `hub_liga_regra: false` | o Social Media | como antes, inclusive limitar ao post |
+
+`regra_dm_ligada`: `item_id`, `code`, `title`, `scheduled_at`, `workflow_id`, `keyword`, `scope` (`qualquer_post` ou `post`). Sai uma vez por aprovação.
+
+**Travas:** só DM aprovada no hub e link que abre sem conta; nunca apaga nem desliga regra; só mexe em regra com o código do vídeo no título e na conta do Victor; duas regras do mesmo vídeo, ou a palavra já usada por outra regra ligada, param com aviso. R10 e R19 (feitas à mão) ficam sempre com o Social Media. Se alguém editar a regra no Gaio ao mesmo tempo, o hub não sobrescreve.
+
+**Desligar:** no card, em Resposta automática no Gaio, "Desligar em todos os vídeos". O que o hub ainda não terminou volta para o Social Media com `hub_liga_regra: false`. As regras já ligadas continuam no ar. Emergência pelo SQL (não avisa o bot): `update content_dm_autopilot set enabled = false;`
+
+Código e testes: `supabase/functions/_shared/gaioWriter.ts`, `buildDmRules` em `productionRoom.ts`, migração `20261218180000_hub_liga_regra_gaio.sql`.
 
 ## Nova ideia (o Victor manda uma ideia do zero)
 

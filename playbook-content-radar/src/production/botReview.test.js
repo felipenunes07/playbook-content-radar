@@ -497,6 +497,17 @@ describe('materialTrack: onde está o material do Reels', () => {
     // Material sem palavra-chave não tem DM para conferir.
     expect(materialTrack({ ...base, material: { ...base.material, keyword: null } }).headline.tone).toBe('done');
   });
+
+  it('com o hub ligando a regra: diz que é o hub, mostra a falha na hora e depois espera o Social Media agendar', () => {
+    const at = '2026-12-17T10:00:00Z';
+    const ev = (kind, actor, created_at) => ({ kind, actor, created_at, notified: true });
+    const base = { status: 'Aprovado', publishDate: '2026-12-20', material: mat(at), progress: [], automation: { status: 'rascunho', updated_at: at }, events: [ev('dm_aprovada', 'Victor', '2026-12-17T11:00:00Z')], now: Date.parse('2026-12-17T11:01:00Z') };
+    expect(materialTrack({ ...base, hubDm: 'pendente' })).toMatchObject({ hubPending: true, dmProblem: null, headline: { who: 'Hub', tone: 'busy' } });
+    expect(materialTrack({ ...base, hubDm: 'pendente', ruleCheck: { problem: 'O link não abre.' } }).headline).toMatchObject({ tone: 'blocked', text: expect.stringMatching(/O link não abre/) });
+    const ligada = { ...base, hubDm: 'ligada', automation: { status: 'ligado', reported_by: 'Hub', updated_at: '2026-12-17T11:02:00Z' }, events: [...base.events, ev('automacao', 'Hub', '2026-12-17T11:02:00Z')] };
+    expect(materialTrack({ ...ligada, now: Date.parse('2026-12-17T11:05:00Z') }).headline).toMatchObject({ who: 'Social Media', tone: 'busy' });
+    expect(materialTrack({ ...ligada, now: Date.parse('2026-12-17T11:13:00Z') }).headline).toMatchObject({ tone: 'warn', nudge: true });
+  });
 });
 
 describe('wordDiff: só o que mudou fica marcado', () => {
