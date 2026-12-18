@@ -44,6 +44,7 @@ import { IDEA_FEED_COLUMNS, type IdeaFeedRow, type SavedIdeaRequest } from '../_
 import { REFERENCE_FEED_COLUMNS, type ReferenceFeedRow, type SavedReference } from '../_shared/contentReferences.ts';
 import { NEW_IDEA_FEED_COLUMNS, type NewIdeaFeedRow, type SavedNewIdea } from '../_shared/newIdeas.ts';
 import type { VideoNotice, VideoScheduleRow } from '../_shared/videoSchedule.ts';
+import type { FeedbackRow, LibraryItem, LibraryVersion, MediaDeps, MediaRequestRow, PostRow } from '../_shared/mediaStudio.ts';
 import { accountsFromEnv, PUBLICATION_COLUMNS, zernioClient, type PublicationRow, type PublishItem } from '../_shared/publications.ts';
 
 function respond(status: number, body: unknown) {
@@ -124,6 +125,81 @@ function dmBuilder(client: ReturnType<typeof adminClient>, key: string): DmBuild
       }).eq('item_id', rule.item_id);
       if (saved.error) throw saved.error;
       return true;
+    },
+  };
+}
+
+const MEDIA_REQUEST_COLUMNS = 'id, item_id, target_bot, note, requested_by, created_at, files, bot_note, delivered_at, used_path, used_by, used_at';
+
+/** Página Mídia: pedidos, biblioteca e feedback (mediaStudio.ts). */
+function mediaDeps(client: ReturnType<typeof adminClient>): MediaDeps {
+  return {
+    async create(itemId, bot, note, by) {
+      const { data, error } = await client.rpc('request_media', { p_item_id: itemId, p_target_bot: bot, p_note: note, p_by: by }).single();
+      if (error) throw error;
+      return data as MediaRequestRow;
+    },
+    async listRequests(itemId, limit) {
+      let query = client.from('content_media_requests').select(MEDIA_REQUEST_COLUMNS);
+      if (itemId) query = query.eq('item_id', itemId);
+      const { data, error } = await query.order('created_at', { ascending: false }).limit(limit);
+      if (error) throw error;
+      return (data ?? []) as MediaRequestRow[];
+    },
+    async posts(limit) {
+      const { data, error } = await client.from('content_production_items')
+        .select('id, code, title, content_kind, origin_bot, status, caption, cover_path, attachments, updated_at')
+        .not('origin_bot', 'is', null).not('status', 'eq', 'Reprovado')
+        .order('updated_at', { ascending: false }).limit(limit);
+      if (error) throw error;
+      return (data ?? []) as PostRow[];
+    },
+    async libraryItems(limit) {
+      const { data, error } = await client.from('content_production_items')
+        .select('id, code, title, content_kind, origin_bot, status, version, cover_path, attachments, updated_at')
+        .not('origin_bot', 'is', null).neq('attachments', '[]')
+        .order('updated_at', { ascending: false }).limit(limit);
+      if (error) throw error;
+      return (data ?? []) as LibraryItem[];
+    },
+    async versions(itemIds) {
+      const { data, error } = await client.from('content_item_versions').select('item_id, version, snapshot, created_at').in('item_id', itemIds);
+      if (error) throw error;
+      return (data ?? []).map((v) => ({
+        item_id: v.item_id, version: v.version, created_at: v.created_at,
+        attachments: ((v.snapshot ?? {}) as { attachments?: unknown }).attachments ?? null,
+      })) as LibraryVersion[];
+    },
+    async feedback(paths) {
+      const { data, error } = await client.from('content_media_feedback')
+        .select('path, item_id, maker_bot, verdict, comment, reviewer, updated_at').in('path', paths);
+      if (error) throw error;
+      return (data ?? []) as FeedbackRow[];
+    },
+    async setFeedback(row) {
+      const { data, error } = await client.rpc('set_media_feedback', {
+        p_path: row.path, p_item_id: row.item_id, p_bot: row.maker_bot, p_verdict: row.verdict, p_comment: row.comment, p_by: row.reviewer,
+      }).single();
+      if (error) throw error;
+      return data as FeedbackRow;
+    },
+    async use(requestId, path, by) {
+      const { data, error } = await client.rpc('hub_use_media', { p_request_id: requestId, p_path: path, p_by: by }).single();
+      if (error) throw error;
+      const item = data as { id: string; code: string | null; cover_path: string | null };
+      return { id: item.id, code: item.code, cover_path: item.cover_path };
+    },
+    async signUrls(paths) {
+      const out: Record<string, string> = {};
+      for (let i = 0; i < paths.length; i += 100) {
+        const { data, error } = await client.storage.from(BUCKET).createSignedUrls(paths.slice(i, i + 100), 3600);
+        if (error) {
+          console.error('production-room: falha ao assinar URLs da mídia:', error.message);
+          continue;
+        }
+        for (const entry of data ?? []) if (entry.path && entry.signedUrl && !entry.error) out[entry.path] = entry.signedUrl;
+      }
+      return out;
     },
   };
 }
@@ -570,6 +646,11 @@ function deps(): RoomDeps {
         if (error || !data) throw new Error(`Não consegui baixar ${path} do bucket`);
         return new Uint8Array(await data.arrayBuffer());
       },
+    },
+    media: mediaDeps(client),
+    async itemCode(itemId) {
+      const { data } = await items().select('code').eq('id', itemId).maybeSingle();
+      return (data?.code as string | undefined) ?? null;
     },
     newIdeas: {
       async create(input) {

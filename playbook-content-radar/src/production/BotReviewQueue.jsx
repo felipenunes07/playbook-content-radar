@@ -24,6 +24,7 @@ import LinkedinIcon from '../LinkedinIcon.jsx';
 import LinkedinReferences from './LinkedinReferences.jsx';
 import NewIdeaPanel, { NEW_IDEA_TARGETS, useIdeaSavedCount } from './NewIdeaPanel.jsx';
 import PublishScheduler, { publishableKind } from './PublishScheduler.jsx';
+import { MediaRequests } from './MediaStudio.jsx';
 import VideoSchedule, { schedulesVideo } from './VideoSchedule.jsx';
 import victorPhoto from '../assets/victor.png';
 
@@ -2624,6 +2625,10 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     : api.scheduleVideo && schedulesVideo(item)
       ? <VideoSchedule key={`${item.id}-${item.status}-${item.scheduled_at}`} item={item} api={api} currentUser={currentUser} onChanged={() => { load(); onChanged(); }} />
       : null;
+  // Página Mídia: o que foi pedido a outros bots para este post, e pedir dali.
+  const mediaBlock = item && api.listMediaRequests && item.content_kind !== 'roteiro'
+    ? <MediaRequests key={`media-${item.id}`} item={item} api={api} currentUser={currentUser} onChanged={() => { load(); onChanged(); }} />
+    : null;
   const options = item ? coverOptions(item.attachments) : [];
   const styleNumber = options.findIndex((o) => o.path === cover) + 1;
   const hasGif = Boolean(item?.attachments?.some((a) => !isCoverOption(a)));
@@ -2792,6 +2797,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
           </div>
           <div className="lfp-side">
             {scheduler}
+            {mediaBlock}
             <FunnelChips meta={item.meta} />
             <FunnelResult item={item} currentUser={currentUser} api={api} onSaved={() => { load(); onChanged(); }} />
             <LinkedinTools item={item} media={media} canEdit={!editBlock(item, currentUser)} onEdit={() => startEdit('caption')} />
@@ -2837,6 +2843,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
           </div>
           <div className="lfp-side">
             {scheduler}
+            {mediaBlock}
             <LinkedinTools item={item} media={media} canEdit={!editBlock(item, currentUser)} onEdit={() => startEdit('caption')} />
             {posts.length > 1 && (
               <button type="button" className="lft-btn lft-compare-btn" onClick={() => setComparing(true)}>
@@ -2890,6 +2897,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             {hasMedia && <div className="ipw-pane-label"><span>02</span><div><strong>Conteúdo</strong><small>Texto, fontes e histórico</small></div></div>}
             {!hasMedia && item.content_kind !== 'roteiro' && <Notice tone="warn">O bot ainda não enviou a mídia.</Notice>}
             {scheduler}
+            {mediaBlock}
             {!materialPhase && <WhatChanged diff={diff} sectionRef={diffRef} />}
             {editNotesOn && !materialPhase && (
               <EditNotes item={item} notes={data.edit_notes || []} currentUser={currentUser} api={api} onChanged={load} />

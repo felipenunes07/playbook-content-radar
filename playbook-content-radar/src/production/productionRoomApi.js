@@ -128,5 +128,16 @@ export function createProductionRoomApi(client) {
     listPublications: async (itemId) => (await call({ action: 'publications', item_id: itemId })).publications || [],
     /** Lê no Zernio o resultado do que já passou do horário. */
     syncPublications: () => call({ action: 'sync_publications' }),
+    /** Página Mídia: pede a um bot mídia para um post do hub. */
+    requestMedia: ({ itemId, bot, note, reviewer }) => call({ action: 'request_media', item_id: itemId, target_bot: bot, note: note || null, reviewer }),
+    /** Pedidos de mídia (de um post ou todos), com link dos arquivos entregues. */
+    listMediaRequests: async (itemId) => (await call({ action: 'media_requests', ...(itemId ? { item_id: itemId } : {}) })).requests || [],
+    /** Tudo que os bots já criaram, com o feedback de cada arquivo. */
+    mediaLibrary: () => call({ action: 'media_library' }),
+    /** Todos os posts do hub, para escolher a quem pedir mídia. */
+    mediaPosts: () => call({ action: 'media_posts' }),
+    mediaFeedback: ({ path, itemId, bot, verdict, comment, reviewer }) => call({ action: 'media_feedback', path, item_id: itemId || null, maker_bot: bot || null, verdict, comment: comment || null, reviewer }),
+    /** Põe a imagem entregue como capa do post. */
+    useMedia: ({ requestId, path, reviewer }) => call({ action: 'use_media', request_id: requestId, path, reviewer }),
   };
 }

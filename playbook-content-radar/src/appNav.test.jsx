@@ -29,7 +29,7 @@ describe('menu em blocos', () => {
     expect(outline(navSectionsFor(VICTOR))).toEqual([
       ['Ideias', ['Votar ideias', 'Minhas Curadorias', 'Radar Conteúdo YouTube']],
       ['Aprovar', ['Instagram', 'Transacional', 'Fundo de funil', 'Cheat sheet', 'Repositórios da Semana', 'Segundo Cérebro']],
-      ['Produção', ['Lead Magnet', 'Desenvolvimento', 'Calendário Editorial']],
+      ['Produção', ['Lead Magnet', 'Mídia', 'Desenvolvimento', 'Calendário Editorial']],
       ['Resultado', ['Métricas', 'Metas']],
       ['Comercial', ['Prospecção', 'Leads ICP', 'Kanban']],
       ['Time', ['Tarefas & Notas']],
@@ -40,7 +40,7 @@ describe('menu em blocos', () => {
     expect(outline(navSectionsFor(FELIPE))).toEqual([
       ['Ideias', ['Dashboard', 'Nova ideia', 'Listagem de Ideias', 'Radar Conteúdo YouTube']],
       ['Aprovar', ['Instagram', 'Transacional', 'Fundo de funil', 'Cheat sheet', 'Repositórios da Semana', 'Segundo Cérebro']],
-      ['Produção', ['Lead Magnet', 'Desenvolvimento', 'Calendário Editorial']],
+      ['Produção', ['Lead Magnet', 'Mídia', 'Desenvolvimento', 'Calendário Editorial']],
       ['Resultado', ['Métricas', 'Metas']],
       ['Comercial', ['Prospecção', 'Leads ICP', 'Kanban']],
       ['Time', ['Tarefas & Notas', 'Dados / Exportar']],
@@ -129,7 +129,7 @@ describe('barra de baixo do celular', () => {
     expect(buttons.map((button) => button.textContent)).toEqual([
       'Votar', 'Curadorias', 'YouTube',
       'Instagram', 'Transacional', 'Fundo funil', 'Cheat sheet', 'Repositórios', '2º Cérebro',
-      'Lead Magnet', 'Dev', 'Agenda',
+      'Lead Magnet', 'Mídia', 'Dev', 'Agenda',
       'Métricas', 'Metas',
       'Prospecção', 'Leads', 'Kanban',
       'Tarefas',
