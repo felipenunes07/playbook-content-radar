@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Archive, Check, FileText, Loader2, Mic, Pencil, Send, Square } from 'lucide-react';
+import { Archive, ArrowRight, Check, FileText, Loader2, Mic, Pencil, Send, Square } from 'lucide-react';
 import { canReview } from './botReview.js';
 
 // Nova ideia (pedido do Felipe, 14/12/2026): o Victor escreve ou fala uma ideia
@@ -76,15 +76,11 @@ function useDictation(onText) {
   return { supported: Boolean(Recognition), listening, start, stop, error };
 }
 
-function IdeaState({ entry, bot, what, onOpenItem }) {
-  if (entry.delivered) {
-    return (
-      <button type="button" className="brq-idea-state is-ready" onClick={() => onOpenItem?.(entry.delivered.id)}>
-        <Check size={13} /> Pronto · abrir
-      </button>
-    );
-  }
-  return <span className="brq-idea-state is-working"><Loader2 size={13} className="brq-spin" /> {bot} fazendo {what}</span>;
+/** Onde a ideia está: rascunho, com o bot, ou o post já voltou. */
+function SavedStatus({ entry, bot, what }) {
+  if (entry.draft) return <span className="brq-saved-chip is-draft"><Pencil size={12} /> Rascunho</span>;
+  if (entry.delivered) return <span className="brq-saved-chip is-ready"><Check size={12} /> Post pronto</span>;
+  return <span className="brq-saved-chip is-working"><Loader2 size={12} className="brq-spin" /> {bot} fazendo {what}</span>;
 }
 
 const URL_PIECE = /(https?:\/\/[^\s]*[^\s.,;:!?)])/;
@@ -97,26 +93,33 @@ function withLinks(text) {
 }
 
 /**
- * A ideia no cartão de Salvas: 3 linhas e "Ver mais" quando passa disso
- * (Felipe, 18/12: o cartão cortava e não dava para ler o resto).
+ * A ideia no cartão de Salvas: a primeira linha é o título, o resto um trecho
+ * de 2 linhas, e "Ver mais" abre tudo (Felipe, 18/12).
  */
 function SavedIdeaText({ idea }) {
-  const ref = useRef(null);
+  const titleRef = useRef(null);
+  const bodyRef = useRef(null);
   const [full, setFull] = useState(false);
   const [overflows, setOverflows] = useState(false);
+  const text = String(idea || '').trim();
+  const cut = text.indexOf('\n');
+  const title = cut < 0 ? text : text.slice(0, cut).trim();
+  const body = cut < 0 ? '' : text.slice(cut + 1).trim();
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (el && !full) setOverflows(el.scrollHeight > el.clientHeight + 1);
+    if (full) return;
+    const over = (el) => Boolean(el) && el.scrollHeight > el.clientHeight + 1;
+    setOverflows(over(titleRef.current) || over(bodyRef.current));
   }, [idea, full]);
   return (
-    <>
-      <p ref={ref} className={`brq-idea-text${full ? ' is-full' : ''}`}>{withLinks(idea)}</p>
+    <div className="brq-saved-text">
+      <p ref={titleRef} className={`brq-saved-title${full ? ' is-full' : ''}`}>{withLinks(title)}</p>
+      {body && <p ref={bodyRef} className={`brq-saved-body${full ? ' is-full' : ''}`}>{withLinks(full ? body : body.replace(/\n\s*\n+/g, '\n'))}</p>}
       {(overflows || full) && (
         <button type="button" className="brq-idea-link brq-idea-more" aria-expanded={full} onClick={() => setFull((v) => !v)}>
           {full ? 'Ver menos' : 'Ver mais'}
         </button>
       )}
-    </>
+    </div>
   );
 }
 
@@ -260,20 +263,23 @@ export default function NewIdeaPanel({ api, currentUser, target, onOpenItem, onS
           ) : entries.length ? (
             <ul>
               {entries.map((entry) => (
-                <li key={entry.id} className={entry.id === draftId ? 'is-open' : undefined}>
+                <li key={entry.id} className={`brq-saved${entry.id === draftId ? ' is-open' : ''}`}>
+                  <div className="brq-saved-top">
+                    <SavedStatus entry={entry} bot={target.bot} what={target.what} />
+                    <time dateTime={entry.created_at}>{formatWhen(entry.created_at)}</time>
+                  </div>
                   <SavedIdeaText idea={entry.idea} />
-                  <div className="brq-idea-meta">
-                    <span>{entry.requested_by} · {formatWhen(entry.created_at)}</span>
-                    <span className="brq-idea-draft-actions">
+                  <div className="brq-saved-foot">
+                    <span className="brq-saved-by">
+                      {entry.delivered?.title ? <>Virou o post <strong>{entry.delivered.title}</strong></> : <>Por {entry.requested_by}</>}
+                    </span>
+                    <span className="brq-saved-actions">
+                      <button type="button" className="brq-saved-btn is-quiet" onClick={() => archive(entry)}><Archive size={14} /> Arquivar</button>
                       {entry.draft ? (
-                        <>
-                          <span className="brq-idea-state is-draft">Rascunho</span>
-                          <button type="button" onClick={() => openDraft(entry)}>Continuar</button>
-                        </>
-                      ) : (
-                        <IdeaState entry={entry} bot={target.bot} what={target.what} onOpenItem={onOpenItem} />
-                      )}
-                      <button type="button" aria-label="Arquivar" title="Arquivar" onClick={() => archive(entry)}><Archive size={13} /></button>
+                        <button type="button" className="brq-saved-btn is-main" onClick={() => openDraft(entry)}><Pencil size={14} /> Continuar</button>
+                      ) : entry.delivered ? (
+                        <button type="button" className="brq-saved-btn is-main" onClick={() => onOpenItem?.(entry.delivered.id)}>Abrir o post <ArrowRight size={14} /></button>
+                      ) : null}
                     </span>
                   </div>
                 </li>
