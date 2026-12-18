@@ -355,7 +355,8 @@ function seed() {
   const materials = { [ids.agendado]: { notion_url: 'https://www.notion.so/claude-wrapped', keyword: 'RETROSPECTIVA', version: 1, delivered_at: ago(30), delivered_by: 'Instagram Magnet' } };
   const automations = { [ids.agendado]: { tool: 'Gaio', workflow_id: 'wf-r19', keyword: 'RETROSPECTIVA', dm_text: 'Oi, {{first_name}}! Aqui está o passo a passo.', button_label: 'Abrir material', button_url: 'https://www.notion.so/claude-wrapped', comment_reply: 'Te mandei no Direct!', scope: 'post', status: 'ligado', reported_by: 'Social Media', updated_at: ago(5) } };
   const materialEvents = [{ item_id: ids.agendado, kind: 'agendar', actor: 'Felipe', comment: `${slot.day} 11:00`, notion_url: null, keyword: null, notified: true, created_at: ago(2) }];
-  return { items, versions, reviews, requests, progress, resets: [], notes: [], materials, materialEvents, automations };
+  const ruleChecks = { [ids.agendado]: { problem: null, checked_at: ago(0.2) } };
+  return { items, versions, reviews, requests, progress, resets: [], notes: [], materials, materialEvents, automations, ruleChecks };
 }
 
 // Mesma regra da view v_content_news (migração 20261205130000).
@@ -438,6 +439,7 @@ export function createDemoRoomApi() {
     async getMaterial(id) { return db.materials[id] ?? null; },
     async getMaterialEvents(id) { return db.materialEvents.filter((e) => e.item_id === id); },
     async getAutomation(id) { return db.automations[id] ?? null; },
+    async getRuleCheck(id) { return db.ruleChecks[id] ?? null; },
     async addMaterialEvent(e) { db.materialEvents.push({ notion_url: null, keyword: null, ...e, created_at: new Date().toISOString() }); },
     async editMaterial({ id, reviewer, notion_url, keyword }) {
       const kw = keyword ? keyword.trim().toUpperCase() : null;

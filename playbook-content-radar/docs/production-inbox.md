@@ -1256,6 +1256,36 @@ select cron.schedule('pedido-parado-avisar-bot', '*/30 * * * *', $$
 $$);
 ```
 
+## Conferir a regra no Gaio (`check_dm_rules`)
+
+Pedido do Felipe em 18/12/2026, depois do R10: o Reels foi ao ar com a regra ainda em rascunho no Gaio, e quem comentou antes de ligarem ficou sem o Direct.
+
+A cada 15 min o pg_cron chama a `production-room` com `{"action":"check_dm_rules","cron_key":"<CLEANUP_CRON_KEY>"}`. Ela lê no Gaio (`GET /v1/workflows/{id}`) a regra de cada Reels com palavra-chave já agendado, no ar há menos de 3 dias ou com problema aberto, e guarda o resultado em `content_dm_rule_checks`. **Só lê: não liga nem muda regra.**
+
+- **É problema:** regra não relatada ao hub, apagada, desligada, sem o gatilho de comentário, com outra palavra, limitada a outro post antes de ir ao ar, ou com mudança salva e não publicada. Chave do Gaio recusada também aparece como problema, com esse nome.
+- **Gaio fora do ar:** a rodada pula e tenta de novo na próxima; vale a última conferência.
+- **No hub:** o card Material mostra "Quem comentar X pode ficar sem o Direct" e o motivo. Não depende de nenhum bot ligado.
+- **Aviso ao bot:** o Social Media recebe `regra_dm_com_problema` (`item_id`, `code`, `title`, `scheduled_at`, `workflow_id`, `keyword`, `problem`) assim que o problema aparece, depois a cada 6 h, e a cada rodada de 1 h antes a 2 h depois de ir ao ar.
+- **Limite da API do Gaio:** ela mostra o gatilho do rascunho, não o que está no ar. Por isso "mudança não publicada" conta como problema.
+
+Precisa do segredo `GAIO_API_KEY` na função: chave criada em Configurações > Desenvolvedores > Chaves de API do Gaio, só com o escopo `workflows:read`. Toda chave do Gaio vence (no máximo 1 ano). Sem ela a ação responde 501 e nada muda.
+
+Regra e testes: `supabase/functions/_shared/gaioRule.ts`, migração `20261218150000_conferir_regra_gaio.sql`.
+
+Agendamento (rodar uma vez no SQL Editor, depois da chave, da migração e da função):
+
+```sql
+select cron.schedule('conferir-regra-gaio', '*/15 * * * *', $$
+  select net.http_post(
+    url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/production-room',
+    headers := jsonb_build_object('Content-Type','application/json',
+      'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'publishable_key')),
+    body := jsonb_build_object('action','check_dm_rules',
+      'cron_key', (select decrypted_secret from vault.decrypted_secrets where name = 'cleanup_cron_key')),
+    timeout_milliseconds := 120000);
+$$);
+```
+
 ## Nova ideia (o Victor manda uma ideia do zero)
 
 Pedido do Felipe em 14/12/2026. No topo do Transacional, do Fundo de funil e da Revisão dos bots tem o botão **Nova ideia**: o Victor escreve ou fala (ditado do Chrome, em português) a ideia e manda para o bot da página. Embaixo ficam as ideias mandadas: "Post LinkedIn fazendo o post" até o bot entregar, depois "Pronto · abrir".

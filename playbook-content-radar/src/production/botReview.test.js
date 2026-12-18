@@ -480,10 +480,22 @@ describe('materialTrack: onde está o material do Reels', () => {
     expect(entregue.headline).toMatchObject({ tone: 'busy', who: 'Social Media', text: 'O Social Media está montando a DM no Gaio.' });
     const ajuste = materialTrack({ status: 'Aprovado', material: mat('2026-12-09T14:30:00Z'), events: [ask('2026-12-09T14:00:00Z'), ask('2026-12-09T15:00:00Z', { kind: 'ajuste', comment: 'troca' })], progress: [] });
     expect(states(ajuste)).toEqual(['Ajuste pedido:done', 'Preparando:now', 'Entregue:todo', 'Dia:todo', 'DM no Gaio:todo', 'Agendado:todo']);
-    const agendado = materialTrack({ status: 'Agendado', scheduled_at: '2026-12-12T12:00:00Z', material: mat('2026-12-09T14:30:00Z'), events: [], progress: [] });
+    const agendado = materialTrack({ status: 'Agendado', scheduled_at: '2026-12-12T12:00:00Z', material: mat('2026-12-09T14:30:00Z'), automation: { status: 'ligado' }, events: [], progress: [] });
     expect(states(agendado)).toEqual(['Pedido:done', 'Preparando:done', 'Entregue:done', 'Dia:done', 'DM no Gaio:done', 'Agendado:done']);
     expect(agendado.steps[5].at).toBe('2026-12-12T12:00:00Z');
     expect(agendado.headline.tone).toBe('done');
+  });
+
+  it('agendado com a regra do Gaio desligada: a DM fica travada, mesmo se o bot disse que ligou', () => {
+    const base = { status: 'Agendado', scheduled_at: '2026-12-18T13:00:00Z', material: mat('2026-12-17T10:00:00Z'), events: [], progress: [] };
+    const semRegra = materialTrack({ ...base, automation: { status: 'rascunho' } });
+    expect(states(semRegra)[4]).toBe('DM no Gaio:blocked');
+    expect(semRegra.headline).toMatchObject({ tone: 'blocked', text: 'Quem comentar RETRO pode ficar sem o Direct. A regra do Gaio ainda não foi ligada.' });
+    const mentiu = materialTrack({ ...base, automation: { status: 'ligado' }, ruleCheck: { problem: 'A regra está desligada no Gaio.' } });
+    expect(mentiu.headline.text).toMatch(/A regra está desligada no Gaio/);
+    expect(materialTrack({ ...base, automation: { status: 'rascunho' }, ruleCheck: { problem: null } }).headline.tone).toBe('done');
+    // Material sem palavra-chave não tem DM para conferir.
+    expect(materialTrack({ ...base, material: { ...base.material, keyword: null } }).headline.tone).toBe('done');
   });
 });
 
@@ -739,7 +751,7 @@ describe('quando vai ao ar (Agendado e calendário)', () => {
   });
 
   it('materialTrack agendado: diz quando vai ao ar, sem "material entregue"', () => {
-    const t = materialTrack({ status: 'Agendado', scheduled_at: '2026-12-11T14:00:00+00:00', publishDate: '2026-12-11', material: { notion_url: 'https://x.notion.site/a', keyword: 'A', delivered_at: '2026-12-09T14:30:00Z' } });
+    const t = materialTrack({ status: 'Agendado', scheduled_at: '2026-12-11T14:00:00+00:00', publishDate: '2026-12-11', material: { notion_url: 'https://x.notion.site/a', keyword: 'A', delivered_at: '2026-12-09T14:30:00Z' }, automation: { status: 'ligado' } });
     expect(t.headline.text).toBe('Agendado no Zernio: vai ao ar sex, 11/12 às 11:00.');
   });
 });

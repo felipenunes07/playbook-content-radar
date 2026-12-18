@@ -1661,6 +1661,21 @@ describe('Fase Material (Instagram Magnet)', () => {
     expect(await within(block).findByText(/Dia salvo\. Social Media avisado/)).toBeInTheDocument();
   });
 
+  it('agendado com a regra desligada no Gaio: avisa no topo; com a regra certa, diz quando conferiu', async () => {
+    const agendado = { status: 'Agendado', scheduled_at: '2099-01-15T14:00:00Z', automation: { ...REGRA, status: 'ligado' } };
+    const ruim = aprovado(MAT, { ...agendado, rule_check: { problem: 'A regra está desligada no Gaio.', checked_at: '2026-12-18T13:00:00Z' } });
+    const { unmount } = render(<BotReviewQueue api={ruim} currentUser="Felipe" />);
+    let block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    expect(within(block).getByRole('region', { name: 'Próximo passo' })).toHaveTextContent(/Quem comentar CURSOR pode ficar sem o Direct\. A regra está desligada no Gaio\./);
+    expect(within(block).getByRole('region', { name: 'Resposta automática no Gaio' })).toHaveTextContent('Com problema');
+    expect(block).toHaveTextContent('Com problema, veja acima');
+    unmount();
+    render(<BotReviewQueue api={aprovado(MAT, { ...agendado, rule_check: { problem: null, checked_at: '2026-12-18T13:00:00Z' } })} currentUser="Felipe" />);
+    block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    expect(block).toHaveTextContent(/conferida no Gaio/);
+    expect(block).not.toHaveTextContent(/pode ficar sem o Direct/);
+  });
+
   it('Reels já agendado pelo bot: mostra o dia do agendamento e deixa trocar pelo hub', async () => {
     const api = aprovado(MAT, { status: 'Agendado', scheduled_at: '2099-01-15T14:00:00Z', publish_date: null, publish_time: null, automation: { ...REGRA, status: 'ligado' } });
     api.setPublishSlot = vi.fn(async () => ({ ok: true, notified: true }));
