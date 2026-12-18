@@ -2230,6 +2230,28 @@ describe('página Fundo de funil: copy primeiro, referência como post, resultad
     expect(within(article).queryByRole('region', { name: 'Resultado' })).not.toBeInTheDocument();
   });
 
+  it('post só de texto: "Pedir imagens" manda o ajuste pronto, com o comentário junto', async () => {
+    const review = vi.fn(async () => ({ ok: true, notified: { 'LinkedIn Fundo de Funil': true } }));
+    const { article } = await open({}, { review });
+    const ask = within(article).getByRole('region', { name: 'Pedir imagem' });
+    expect(ask).toHaveTextContent('Este post foi só texto');
+    fireEvent.change(within(article).getByLabelText('Comentário para o bot'), { target: { value: 'Algo com o painel' } });
+    fireEvent.click(within(ask).getByRole('button', { name: /Pedir imagens/ }));
+    await waitFor(() => expect(review).toHaveBeenCalledTimes(1));
+    const sent = review.mock.calls[0][0];
+    expect(sent.decision).toBe('adjust');
+    expect(sent.comment).toMatch(/^Quero imagem neste post\./);
+    expect(sent.comment).toMatch(/Algo com o painel$/);
+  });
+
+  it('post só de texto: "Pedir GIF" manda o pedido do GIF animado', async () => {
+    const review = vi.fn(async () => ({ ok: true, notified: { 'LinkedIn Fundo de Funil': true } }));
+    const { article } = await open({}, { review });
+    fireEvent.click(within(within(article).getByRole('region', { name: 'Pedir imagem' })).getByRole('button', { name: /Pedir GIF/ }));
+    await waitFor(() => expect(review).toHaveBeenCalledTimes(1));
+    expect(review.mock.calls[0][0]).toEqual(expect.objectContaining({ decision: 'adjust', comment: expect.stringMatching(/^Quero este post com GIF animado\./) }));
+  });
+
   it('com imagens do bot, a escolha de imagem fica abaixo da copy, e "Fazer o GIF" pede o GIF da imagem escolhida', async () => {
     const imgs = [1, 2].map((n) => ({ kind: 'image', provider: 'storage', role: 'cover_option', path: `items/f01/v1/img${n}.png`, order: n, signed_url: `https://signed/img${n}.png` }));
     const review = vi.fn(async () => ({ ok: true, notified: { 'LinkedIn Fundo de Funil': true } }));
