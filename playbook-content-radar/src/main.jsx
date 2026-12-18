@@ -8,7 +8,7 @@ import {
   CheckCircle2, XCircle, AlertTriangle, ArrowLeft, Archive,
   ThumbsUp, ThumbsDown, Lightbulb, MoreHorizontal, Calendar, SkipForward, SkipBack,
   Sparkles, Zap, Eye, Award, Flame, Clock,
-  PanelLeftClose, PanelLeftOpen, Moon, Sun, Globe2, Bot, ChevronLeft, ChevronRight
+  PanelLeftClose, PanelLeftOpen, Moon, Sun, Globe2, Bot, ChevronLeft, ChevronRight, Users
 } from 'lucide-react';
 import { PostMediaGallery, PostText, normalizeMedia, playsAsVideo } from './postMedia.jsx';
 import './styles.css';
@@ -26,7 +26,8 @@ import { createIdeaRequestApi } from './production/ideaRequestApi.js';
 import { createReferencesApi } from './references/referencesApi.js';
 import { createLinkedinReferencesApi } from './production/linkedinReferences.js';
 import LinkedinIcon from './LinkedinIcon.jsx';
-import { calendarEntries, calendarItems } from './calendarPublications.js';
+import { calendarEntries, calendarItems, previewMedia } from './calendarPublications.js';
+import CalendarPostPreview from './calendarPostPreview.jsx';
 import { MobileNav, NavSectionHeader, SidebarNav, navSectionsFor, useCollapsedSections } from './appNav.jsx';
 import { buildScoreContext, scoreIdea, scoreLabel } from './ideaScore.js';
 
@@ -5278,13 +5279,14 @@ const localDateKey = (date) => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
 
-const PLATFORM_LABEL = { linkedin: 'LinkedIn', youtube: 'YouTube', instagram: 'Instagram' };
+const PLATFORM_LABEL = { linkedin: 'LinkedIn', youtube: 'YouTube', instagram: 'Instagram', comunidade: 'Comunidade' };
 const STATUS_LABEL = { agendado: 'Agendado', publicado: 'Publicado', falhou: 'Não saiu' };
 const ORIGIN_LABEL = { social_media: 'pelo Social Media', zernio: 'direto no Zernio', hub: 'pelo hub' };
 
 function PlatformIcon({ platform, size = 12 }) {
   if (platform === 'youtube') return <YoutubeIcon size={size} />;
   if (platform === 'instagram') return <InstagramIcon size={size} />;
+  if (platform === 'comunidade') return <Users size={size} />;
   return <LinkedinIcon size={size} />;
 }
 
@@ -5314,20 +5316,20 @@ function CalendarDayRow({ item, onSelect }) {
 
 function CalendarDetail({ item, onBack, onClose, currentUser, onScheduleIdea, onRemoveIdea }) {
   const m = item.metrics;
-  const [mediaOk, setMediaOk] = useState(true);
-  useEffect(() => { setMediaOk(true); }, [item.key]);
-  // A view do calendário corta a legenda em 280 caracteres: a inteira vem do item.
-  const [fullText, setFullText] = useState(null);
+  // A view do calendário corta a legenda em 280 caracteres e não traz a mídia:
+  // os dois vêm do item da produção.
+  const [production, setProduction] = useState(null);
   useEffect(() => {
-    setFullText(null);
+    setProduction(null);
     if (item.source !== 'hub' || !item.itemId) return undefined;
     let alive = true;
     productionRoomApi.get(item.itemId)
-      .then((data) => { if (alive && data?.item?.caption) setFullText(data.item.caption); })
+      .then((data) => { if (alive && data?.item) setProduction(data.item); })
       .catch(() => {});
     return () => { alive = false; };
   }, [item.key, item.source, item.itemId]);
-  const text = fullText || item.text;
+  const text = production?.caption || item.text;
+  const media = useMemo(() => previewMedia(item, production), [item, production]);
   return (
     <div className={`calendar-sidebar-card cal-detail platform-${item.platform}`}>
       <div className="cal-detail-top">
@@ -5364,13 +5366,9 @@ function CalendarDetail({ item, onBack, onClose, currentUser, onScheduleIdea, on
         </div>
       )}
 
-      {item.media && mediaOk && (
-        <img className="cal-detail-media" src={item.media} alt="" onError={() => setMediaOk(false)} />
-      )}
-
-      {text && text.trim() !== (item.title || '').trim() && (
-        <div className="cal-detail-text"><PostText text={text} /></div>
-      )}
+      <div className="cal-detail-preview">
+        <CalendarPostPreview item={item} media={media} text={text} />
+      </div>
 
       <div className="cal-detail-actions">
         {item.url && (
@@ -5392,7 +5390,7 @@ function CalendarDetail({ item, onBack, onClose, currentUser, onScheduleIdea, on
 function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onScheduleDate, addToast }) {
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [publishedPosts, setPublishedPosts] = useState([]);
-  const [platformFilters, setPlatformFilters] = useState({ linkedin: true, youtube: true, instagram: true });
+  const [platformFilters, setPlatformFilters] = useState({ linkedin: true, youtube: true, instagram: true, comunidade: true });
   // Autores sem chave no mapa permanecem sempre visíveis (ver visiblePublished).
   const [ownerFilters, setOwnerFilters] = useState({ victor: true });
   // Agendado pelo hub no Zernio e pelo Social Media (v_calendar_publications).
@@ -5421,7 +5419,7 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
   useEffect(() => {
     let active = true;
     Promise.all([
-      supabase.from('v_latest_linkedin_post_metrics').select('external_post_id, owner_name, author_name, published_at, hook, content, media_url, post_url, format, likes, comments, shares, views, engagement_total, is_repost, repost_id'),
+      supabase.from('v_latest_linkedin_post_metrics').select('external_post_id, owner_name, author_name, published_at, hook, content, media_url, media_type, post_url, format, likes, comments, shares, views, engagement_total, is_repost, repost_id'),
       supabase.from('v_latest_youtube_video_metrics').select('video_id, owner_name, title, description, thumbnail_url, video_url, published_at, views, likes, comments, engagement_total'),
       supabase.from('v_latest_instagram_post_metrics').select('external_post_id, owner_name, published_at, hook, caption, post_url, format, likes, comments, views, engagement_total, is_repost'),
       supabase.from('content_accounts').select('platform, owner_name, status'),
@@ -5436,6 +5434,7 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
         title: p.hook || 'Post no LinkedIn',
         text: p.content || p.hook,
         media: p.media_url,
+        mediaType: p.media_type,
         url: p.post_url,
         likes: p.likes,
         comments: p.comments,
@@ -5583,7 +5582,7 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
               <span className="cal-count status-publicado">{publishedThisMonth.length} publicados</span>
             </div>
             <div className="calendar-platform-filters">
-              {['linkedin', 'youtube', 'instagram'].map(id => (
+              {['linkedin', 'youtube', 'instagram', 'comunidade'].map(id => (
                 <button
                   key={id}
                   type="button"

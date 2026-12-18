@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calendarEntries, calendarItems, KIND_LABELS } from './calendarPublications.js';
+import { calendarEntries, calendarItems, KIND_LABELS, previewMedia } from './calendarPublications.js';
 
 const row = (over = {}) => ({
   id: 'p1', item_id: 'i1', network: 'linkedin', scheduled_for: '2026-12-16T12:30:00Z', status: 'agendado', post_url: null, error: null,
@@ -71,6 +71,13 @@ describe('calendário: um formato só para o cartão, o dia e o detalhe', () => 
     expect(list[1]).toMatchObject({ source: 'pauta', status: 'agendado', time: '', text: 'Texto final', owner: 'Victor', idea });
   });
 
+  it('Repositórios da Semana (RS-) é da comunidade na Whop, não do Instagram', () => {
+    const rs = row({ id: 'rs', network: 'instagram', source: 'social_media', code: 'RS-2026-12-16', content_kind: 'video_longo' });
+    expect(calendarEntries([rs], [])[0].platform).toBe('comunidade');
+    // agendado de verdade no Instagram pelo hub continua Instagram
+    expect(calendarEntries([row({ network: 'instagram', code: 'C12', content_kind: 'carrossel' })], [])[0].platform).toBe('instagram');
+  });
+
   it('título sem o negrito do markdown', () => {
     const [e] = calendarEntries([row({ caption: '**🧰 Repositórios da Semana #03**\nresto', content_kind: 'video_longo' })], []);
     expect(e).toMatchObject({ title: '🧰 Repositórios da Semana #03', kind: 'Vídeo longo' });
@@ -78,5 +85,33 @@ describe('calendário: um formato só para o cartão, o dia e o detalhe', () => 
 
   it('coletado sem data não entra', () => {
     expect(calendarItems([], [{ key: 'k', platform: 'youtube', published_at: null }], [])).toEqual([]);
+  });
+});
+
+describe('calendário: mídia da prévia', () => {
+  const opt = (path) => ({ kind: 'image', role: 'cover_option', path, signed_url: `https://s/${path}` });
+
+  it('post do LinkedIn mostra a capa escolhida, não as outras opções', () => {
+    const prod = { content_kind: 'post_linkedin', cover_path: 'b', attachments: [opt('a'), opt('b'), opt('c')] };
+    expect(previewMedia({}, prod)).toEqual([{ kind: 'image', src: 'https://s/b' }]);
+  });
+
+  it('Instagram: capa escolhida primeiro, depois as imagens e o vídeo; link fica de fora', () => {
+    const prod = {
+      content_kind: 'carrossel', cover_path: 'b',
+      attachments: [opt('a'), opt('b'), { kind: 'link', url: 'https://yt' }, { kind: 'image', path: 'c2', signed_url: 'https://s/c2' }, { kind: 'video', path: 'v', signed_url: 'https://s/v' }],
+    };
+    expect(previewMedia({}, prod).map((m) => m.src)).toEqual(['https://s/b', 'https://s/c2', 'https://s/v']);
+  });
+
+  it('sem capa escolhida, a primeira opção vira a capa', () => {
+    const prod = { content_kind: 'video_longo', cover_path: null, attachments: [opt('a'), opt('b')] };
+    expect(previewMedia({}, prod)).toEqual([{ kind: 'image', src: 'https://s/a' }]);
+  });
+
+  it('coletado usa a mídia do post; vídeo pelo tipo', () => {
+    expect(previewMedia({ media: 'https://m/1', mediaType: 'video/mp4' })).toEqual([{ kind: 'video', src: 'https://m/1' }]);
+    expect(previewMedia({ media: 'https://m/2' })).toEqual([{ kind: 'image', src: 'https://m/2' }]);
+    expect(previewMedia({ media: null })).toEqual([]);
   });
 });
