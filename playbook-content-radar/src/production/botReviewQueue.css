@@ -672,6 +672,8 @@
 .idea-production-workspace.brq .brq-mat-actions button{display:inline-flex;align-items:center;gap:8px}
 .idea-production-workspace.brq .brq-material-ask .brq-bot-avatar{border:1px solid rgba(255,255,255,.6)}
 .idea-production-workspace.brq .brq-mat-hint{font-size:12px;color:#64748b;line-height:1.45}
+.idea-production-workspace.brq .brq-dm-pilot{margin:0;display:flex;flex-wrap:wrap;gap:4px 8px}
+.idea-production-workspace.brq .brq-dm-pilot .brq-mat-link-btn{font-size:12px}
 .idea-production-workspace.brq .brq-mat-empty{margin:0;font-size:13.5px;line-height:1.5;color:#475569;display:flex;gap:8px;align-items:center}
 .idea-production-workspace.brq .brq-material-note{margin:0;font-size:12.5px}
 .idea-production-workspace.brq .brq-material-note.is-ok{color:var(--vote-green)}

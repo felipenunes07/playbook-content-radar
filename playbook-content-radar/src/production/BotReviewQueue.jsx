@@ -1747,7 +1747,7 @@ function materialHistory(events, progress, scheduleProgress = []) {
         const text = slot ? `marcou o Reels para ${formatDay(slot[1])} às ${slot[2]}` : e.comment === 'cancelado' ? 'cancelou o agendamento' : 'mandou o Social Media agendar';
         return { at: e.created_at, who: e.actor, text, extra: e.notified === false ? notReached(e) : null };
       }
-      if (e.kind === 'automacao') return { at: e.created_at, who: e.actor, text: `montou a DM no Gaio (${AUTOMATION_STATUS[e.comment] || e.comment || 'sem status'})`, keyword: e.keyword };
+      if (e.kind === 'automacao') return { at: e.created_at, who: e.actor, text: e.actor === 'Hub' ? 'ligou a DM no Gaio' : `montou a DM no Gaio (${AUTOMATION_STATUS[e.comment] || e.comment || 'sem status'})`, keyword: e.keyword, extra: e.notified === false ? notReached(e) : null };
       if (e.kind === 'dm_aprovada') return { at: e.created_at, who: e.actor, text: e.comment ? 'aprovou a DM com o texto editado' : 'aprovou a DM', quote: e.comment, extra: e.notified === false ? notReached(e) : null };
       if (e.kind === 'dm_ajuste') return { at: e.created_at, who: e.actor, text: 'pediu mudança na DM', quote: e.comment, extra: e.notified === false ? notReached(e) : null };
       return { at: e.created_at, who: e.actor, text: 'editou o link e a palavra-chave', keyword: e.keyword, url: e.notion_url };
@@ -1890,30 +1890,37 @@ function DmSection({ item, rule, track, canAsk, api, run, busy }) {
   // Editando: a prévia e os avisos seguem o texto que está sendo escrito.
   const shown = draft ? { ...rule, dm_text: draft.dm_text, comment_reply: draft.comment_reply.trim() || null } : rule;
   const warnings = [];
-  if (shown.scope === 'qualquer_post') warnings.push('A regra responde a palavra em qualquer post. Depois que o Reels sair, o Social Media precisa limitar a regra a este post.');
+  const live = rule.status === 'ligado';
+  const pilot = item.dm_autopilot || null;
+  const hubOwns = Boolean(item.dm_hub) || Boolean(pilot?.enabled && !track.dmApproved && !live);
+  if (shown.scope === 'qualquer_post') warnings.push(`A regra responde a palavra em qualquer post. Depois que o Reels sair, ${hubOwns ? 'o hub limita a regra a este post sozinho' : 'o Social Media precisa limitar a regra a este post'}.`);
   if (m?.notion_url && shown.button_url !== m.notion_url) warnings.push('O link do botão não é o mesmo link do material deste vídeo.');
   if (m?.keyword && shown.keyword !== m.keyword) warnings.push(`A palavra da regra (${shown.keyword}) não é a palavra do material (${m.keyword}).`);
   if (!new RegExp(NAME_VARS.source, 'i').test(shown.dm_text)) warnings.push('A DM não chama a pessoa pelo nome. Use {{first_name}} onde vai o nome.');
-  const live = rule.status === 'ligado';
   const canApprove = canAsk && api.approveDm && !track.dmApproved;
   const approve = () => run(() => api.approveDm({ id: item.id, reviewer: item.__reviewer }),
-    `DM aprovada às ${clock(new Date())}.`,
+    (res) => `DM aprovada às ${clock(new Date())}.${res?.hub_liga_regra ? ' O hub está ligando no Gaio.' : ''}`,
     'O Social Media não respondeu agora. A aprovação ficou no histórico; mande de novo daqui a pouco.');
   const saveDraft = () => run(() => api.approveDm({ id: item.id, reviewer: item.__reviewer, dm_text: draft.dm_text.trim(), comment_reply: draft.comment_reply.trim() || null }),
-    `Texto salvo às ${clock(new Date())}. O Social Media troca no Gaio e ${live ? 'mantém ligada' : 'liga'}.`,
+    (res) => `Texto salvo às ${clock(new Date())}. O ${res?.hub_liga_regra ? 'hub' : 'Social Media'} troca no Gaio e ${live ? 'mantém ligada' : 'liga'}.`,
     'O Social Media não respondeu agora. O texto ficou no histórico; mande de novo daqui a pouco.',
     () => setDraft(null));
   const askFix = () => run(() => api.adjustDm({ id: item.id, reviewer: item.__reviewer, comment: fix.trim() }),
     `Pedido mandado às ${clock(new Date())}. Quando o Social Media mudar, a prévia nova aparece aqui.`,
     'O Social Media não respondeu agora. O pedido ficou no histórico; mande de novo daqui a pouco.',
     () => { setFix(''); setAsking(false); });
+  const switchPilot = () => run(() => api.setDmAutopilot({ enabled: !pilot.enabled, reviewer: item.__reviewer }),
+    (res) => (res?.dm_autopilot?.enabled
+      ? 'Ligado: nas próximas aprovações, o hub liga a regra no Gaio sozinho.'
+      : `Desligado: quem liga a regra volta a ser o Social Media.${res?.returned?.length ? ` Devolvido a ele: ${res.returned.join(', ')}.` : ''}`),
+    'Desligado, mas o Social Media não respondeu. Avise ele para ligar as DMs já aprovadas.');
 
   return (
     <section className="brq-dm" aria-label="Resposta automática no Gaio">
       <div className="brq-dm-head">
         <span className="brq-mat-panel-label">Resposta automática no Gaio</span>
         <span className={`brq-mat-pill is-${track.dmProblem ? 'blocked' : live ? 'done' : track.dmApproved ? 'busy' : 'action'}`}>
-          {track.dmProblem ? 'Com problema' : live ? 'Ligada' : rule.status === 'desligado' ? 'Desligada' : track.dmApproved ? 'Aprovada, ligando' : 'Rascunho'}
+          {track.dmProblem ? 'Com problema' : live && track.hubPending ? 'Ligada, trocando o texto' : live ? 'Ligada' : rule.status === 'desligado' ? 'Desligada' : track.dmApproved ? 'Aprovada, ligando' : 'Rascunho'}
         </span>
       </div>
       <div className="brq-dm-body">
@@ -1990,6 +1997,16 @@ function DmSection({ item, rule, track, canAsk, api, run, busy }) {
               Pedir mudança ao bot
             </button>
           ))}
+          {pilot && (
+            <p className="brq-mat-hint brq-dm-pilot">
+              {pilot.enabled ? 'Depois de aprovada, o hub liga a regra no Gaio sozinho.' : 'Depois de aprovada, o Social Media liga a regra no Gaio.'}
+              {canAsk && api.setDmAutopilot && (
+                <button type="button" className="brq-mat-link-btn" disabled={busy} onClick={switchPilot}>
+                  {pilot.enabled ? 'Desligar em todos os vídeos' : 'Deixar o hub ligar sozinho'}
+                </button>
+              )}
+            </p>
+          )}
         </div>
       </div>
     </section>
@@ -2028,7 +2045,7 @@ function checklistRows(item, track, rule) {
     { key: 'dia', label: 'Dia e hora', state: slot ? 'done' : track.needsSlot ? 'now' : 'todo',
       detail: slot || (track.needsSlot ? 'Você escolhe acima' : 'Depois do material') },
     { key: 'dm', label: 'DM no Gaio', state: dm === 'todo' && rule?.status === 'ligado' ? 'done' : dm,
-      detail: track.dmProblem ? 'Com problema, veja acima' : rule?.status === 'ligado' && item.rule_check ? `Ligada · palavra ${rule.keyword} · conferida no Gaio ${formatDateTime(item.rule_check.checked_at)}` : rule?.status === 'ligado' ? `Ligada · palavra ${rule.keyword}` : rule && !track.dmApproved ? 'Confira e aprove abaixo' : rule ? 'O Social Media está ligando' : dm === 'todo' ? 'Depois do dia escolhido' : 'O Social Media está montando' },
+      detail: track.dmProblem ? 'Com problema, veja acima' : rule?.status === 'ligado' && item.rule_check ? `Ligada · palavra ${rule.keyword} · conferida no Gaio ${formatDateTime(item.rule_check.checked_at)}` : rule?.status === 'ligado' ? `Ligada · palavra ${rule.keyword}` : rule && !track.dmApproved ? 'Confira e aprove abaixo' : rule ? `O ${track.hubPending ? 'hub' : 'Social Media'} está ligando` : dm === 'todo' ? 'Depois do dia escolhido' : 'O Social Media está montando' },
     { key: 'agendado', label: 'Agendado no Zernio', state: sched,
       detail: sched === 'done' ? `Vai ao ar ${slot || ''}`.trim() : sched === 'blocked' ? blockedWhy : sched === 'now' ? 'O Social Media está agendando' : rule?.status === 'ligado' ? 'Depois do dia escolhido' : 'Depois do dia e da DM' },
   ];
@@ -2046,7 +2063,7 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
   const progress = item.material_progress || [];
   const scheduleProgress = item.schedule_progress || [];
   const rule = item.automation || null;
-  const track = materialTrack({ status: item.status, scheduled_at: item.scheduled_at, publishDate: item.publish_date, material: m, events, progress, automation: rule, ruleCheck: item.rule_check || null, scheduleProgress });
+  const track = materialTrack({ status: item.status, scheduled_at: item.scheduled_at, publishDate: item.publish_date, material: m, events, progress, automation: rule, ruleCheck: item.rule_check || null, hubDm: item.dm_hub || null, scheduleProgress });
   const history = materialHistory(events, progress, scheduleProgress);
   const canAsk = canReview(currentUser);
   const scheduled = track.steps.find((st) => st.key === 'agendado').state === 'done';
@@ -2060,18 +2077,19 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
   useEffect(() => { if (deliveredAt) setNote((n) => (n?.tone === 'error' ? null : n)); }, [deliveredAt]);
   // Enquanto o bot prepara, a tela confere sozinha a cada 15 s se já chegou.
   useEffect(() => {
-    if (!(track.preparing || waitingSocial) || !onChanged) return undefined;
+    if (!(track.preparing || waitingSocial || track.hubPending) || !onChanged) return undefined;
     const timer = setInterval(() => { onChanged(); }, MATERIAL_POLL_MS);
     return () => clearInterval(timer);
-  }, [track.preparing, waitingSocial, onChanged]);
+  }, [track.preparing, waitingSocial, track.hubPending, onChanged]);
 
   const run = async (call, ok, fail, after) => {
     setBusy(true);
     try {
       const res = await call();
-      setNote(res?.notified === false
+      // Com o hub ligando a regra, a DM aprovada não depende do aviso ao bot.
+      setNote(res?.notified === false && !res.hub_liga_regra
         ? { tone: 'error', text: res.notify_error ? `${fail} Motivo: ${res.notify_error}` : fail }
-        : { tone: 'ok', text: ok });
+        : { tone: 'ok', text: typeof ok === 'function' ? ok(res) : ok });
       after?.();
       await onChanged?.();
     } catch (err) {

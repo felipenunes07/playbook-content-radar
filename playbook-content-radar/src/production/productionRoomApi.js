@@ -94,6 +94,7 @@ export function createProductionRoomApi(client) {
     cancelPublishSlot: (payload) => call({ action: 'cancel_publish_slot', ...payload }),
     approveDm: (payload) => call({ action: 'approve_dm', ...payload }),
     adjustDm: (payload) => call({ action: 'adjust_dm', ...payload }),
+    setDmAutopilot: (payload) => call({ action: 'set_dm_autopilot', ...payload }),
     addEditNote: (payload) => call({ action: 'add_edit_note', ...payload }),
     editNoteUpload: (payload) => call({ action: 'edit_note_upload', ...payload }),
     deleteEditNote: (payload) => call({ action: 'delete_edit_note', ...payload }),

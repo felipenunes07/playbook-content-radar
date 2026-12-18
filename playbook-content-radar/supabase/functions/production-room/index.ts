@@ -15,6 +15,7 @@
 // (20261207130000_gravacao_do_victor.sql).
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { readGaioWorkflow, type RuleToCheck } from '../_shared/gaioRule.ts';
+import { buildRule, gaioCall, linkOpens, type RuleToBuild } from '../_shared/gaioWriter.ts';
 import { adminClient, corsHeaders } from '../_shared/server.ts';
 import {
   botWebhooksFromEnv,
@@ -31,7 +32,10 @@ import {
   type MaterialRow,
   type CreatorRow,
   type MaterialEventRow,
+  type ApprovalRow,
   type AutomationRow,
+  type DmAutopilot,
+  type DmBuilder,
   type ResetResult,
   type SentNoteRow,
   type RoomDeps,
@@ -51,9 +55,77 @@ const webhooks = botWebhooksFromEnv(Deno.env.toObject(), warn);
 // Agendamento pelo hub no Zernio. Nunca logar a chave.
 const zernioKey = Deno.env.get('ZERNIO_API_KEY')?.trim();
 const zernio = zernioKey ? { zernio: zernioClient(zernioKey), accounts: accountsFromEnv(Deno.env.toObject()) } : undefined;
-// Só leitura das regras (escopo workflows:read). Nunca logar a chave.
+// Confere e, com o piloto ligado, escreve a regra da DM aprovada (escopos workflows:read,
+// write e publish; nada de conversas nem mensagens). Nunca logar a chave.
 const gaioKey = Deno.env.get('GAIO_API_KEY')?.trim();
 const REQUEST_COLUMNS = 'id, source_item_id, target_kind, target_bot, comment, requested_by, created_at, recording_path, recording_url';
+
+const APPROVAL_COLUMNS = 'item_id, keyword, dm_text, button_label, button_url, comment_reply, approved_by, approved_at, revoked_at, rule_stage';
+
+/** Piloto da regra "comenta PALAVRA": content_dm_autopilot e content_dm_approvals. */
+function dmBuilder(client: ReturnType<typeof adminClient>, key: string): DmBuilder {
+  const approvals = () => client.from('content_dm_approvals');
+  const automations = () => client.from('content_dm_automations');
+  const call = gaioCall(key);
+  return {
+    async autopilot() {
+      const { data, error } = await client.from('content_dm_autopilot').select('enabled, updated_by, updated_at').single();
+      if (error) throw error;
+      return data as DmAutopilot;
+    },
+    async setAutopilot(enabled, by) {
+      const { data, error } = await client.from('content_dm_autopilot')
+        .update({ enabled, updated_by: by, updated_at: new Date().toISOString() }).eq('id', true)
+        .select('enabled, updated_by, updated_at').single();
+      if (error) throw error;
+      return data as DmAutopilot;
+    },
+    async getApproval(itemId) {
+      const { data, error } = await approvals().select(APPROVAL_COLUMNS).eq('item_id', itemId).maybeSingle();
+      if (error) throw error;
+      return (data ?? null) as ApprovalRow | null;
+    },
+    async saveApproval(approval) {
+      const { error } = await approvals().upsert({ ...approval, revoked_at: null, rule_stage: null, rule_synced_at: null });
+      if (error) throw error;
+    },
+    async revokeApproval(itemId) {
+      const { error } = await approvals().update({ revoked_at: new Date().toISOString() }).eq('item_id', itemId).is('revoked_at', null);
+      if (error) throw error;
+    },
+    async releaseApprovals() {
+      const { data, error } = await approvals().update({ revoked_at: new Date().toISOString() })
+        .is('revoked_at', null).or('rule_stage.is.null,rule_stage.eq.qualquer_post').select(APPROVAL_COLUMNS);
+      if (error) throw error;
+      return (data ?? []) as ApprovalRow[];
+    },
+    async rulesToBuild() {
+      const { data, error } = await client.rpc('dm_rules_to_build');
+      if (error) throw error;
+      return (data ?? []) as RuleToBuild[];
+    },
+    build: (rule, now) => buildRule(rule, {
+      call, linkOpens,
+      async saveWorkflowId(itemId, workflowId) {
+        const { error } = await automations().update({ workflow_id: workflowId }).eq('item_id', itemId);
+        if (error) throw error;
+      },
+    }, now),
+    async saveLive(rule, workflowId, stage) {
+      const now = new Date().toISOString();
+      const { data, error } = await approvals().update({ rule_stage: stage, rule_synced_at: now })
+        .eq('item_id', rule.item_id).eq('approved_at', rule.approved_at).is('revoked_at', null).select('item_id');
+      if (error) throw error;
+      if (!data?.length) return false;
+      const saved = await automations().update({
+        workflow_id: workflowId, keyword: rule.keyword, dm_text: rule.dm_text, button_label: rule.button_label, button_url: rule.button_url,
+        comment_reply: rule.comment_reply, scope: stage, status: 'ligado', reported_by: 'Hub', updated_at: now,
+      }).eq('item_id', rule.item_id);
+      if (saved.error) throw saved.error;
+      return true;
+    },
+  };
+}
 
 function deps(): RoomDeps {
   const client = adminClient();
@@ -228,6 +300,9 @@ function deps(): RoomDeps {
       const { error } = await client.from('content_dm_rule_checks').upsert(row);
       if (error) throw error;
     },
+    dmBuilder: gaioKey ? dmBuilder(client, gaioKey) : undefined,
+    // Sem waitUntil a regra só espera a rodada de 15 min.
+    background: (work) => { (globalThis as any).EdgeRuntime?.waitUntil(work); },
     async addMaterialEvent(event) {
       const { error } = await client.from('content_material_events').insert(event);
       if (error) throw error;

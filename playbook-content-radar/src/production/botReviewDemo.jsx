@@ -356,7 +356,7 @@ function seed() {
   const automations = { [ids.agendado]: { tool: 'Gaio', workflow_id: 'wf-r19', keyword: 'RETROSPECTIVA', dm_text: 'Oi, {{first_name}}! Aqui está o passo a passo.', button_label: 'Abrir material', button_url: 'https://www.notion.so/claude-wrapped', comment_reply: 'Te mandei no Direct!', scope: 'post', status: 'ligado', reported_by: 'Social Media', updated_at: ago(5) } };
   const materialEvents = [{ item_id: ids.agendado, kind: 'agendar', actor: 'Felipe', comment: `${slot.day} 11:00`, notion_url: null, keyword: null, notified: true, created_at: ago(2) }];
   const ruleChecks = { [ids.agendado]: { problem: null, checked_at: ago(0.2) } };
-  return { items, versions, reviews, requests, progress, resets: [], notes: [], materials, materialEvents, automations, ruleChecks };
+  return { items, versions, reviews, requests, progress, resets: [], notes: [], materials, materialEvents, automations, ruleChecks, approvals: {}, dmAutopilot: { enabled: true, updated_by: 'Felipe', updated_at: ago(5) } };
 }
 
 // Mesma regra da view v_content_news (migração 20261205130000).
@@ -440,6 +440,19 @@ export function createDemoRoomApi() {
     async getMaterialEvents(id) { return db.materialEvents.filter((e) => e.item_id === id); },
     async getAutomation(id) { return db.automations[id] ?? null; },
     async getRuleCheck(id) { return db.ruleChecks[id] ?? null; },
+    // O hub da demonstração liga a regra 3 s depois da aprovação (demoGaio).
+    dmBuilder: {
+      async autopilot() { return db.dmAutopilot; },
+      async setAutopilot(enabled, by) { db.dmAutopilot = { enabled, updated_by: by, updated_at: new Date().toISOString() }; return db.dmAutopilot; },
+      async getApproval(id) { return db.approvals[id] ?? null; },
+      async saveApproval(a) { db.approvals[a.item_id] = { ...a, rule_stage: null, revoked_at: null }; },
+      async revokeApproval(id) { db.approvals[id].revoked_at = new Date().toISOString(); },
+      async releaseApprovals() {
+        const open = Object.values(db.approvals).filter((a) => !a.revoked_at && a.rule_stage !== 'post');
+        open.forEach((a) => { a.revoked_at = new Date().toISOString(); });
+        return open;
+      },
+    },
     async addMaterialEvent(e) { db.materialEvents.push({ notion_url: null, keyword: null, ...e, created_at: new Date().toISOString() }); },
     async editMaterial({ id, reviewer, notion_url, keyword }) {
       const kw = keyword ? keyword.trim().toUpperCase() : null;
@@ -591,17 +604,20 @@ export function createDemoRoomApi() {
     // Sem dia escolhido o Social Media da demonstração espera, como o de verdade.
     if (db.items.find((i) => i.id === id)?.publish_date) demoGaio(id, 'rascunho', 'Oi, {{first_name}}! Tá aqui o que eu mostrei no vídeo: o link oficial, o passo a passo e o prompt pronto pra colar. Me conta se rodou aí!');
   }, 4000);
-  // O "Social Media" da demonstração monta a regra no Gaio 3 s depois e a liga quando o Victor aprova.
+  // O "Social Media" da demonstração monta a regra no Gaio 3 s depois e, sem o hub, a liga quando o Victor aprova.
   const demoGaio = (id, status, dmText, reply) => setTimeout(() => {
     const m = db.materials[id];
     if (!m) return;
     const prev = db.automations[id];
+    const approval = status === 'ligado' ? db.approvals[id] : null;
+    const by = approval && !approval.revoked_at ? 'Hub' : 'Social Media';
+    if (by === 'Hub') approval.rule_stage = 'qualquer_post';
     db.automations[id] = {
       tool: 'Gaio', workflow_id: 'wf-demo', keyword: m.keyword, dm_text: dmText ?? prev?.dm_text, button_label: 'Abrir material',
-      button_url: m.notion_url, comment_reply: reply !== undefined ? reply : (prev?.comment_reply ?? 'Te mandei no Direct!'), scope: status === 'ligado' ? 'post' : 'qualquer_post', status,
-      reported_by: 'Social Media', updated_at: new Date().toISOString(),
+      button_url: m.notion_url, comment_reply: reply !== undefined ? reply : (prev?.comment_reply ?? 'Te mandei no Direct!'), scope: status === 'ligado' && by !== 'Hub' ? 'post' : 'qualquer_post', status,
+      reported_by: by, updated_at: new Date().toISOString(),
     };
-    db.materialEvents.push({ item_id: id, kind: 'automacao', actor: 'Social Media', comment: status, notion_url: null, keyword: m.keyword, notified: null, created_at: new Date().toISOString() });
+    db.materialEvents.push({ item_id: id, kind: 'automacao', actor: by, comment: status, notion_url: null, keyword: m.keyword, notified: by === 'Hub' ? true : null, created_at: new Date().toISOString() });
   }, 3000);
   const call = async (body) => {
     await new Promise((r) => setTimeout(r, 250));
@@ -653,6 +669,7 @@ export function createDemoRoomApi() {
       demoGaio(payload.id, 'ligado', payload.dm_text, payload.dm_text === undefined ? undefined : payload.comment_reply);
       return res;
     },
+    setDmAutopilot: (payload) => call({ action: 'set_dm_autopilot', ...payload }),
     adjustDm: async (payload) => {
       const res = await call({ action: 'adjust_dm', ...payload });
       demoGaio(payload.id, 'rascunho', `Oi, {{first_name}}! (ajustado: ${payload.comment}) Aqui está o material:`);

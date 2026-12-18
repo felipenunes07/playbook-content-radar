@@ -769,7 +769,7 @@ export const SOCIAL_NUDGE_MS = 10 * 60_000;
 // Eventos que acordam o Social Media: depois de cada um ele tem que responder.
 const SOCIAL_WAKERS = ['agendar', 'dm_aprovada', 'dm_ajuste', 'editado'];
 
-export function materialTrack({ status, scheduled_at = null, publishDate = null, material, events = [], progress = [], automation = null, ruleCheck = null, scheduleProgress = [], now = Date.now() }) {
+export function materialTrack({ status, scheduled_at = null, publishDate = null, material, events = [], progress = [], automation = null, ruleCheck = null, hubDm = null, scheduleProgress = [], now = Date.now() }) {
   const time = (v) => new Date(v).getTime();
   const asks = events.filter((e) => e.kind === 'pedido' || e.kind === 'ajuste');
   const lastAsk = asks.at(-1) ?? null;
@@ -781,7 +781,9 @@ export function materialTrack({ status, scheduled_at = null, publishDate = null,
   // A DM no Gaio: o Social Media relata a regra; o Victor aprova; o bot liga.
   const dmLive = automation?.status === 'ligado';
   // Já agendado e o Direct não sairia: vale o que o hub leu no Gaio; sem leitura, o que o bot relatou.
-  const dmProblem = !(scheduled && material?.keyword) ? null
+  // O hub tentou ligar a DM aprovada e não conseguiu: avisa já, sem esperar agendar.
+  const hubPending = hubDm === 'pendente';
+  const dmProblem = hubPending && ruleCheck?.problem ? ruleCheck.problem : !(scheduled && material?.keyword) ? null
     : ruleCheck ? ruleCheck.problem : dmLive ? null : 'A regra do Gaio ainda não foi ligada.';
   const lastDm = events.filter((e) => e.kind === 'dm_aprovada' || e.kind === 'dm_ajuste' || e.kind === 'automacao').at(-1) ?? null;
   const dmApproved = Boolean(automation) && !dmLive && lastDm?.kind === 'dm_aprovada';
@@ -789,7 +791,7 @@ export function materialTrack({ status, scheduled_at = null, publishDate = null,
   const needsSlot = delivered && !scheduled && !publishDate;
   const MAGNET = 'Instagram Magnet';
   const SOCIAL = 'Social Media';
-  const lastWake = delivered ? events.filter((e) => SOCIAL_WAKERS.includes(e.kind) && time(e.created_at) >= time(material.delivered_at)).at(-1) ?? null : null;
+  const lastWake = delivered ? events.filter((e) => (SOCIAL_WAKERS.includes(e.kind) || (e.kind === 'automacao' && e.actor === 'Hub')) && time(e.created_at) >= time(material.delivered_at)).at(-1) ?? null : null;
   // Trava de antes do último aviso já foi resolvida por quem avisou: só a nova conta.
   const lastSaid = scheduleProgress.at(-1);
   const socialBlocked = delivered && !scheduled && lastSaid?.status === 'bloqueado'
@@ -812,7 +814,7 @@ export function materialTrack({ status, scheduled_at = null, publishDate = null,
   // disser nada (andamento ou DM relatada) em 10 min, o hub pede para cobrar.
   const socialSince = delivered ? Math.max(time(material.delivered_at), lastWake ? time(lastWake.created_at) : 0) : 0;
   const socialSaid = scheduleProgress.filter((p) => time(p.created_at) >= socialSince).at(-1) ?? null;
-  const socialHeard = Boolean(socialSaid) || (automation && time(automation.updated_at) >= socialSince);
+  const socialHeard = Boolean(socialSaid) || (automation && automation.reported_by !== 'Hub' && time(automation.updated_at) >= socialSince);
   const wakeFailed = lastWake?.notified === false;
   const socialStale = !socialHeard && now - socialSince >= SOCIAL_NUDGE_MS;
   const social = (text) => {
@@ -833,6 +835,7 @@ export function materialTrack({ status, scheduled_at = null, publishDate = null,
     headline = { tone: 'done', who: null, text: when ? `Agendado no Zernio: vai ao ar ${when}.` : 'Agendado no Zernio.' };
   }
   else if (needsSlot) headline = { tone: 'action', who: 'Victor', text: 'Sua vez: escolha o dia e a hora do Reels.' };
+  else if (hubPending) headline = { tone: 'busy', who: 'Hub', text: 'DM aprovada. O hub está ligando a regra no Gaio; depois o Social Media agenda.' };
   else if (socialBlocked) headline = { tone: 'blocked', who: SOCIAL, text: `Social Media travou: ${socialBlocked.message || 'o bot não disse o motivo'}`, nudge: true };
   else if (delivered && dmLive) headline = social('DM ligada no Gaio. Falta o Social Media agendar.');
   else if (delivered && dmApproved) headline = social('DM aprovada. O Social Media liga a regra no Gaio e agenda.');
@@ -840,7 +843,7 @@ export function materialTrack({ status, scheduled_at = null, publishDate = null,
   else if (delivered && automation) headline = { tone: 'action', who: 'Victor', text: 'Sua vez: confira a DM do Gaio e aprove.' };
   else if (delivered) headline = social('O Social Media está montando a DM no Gaio.');
   else headline = { tone: 'idle', who: 'Victor', text: 'Ainda não foi pedido ao Instagram Magnet.' };
-  return { steps, headline, delivered, preparing, dmApproved, dmProblem, needsSlot, waitingSocial: headline.who === SOCIAL && headline.tone !== 'blocked' };
+  return { steps, headline, delivered, preparing, dmApproved, dmProblem, hubPending, needsSlot, waitingSocial: headline.who === SOCIAL && headline.tone !== 'blocked' };
 }
 
 // Alinha duas listas (LCS), sem varrer o começo e o fim que já são iguais.
