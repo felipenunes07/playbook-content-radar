@@ -5573,7 +5573,7 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
         <p>Tudo o que está agendado e o que já saiu no LinkedIn, no Instagram e no YouTube. Clique num post para ver o texto e os números.</p>
       </div>
 
-      <div className="calendar-view-container">
+      <div className={`calendar-view-container${selected ? ' has-detail' : ''}`}>
         <div className="calendar-main-card">
           <div className="calendar-control-header">
             <div className="calendar-month-title">
