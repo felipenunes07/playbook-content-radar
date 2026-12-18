@@ -7,6 +7,7 @@
 
 import {
   BUCKET, CONTENT_KINDS, type EditNoteForBot, FUNNEL_STAGES, MAX_UPLOAD_BYTES, noteTime, notesForBot, REPOS_BOT, SECOND_BRAIN_BOT, type SentNoteRow, type StoredObject, UPLOAD_URL_TTL_SECONDS,
+  constantTimeEqual,
 } from './productionInbox.ts';
 export { type EditNoteForBot, noteTime, notesForBot, REPOS_BOT, SECOND_BRAIN_BOT, type SentNoteRow };
 import {
@@ -17,6 +18,8 @@ import {
   isIdeaRequestAction,
 } from './ideaRequests.ts';
 import { handleReference, isReferenceAction, type ReferenceDeps, type ReferenceWebhookPayload } from './contentReferences.ts';
+import { handleNewIdea, isNewIdeaAction, type NewIdeaDeps, type NewIdeaWebhookPayload } from './newIdeas.ts';
+import { handlePublication, isPublicationAction, type PublicationDeps, type PublicationContext } from './publications.ts';
 
 export { BUCKET };
 
@@ -64,17 +67,24 @@ export const RECORDING_KIND = 'reels_editado';
 export const LINKEDIN_KIND = 'post_linkedin';
 /** Post de fundo de funil (página Fundo de funil): mesmas regras do transacional, página separada. */
 export const LINKEDIN_FUNNEL_KIND = 'post_linkedin_fundo';
-const LINKEDIN_KINDS: readonly (string | null | undefined)[] = [LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND];
-const isLinkedinPost = (row: { content_kind: string | null }) => LINKEDIN_KINDS.includes(row.content_kind);
+/** Cheat sheet / one-pager de vendas (página Cheat sheet, daily de 14/12/2026): PDF ou imagem para baixar. */
+export const CHEAT_SHEET_KIND = 'cheat_sheet';
+/**
+ * Tipos com página própria no hub: ficam fora da Revisão dos bots e a decisão
+ * vai direto ao bot dono, sem Showrunner nem Social Media.
+ */
+const OWN_PAGE_KINDS: readonly (string | null | undefined)[] = [LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND];
+const hasOwnPage = (row: { content_kind: string | null }) => OWN_PAGE_KINDS.includes(row.content_kind);
+const isLinkedinPost = (row: { content_kind: string | null }) => row.content_kind === LINKEDIN_KIND || row.content_kind === LINKEDIN_FUNNEL_KIND;
 type PageRow = { content_kind: string | null; origin_bot?: string | null; status?: string };
-/** Roteiro aprovado vai para a esteira dos vídeos (Gravação, Edição, Material) na Revisão dos bots. */
+/** Roteiro aprovado vai para a esteira dos vídeos (Gravação, Edição, Material) na página Instagram. */
 const inVideoLine = (row: PageRow) => row.content_kind === 'roteiro' && row.status === 'Aprovado';
 /**
- * A página do hub onde o item mora; null = Revisão dos bots. O Segundo Cérebro
+ * A página do hub onde o item mora; null = Instagram (Revisão dos bots). O Segundo Cérebro
  * vem antes do LinkedIn: o post do LinkedIn dele mora na página dele.
  */
 const pageOf = (row: PageRow) => (row.origin_bot === SECOND_BRAIN_BOT && !inVideoLine(row) ? SECOND_BRAIN_BOT
-  : isLinkedinPost(row) ? row.content_kind
+  : hasOwnPage(row) ? row.content_kind
   : row.origin_bot === REPOS_BOT ? REPOS_BOT : null);
 export const RECORDING_BOT = 'Reels Editor';
 /** Tipo do vídeo -> extensão do path. O bucket bot-deliveries aceita os dois. */
@@ -331,6 +341,7 @@ export type RoomRequest =
   | { action: 'request_schedule'; id: string; reviewer: string }
   | { action: 'set_publish_slot'; id: string; reviewer: string; publish_date: string; publish_time: string }
   | { action: 'cancel_publish_slot'; id: string; reviewer: string }
+  | ({ action: 'set_result' } & ResultInput)
   | { action: 'edit_material'; id: string; reviewer: string; notion_url: string; keyword: string | null }
   | { action: 'add_edit_note'; item_id: string; version: number; at_seconds: number | null; comment: string; image_path: string | null; reviewer: string }
   | { action: 'edit_note_upload'; item_id: string; mime: string; size: number; reviewer: string }
@@ -339,7 +350,7 @@ export type RoomRequest =
   | { action: 'news'; since: string }
   | ({ action: 'edit' } & EditInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'cancel_publish_slot', 'approve_dm', 'adjust_dm', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'cancel_publish_slot', 'approve_dm', 'adjust_dm', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit', 'set_result'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue', 'funnel_stage'],
   get: ['id'],
@@ -365,7 +376,12 @@ const FIELDS: Record<string, string[]> = {
   send_edit_notes: ['id', 'version', 'reviewer'],
   news: ['since'],
   edit: ['id', 'version', 'script', 'caption', 'editor'],
+  set_result: ['id', 'reviewer', 'conversations_opened', 'published_url'],
 };
+
+/** Resultado do post, anotado depois de publicar: conversas abertas e link. */
+export type ResultInput = { id: string; reviewer: string; conversations_opened: number | null; published_url: string | null };
+export const MAX_CONVERSATIONS = 10_000;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -543,6 +559,20 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     return { action, id: uuid(body.id), reviewer: reviewerOf(body), publish_date: date, publish_time: time };
   }
 
+  // Resultado do post (fundo de funil): quantas conversas abriu e o link publicado.
+  if (action === 'set_result') {
+    const n = body.conversations_opened;
+    if (n !== null && n !== undefined && (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > MAX_CONVERSATIONS)) {
+      throw new RoomError(`conversations_opened deve ser um número inteiro de 0 a ${MAX_CONVERSATIONS}`);
+    }
+    const raw = typeof body.published_url === 'string' ? body.published_url.trim() : '';
+    if (body.published_url !== undefined && body.published_url !== null && typeof body.published_url !== 'string') {
+      throw new RoomError('published_url deve ser texto');
+    }
+    if (raw && (!/^https:\/\/\S+$/.test(raw) || raw.length > 2000)) throw new RoomError('O link publicado precisa começar com https://');
+    return { action, id: uuid(body.id), reviewer: reviewerOf(body), conversations_opened: (n as number | null | undefined) ?? null, published_url: raw || null };
+  }
+
   // Aprovar a DM, com o texto que o Victor editou no hub se veio.
   if (action === 'approve_dm') {
     const base = { action, id: uuid(body.id), reviewer: reviewerOf(body) } as const;
@@ -693,6 +723,10 @@ export type ItemRow = {
   published_url?: string | null;
   status_changed_at?: string | null;
   caption_options?: unknown[] | null;
+  /** Rótulos do bot (fundo de funil): {angulo, modelo, pedido}. */
+  meta?: Record<string, unknown> | null;
+  /** Conversas/reuniões que o post abriu, anotado no hub. */
+  conversations_opened?: number | null;
 };
 
 export type VersionRow = { version: number; snapshot: Record<string, unknown>; created_by: string | null; created_at: string };
@@ -739,7 +773,7 @@ export type FacetRow = { id?: string; status: string; content_kind: string | nul
 export const LIST_COLUMNS =
   'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, publish_time, scheduled_at, created_at, updated_at, parent_id, attachments, cover_path, script, caption, inspiration, funnel_stage';
 export const DETAIL_COLUMNS =
-  `${LIST_COLUMNS}, source_links, published_url, status_changed_at, caption_options`;
+  `${LIST_COLUMNS}, source_links, published_url, status_changed_at, caption_options, meta, conversations_opened`;
 
 const EXCERPT_MAX = 240;
 
@@ -942,6 +976,13 @@ export type BotWebhooks = Record<string, BotWebhook>;
 
 /** A plataforma dos bots: até 20 s, uma tentativa, sem nova tentativa. O OpenBot chega a levar 5 s ou mais para responder. */
 export const WEBHOOK_TIMEOUT_MS = 20_000;
+/**
+ * Até 3 tentativas quando o OpenBot responde 429/5xx ou a rede cai (R10,
+ * 14/12/2026: a rotina do Reels Editor respondeu 503 e o aviso se perdeu).
+ * Espera 3 s e depois 8 s entre elas. Recusa (4xx) e timeout não repetem.
+ */
+export const WEBHOOK_ATTEMPTS = 3;
+export const WEBHOOK_RETRY_DELAYS_MS = [3000, 8000];
 export const WEBHOOK_EVENT = 'pedido_do_roteiro';
 export const DECISION_EVENT = 'decisao_do_victor';
 export const APPROVED_EVENT = 'aprovado_para_agendar';
@@ -951,6 +992,11 @@ export const DECISION_BOT = 'Showrunner';
 export const SCHEDULING_BOT = 'Social Media';
 /** Só texto: aprovado, não vai para o Instagram. */
 const NOT_POSTED_KINDS = ['roteiro'];
+/**
+ * O Victor agenda pelo hub (bloco Publicação, via Zernio), sem o Social Media.
+ * Avisar o bot também fazia o post sair duas vezes (Felipe, 14/12/2026).
+ */
+const HUB_SCHEDULED_KINDS = ['carrossel', 'post_tweet'];
 
 /** Corpo do aviso, pequeno de propósito: o roteiro inteiro o bot lê na ação `requests`. */
 export type WebhookPayload = {
@@ -1100,7 +1146,7 @@ export function webhookPayload(request: RequestRow, roteiro: Pick<ItemRow, 'code
  * resposta de erro, rede fora ou mais de 20 s: false, e o bot vê o pedido na
  * próxima consulta de `requests`. Nunca lança.
  */
-type AnyBotPayload = BotEvent | IdeaWebhookPayload | ReferenceWebhookPayload | ResetWebhookPayload | ReopenWebhookPayload;
+type AnyBotPayload = BotEvent | IdeaWebhookPayload | ReferenceWebhookPayload | NewIdeaWebhookPayload | ResetWebhookPayload | ReopenWebhookPayload;
 
 /** Avisa o bot. false = não chegou (o motivo vai para o log). */
 export async function notifyBot(deps: RoomDeps, bot: string, payload: AnyBotPayload): Promise<boolean> {
@@ -1123,6 +1169,24 @@ export async function notifyBotWhy(deps: RoomDeps, bot: string, payload: AnyBotP
     deps.warn(`production-room: não consegui assinar o aviso para "${bot}" (${(error as Error)?.name || 'erro'}); o bot vê na próxima consulta`);
     return { ok: false, reason: 'O segredo da rotina deste bot está errado no hub' };
   }
+  let last: { ok: false; reason: string; log: string; retry: boolean } | null = null;
+  for (let attempt = 1; attempt <= WEBHOOK_ATTEMPTS; attempt++) {
+    if (attempt > 1) await (deps.sleep ?? sleep)(WEBHOOK_RETRY_DELAYS_MS[attempt - 2]);
+    const result = await postOnce(deps, hook.url, body, signature);
+    if (result.ok) return { ok: true, reason: null };
+    last = result;
+    if (!result.retry) break;
+  }
+  const tries = last!.retry ? ` (${WEBHOOK_ATTEMPTS} tentativas)` : '';
+  deps.warn(`production-room: ${last!.log.replace('{bot}', `"${bot}"`)}${tries}; o bot vê na próxima consulta`);
+  return { ok: false, reason: last!.reason };
+}
+
+/** Erro passageiro do OpenBot (fora do ar, sobrecarregado): vale tentar de novo. */
+const RETRY_STATUS = (status: number) => status === 429 || status >= 500;
+
+/** Um POST na rotina. `retry`: vale tentar de novo. Timeout não repete: o bot pode ter recebido. */
+async function postOnce(deps: RoomDeps, url: string, body: string, signature: Record<string, string>) {
   // Os 20 s contam só o POST.
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1134,7 +1198,7 @@ export async function notifyBotWhy(deps: RoomDeps, bot: string, payload: AnyBotP
   });
   try {
     const res = await Promise.race([
-      deps.postWebhook(hook.url, {
+      deps.postWebhook(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...signature },
         body,
@@ -1142,23 +1206,31 @@ export async function notifyBotWhy(deps: RoomDeps, bot: string, payload: AnyBotP
       }),
       timeout,
     ]);
-    if (res.status >= 200 && res.status < 300) return { ok: true, reason: null };
+    if (res.status >= 200 && res.status < 300) return { ok: true as const };
     // O motivo da recusa vem no corpo da resposta (texto do OpenBot, não tem o nosso segredo).
     const detail = res.detail ? `: ${res.detail.slice(0, 300)}` : '';
-    deps.warn(`production-room: a rotina de "${bot}" respondeu HTTP ${res.status}${detail}; o bot vê na próxima consulta`);
-    return { ok: false, reason: `HTTP ${res.status}${detail}`.slice(0, 300) };
+    return {
+      ok: false as const,
+      retry: RETRY_STATUS(res.status),
+      log: `a rotina de {bot} respondeu HTTP ${res.status}${detail}`,
+      reason: `HTTP ${res.status}${detail}`.slice(0, 300),
+    };
   } catch (error) {
     // Só o tipo do erro: a mensagem do fetch pode trazer a URL da rotina.
-    const why = controller.signal.aborted ? `passou de ${WEBHOOK_TIMEOUT_MS / 1000} s` : `falhou (${(error as Error)?.name || 'erro'})`;
-    deps.warn(`production-room: o aviso para "${bot}" ${why}; o bot vê na próxima consulta`);
+    const aborted = controller.signal.aborted;
+    const name = (error as Error)?.name || 'erro';
     return {
-      ok: false,
-      reason: controller.signal.aborted ? `O bot não respondeu em ${WEBHOOK_TIMEOUT_MS / 1000} s` : `Falha de rede (${(error as Error)?.name || 'erro'})`,
+      ok: false as const,
+      retry: !aborted,
+      log: aborted ? `o aviso para {bot} passou de ${WEBHOOK_TIMEOUT_MS / 1000} s` : `o aviso para {bot} falhou (${name})`,
+      reason: aborted ? `O bot não respondeu em ${WEBHOOK_TIMEOUT_MS / 1000} s` : `Falha de rede (${name})`,
     };
   } finally {
     clearTimeout(timer);
   }
 }
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 // ─── execução ───────────────────────────────────────────────────────────────
 
@@ -1186,6 +1258,8 @@ export type RoomDeps = {
   editMaterial?(input: { id: string; reviewer: string; notion_url: string; keyword: string | null }): Promise<MaterialRow>;
   /** set_publish_slot: grava o dia e a hora do post aprovado (RPC set_publish_slot). */
   setPublishSlot?(input: { id: string; reviewer: string; publish_date: string; publish_time: string }): Promise<ItemRow>;
+  /** set_result: conversas abertas e link publicado (RPC set_content_result). */
+  setResult?(input: ResultInput): Promise<ItemRow>;
   /** cancel_publish_slot: apaga o dia e tira de Agendado (RPC clear_publish_slot). */
   clearPublishSlot?(input: { id: string; reviewer: string }): Promise<ItemRow>;
   /** reopen_edit: vídeo editado Aprovado volta para Aguardando Victor. */
@@ -1225,6 +1299,14 @@ export type RoomDeps = {
   webhooks: BotWebhooks;
   /** POST na rotina (o fetch, no index.ts). Só o status importa. */
   postWebhook(url: string, init: { method: 'POST'; headers: Record<string, string>; body: string; signal: AbortSignal }): Promise<{ status: number; detail?: string }>;
+  /** Segredo CLEANUP_CRON_KEY: só o pg_cron chama nudge_stuck. */
+  cronKey?: string;
+  /** Ids dos pedidos parados (RPC stuck_production_requests), até `limit`. */
+  stuckRequests?(limit: number): Promise<string[]>;
+  /** Anota uma tentativa de aviso de pedido parado (content_request_nudges). */
+  logNudge?(requestId: string, ok: boolean, reason: string | null): Promise<void>;
+  /** Espera entre tentativas do aviso (teste passa uma que não espera). */
+  sleep?(ms: number): Promise<void>;
   /** Log de aviso. Nunca recebe o segredo nem a URL da rotina. */
   warn(message: string): void;
   /** Chama public.edit_content_text. Erro do banco sobe com `code` do Postgres. */
@@ -1233,6 +1315,12 @@ export type RoomDeps = {
   ideaRequests?: IdeaRequestDeps;
   /** Referências de conteúdo mandadas à mão para o Showrunner: contentReferences.ts. */
   references?: ReferenceDeps;
+  /** Ideia do zero que o Victor escreve ou fala para o bot da página: newIdeas.ts. */
+  newIdeas?: NewIdeaDeps;
+  /** Agendamento pelo hub direto no Zernio: publications.ts. */
+  publications?: PublicationDeps;
+  /** Cliente e contas do Zernio; sem a chave, o agendamento responde 503. */
+  zernio?: Pick<PublicationContext, 'zernio' | 'accounts'>;
   /** Link de upload assinado no bucket, para o navegador fazer o PUT do vídeo direto. */
   createSignedUploadUrl(path: string): Promise<{ signedUrl: string; token: string }>;
   /** Tamanho e tipo de um arquivo do bucket, ou null se ele não está lá. */
@@ -1435,6 +1523,8 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
         scheduled_at: item.scheduled_at ?? null,
         publish_time: item.publish_time ?? null,
         published_url: item.published_url ?? null,
+        meta: isObj(item.meta) ? item.meta : {},
+        conversations_opened: typeof item.conversations_opened === 'number' ? item.conversations_opened : null,
         attachments: withSignedUrls(item.attachments, signed),
         progress: currentProgress(item, progress, reviews),
         ...(item.content_kind === RECORDING_KIND ? {
@@ -1629,7 +1719,7 @@ function approvedPayload(item: ItemRow, input: ReviewInput): ApprovedPayload {
 
 /**
  * Grava a decisão e acorda, ao mesmo tempo, o Showrunner (toda decisão) e o
- * Social Media (post aprovado). Aviso que falha não desfaz a decisão: o bot
+ * Social Media (Reels aprovado; carrossel e post tweet o Victor agenda pelo hub). Aviso que falha não desfaz a decisão: o bot
  * vê na próxima leitura do feed. `notified` diz quem foi avisado.
  */
 async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse> {
@@ -1639,9 +1729,10 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
   } catch (error) {
     return reviewErrorToResponse(error);
   }
-  if (isLinkedinPost(saved)) {
+  if (hasOwnPage(saved)) {
     const owner = saved.origin_bot;
-    const notified = owner ? { [owner]: await notifyBot(deps, owner, { ...decisionPayload(saved, input), ...chosenStyle(saved) }) } : {};
+    const payload = isLinkedinPost(saved) ? { ...decisionPayload(saved, input), ...chosenStyle(saved) } : decisionPayload(saved, input);
+    const notified = owner ? { [owner]: await notifyBot(deps, owner, payload) } : {};
     return { status: 200, body: { ok: true, item: toCard(saved, null, 0), notified } };
   }
   // O Segundo Cérebro refaz o próprio conteúdo: a decisão vai para ele, não para o Showrunner.
@@ -1657,8 +1748,14 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
   } else if (input.decision === 'approve' && saved.content_kind === RECORDING_KIND) {
     // Vídeo do Reels: antes de agendar, o Instagram Magnet monta o material.
     events.push([MATERIAL_BOT, await materialPayload(deps, saved, input.reviewer)]);
-  } else if (input.decision === 'approve' && !NOT_POSTED_KINDS.includes(saved.content_kind ?? '') && saved.origin_bot !== REPOS_BOT) {
+  } else if (
+    input.decision === 'approve' &&
+    !NOT_POSTED_KINDS.includes(saved.content_kind ?? '') &&
+    !HUB_SCHEDULED_KINDS.includes(saved.content_kind ?? '') &&
+    saved.origin_bot !== REPOS_BOT
+  ) {
     // Repositórios da Semana fica de fora: quem posta na comunidade é o bot dele.
+    // Carrossel e post tweet também: o Victor agenda pelo hub.
     events.push([SCHEDULING_BOT, approvedPayload(saved, input)]);
   }
   const results = await Promise.all(events.map(([bot, payload]) => notifyBotWhy(deps, bot, payload)));
@@ -1750,6 +1847,31 @@ async function requestRecording(deps: RoomDeps, input: RecordingInput): Promise<
  * rotinas de webhook, ou o aviso da hora falhou). Entregue = existe filho do
  * roteiro com o mesmo code e o content_kind pedido, igual ao "Já criado" da tela.
  */
+/** Pedidos parados avisados por rodada do cron. */
+export const NUDGE_LIMIT = 10;
+
+/**
+ * Avisa de novo o bot de cada pedido parado (sem entrega e sem andamento do bot
+ * há horas; a regra de quem está parado é a função stuck_production_requests).
+ * Anota cada tentativa em content_request_nudges, para não insistir sem fim.
+ */
+async function nudgeStuck(body: Obj, deps: RoomDeps): Promise<RoomResponse> {
+  const given = typeof body.cron_key === 'string' ? body.cron_key : '';
+  if (!deps.cronKey || !given || !constantTimeEqual(given, deps.cronKey)) return fail(401, 'Chave do cron inválida', 'unauthorized');
+  if (!deps.stuckRequests || !deps.logNudge) return fail(501, 'O aviso de pedido parado ainda não está ligado');
+  const ids = await deps.stuckRequests(NUDGE_LIMIT);
+  const nudged: Array<{ request_id: string; bot: string; ok: boolean }> = [];
+  for (const id of ids) {
+    const request = await deps.getRequest(id);
+    const roteiro = request ? await deps.getItem(request.source_item_id) : null;
+    if (!request || !roteiro) continue;
+    const sent = await notifyBotWhy(deps, request.target_bot, webhookPayload(request, roteiro));
+    await deps.logNudge(id, sent.ok, sent.reason);
+    nudged.push({ request_id: id, bot: request.target_bot, ok: sent.ok });
+  }
+  return { status: 200, body: { ok: true, nudged } };
+}
+
 async function notifyRequest(deps: RoomDeps, input: NotifyInput): Promise<RoomResponse> {
   const request = await deps.getRequest(input.request_id);
   if (!request) return fail(404, 'Pedido não encontrado', 'not_found');
@@ -1788,6 +1910,25 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       return await handleReference(body, deps.references, {
         reviewers: REVIEWERS,
         notify: (bot, payload) => notifyBot(deps, bot, payload),
+        warn: deps.warn,
+      });
+    }
+    // Pedido parado: só o pg_cron chama, com a chave dele.
+    if (isObj(body) && body.action === 'nudge_stuck') return await nudgeStuck(body, deps);
+    // Nova ideia (Transacional, Fundo de funil, Revisão dos bots): à parte, em newIdeas.ts.
+    if (isObj(body) && isNewIdeaAction(body.action)) {
+      return await handleNewIdea(body, deps.newIdeas, {
+        reviewers: REVIEWERS,
+        notify: (bot, payload) => notifyBot(deps, bot, payload),
+        warn: deps.warn,
+      });
+    }
+    // Agendamento pelo hub no Zernio, sem bot: à parte, em publications.ts.
+    if (isObj(body) && isPublicationAction(body.action)) {
+      return await handlePublication(body, deps.publications, {
+        reviewers: REVIEWERS,
+        zernio: deps.zernio?.zernio,
+        accounts: deps.zernio?.accounts ?? { linkedin: '', instagram: '' },
         warn: deps.warn,
       });
     }
@@ -1925,6 +2066,16 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       const sent = await notifyBotWhy(deps, SCHEDULING_BOT, { ...materialReadyPayload(item, material), ...replaces } as ApprovedPayload);
       await logMaterial(deps, { item_id: item.id, kind: 'agendar', actor: req.reviewer, comment: `${req.publish_date} ${req.publish_time}`, notified: sent.ok, notify_error: sent.reason });
       return { status: 200, body: { ...notifiedBody(sent), ...slot } };
+    }
+    case 'set_result': {
+      if (!deps.setResult) return fail(501, 'Anotar o resultado pelo hub ainda não está ligado');
+      let item: ItemRow;
+      try {
+        item = await deps.setResult({ id: req.id, reviewer: req.reviewer, conversations_opened: req.conversations_opened, published_url: req.published_url });
+      } catch (error) {
+        return reviewErrorToResponse(error, 'Não consegui salvar o resultado');
+      }
+      return { status: 200, body: { ok: true, conversations_opened: item.conversations_opened ?? null, published_url: item.published_url ?? null } };
     }
     case 'cancel_publish_slot': {
       if (!deps.clearPublishSlot) return fail(501, 'Cancelar o agendamento pelo hub ainda não está ligado');

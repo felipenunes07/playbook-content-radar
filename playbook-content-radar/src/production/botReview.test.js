@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
-  versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
+  versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, onePagerFiles, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
   materialTrack, airSlot, airLabel, monthGrid, phaseHint, wordDiff, kindLabel, downloadHref, feedFold, versionPosts, linkedinMedia, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
+  tabLabel,
 } from './botReview.js';
 
 describe('links e embeds', () => {
@@ -134,10 +135,11 @@ describe('andamento e novidades', () => {
     const at = new Date(2026, 11, 5, 14, 32);
     const sc = (over = {}) => item({ code: 'SC02', content_kind: 'carrossel', origin_bot: 'Segundo Cérebro', ...over });
     expect(decisionToast('adjust', sc(), at, { 'Segundo Cérebro': true }))
-      .toBe('SC02 · Ajuste enviado às 14:32. O Segundo Cérebro foi avisado agora e vai refazer; a versão nova aparece aqui.');
+      .toBe('SC02 · Ajuste enviado às 14:32. O Segundo Cérebro foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, volta para Aguardando Victor.');
+    expect(decisionToast('approve', sc(), at, { 'Segundo Cérebro': true })).toMatch(/Agende em Publicação/);
     expect(decisionToast('reject', sc(), at, { 'Segundo Cérebro': true })).toMatch(/O Segundo Cérebro foi avisado agora e guarda o motivo/);
     expect(decisionToast('approve', sc({ content_kind: 'roteiro' }), at, { 'Segundo Cérebro': true }))
-      .toBe('SC02 · Roteiro aprovado às 14:32. Saiu desta página e foi para a Gravação, na Revisão dos bots.');
+      .toBe('SC02 · Roteiro aprovado às 14:32. Saiu desta página e foi para a Gravação, na página Instagram.');
   });
 
   it('decisionToast: vídeo editado aprovado vai para a aba Material com o Instagram Magnet', () => {
@@ -546,16 +548,59 @@ describe('post transacional do LinkedIn', () => {
   });
 
   it('aprovado fica pronto para postar, sem esperar o Social Media', () => {
-    expect(nextStep({ ...post, status: 'Aprovado' })).toBe('Pronto para postar no LinkedIn');
+    expect(nextStep({ ...post, status: 'Aprovado' })).toBe('Pronto para agendar');
   });
 
   it('o aviso da decisão fala do bot dono, nunca do Social Media nem do Showrunner', () => {
     const notified = { 'Post LinkedIn': true };
-    expect(decisionToast('approve', post, at, notified)).toBe('T01 · Aprovado às 14:05. Pronto para postar: copie a copy e baixe o GIF aqui mesmo.');
-    expect(decisionToast('adjust', post, at, notified)).toBe('T01 · Ajuste enviado às 14:05. O Post LinkedIn foi avisado agora e vai refazer; a versão nova aparece aqui.');
+    expect(decisionToast('approve', post, at, notified)).toBe('T01 · Aprovado às 14:05. Agende em Publicação, ao lado do post: escolha a rede, o dia e a hora.');
+    expect(decisionToast('adjust', post, at, notified)).toBe('T01 · Ajuste enviado às 14:05. O Post LinkedIn foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, volta para Aguardando Victor.');
     expect(decisionToast('adjust', post, at, { 'Post LinkedIn': false })).toBe('T01 · Ajuste enviado ao Post LinkedIn às 14:05. Ele vê na próxima vez que ler as decisões; quando abrir, a linha do tempo mostra "Bot recebeu".');
     expect(decisionToast('reject', post, at, notified)).toBe('T01 · Reprovado às 14:05. O Post LinkedIn foi avisado agora e guarda o motivo para os próximos.');
   });
+});
+
+describe('cheat sheet (one-pager de vendas)', () => {
+  const sheet = { code: 'CS01', content_kind: 'cheat_sheet', origin_bot: 'Cheat Sheet', version: 1 };
+  const at = new Date('2026-12-14T14:05:00');
+
+  it('tem rótulo próprio', () => {
+    expect(kindLabel('cheat_sheet')).toBe('Cheat sheet');
+  });
+
+  it('aprovado fica pronto para baixar, sem esperar o Social Media', () => {
+    expect(nextStep({ ...sheet, status: 'Aprovado' })).toBe('Pronto para baixar e postar');
+  });
+
+  it('o aviso da decisão fala do bot dono, nunca do Social Media nem do Showrunner', () => {
+    const notified = { 'Cheat Sheet': true };
+    expect(decisionToast('approve', sheet, at, notified)).toBe('CS01 · Aprovado às 14:05. Baixe o arquivo aqui mesmo para postar ou mandar como lead magnet.');
+    expect(decisionToast('adjust', sheet, at, notified)).toBe('CS01 · Ajuste enviado às 14:05. O Cheat Sheet foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, volta para Aguardando Victor.');
+    expect(decisionToast('reject', sheet, at, notified)).toBe('CS01 · Reprovado às 14:05. O Cheat Sheet foi avisado agora e guarda o motivo para os próximos.');
+  });
+
+  it('onePagerFiles: PDF e imagens na ordem, cada um com link de baixar e nome', () => {
+    const signed = (p) => `https://x.supabase.co/storage/v1/object/sign/bot-deliveries/${p}?token=t`;
+    const files = onePagerFiles([
+      { kind: 'image', path: 'items/cs01/v1/one-pager.png', signed_url: signed('items/cs01/v1/one-pager.png'), order: 1 },
+      { kind: 'document', path: 'items/cs01/v1/one-pager.pdf', signed_url: signed('items/cs01/v1/one-pager.pdf'), order: 0, size: 2_400_000 },
+      { kind: 'link', url: 'https://docs.google.com/spreadsheets/d/abc', order: 2 },
+      { kind: 'image', path: 'items/cs01/v1/sem-link.png', order: 3 },
+    ], 'CS01');
+    expect(files.map((f) => [f.type, f.label, f.href])).toEqual([
+      ['pdf', 'PDF', `${signed('items/cs01/v1/one-pager.pdf')}&download=CS01-one-pager.pdf`],
+      ['image', 'Imagem', `${signed('items/cs01/v1/one-pager.png')}&download=CS01-one-pager.png`],
+      ['link', 'docs.google.com', 'https://docs.google.com/spreadsheets/d/abc'],
+    ]);
+    expect(files[0].src).toBe(signed('items/cs01/v1/one-pager.pdf'));
+    expect(onePagerFiles(null)).toEqual([]);
+  });
+});
+
+it('a aba do que está com o bot refazendo se chama Com o bot', () => {
+  expect(tabLabel('Ajustar')).toBe('Com o bot');
+  expect(tabLabel('Published')).toBe('Publicado');
+  expect(tabLabel('Aprovado')).toBe('Aprovado');
 });
 
 describe('downloadHref: baixar o GIF do post', () => {

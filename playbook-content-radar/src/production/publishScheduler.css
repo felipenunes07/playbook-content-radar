@@ -1,0 +1,46 @@
+/* Agendar publicação (PublishScheduler.jsx): cartão liso, pílulas, respiro. */
+.pbs{display:grid;gap:12px;padding:16px;border:1px solid #e2e8f0;border-radius:12px;background:#fff;min-width:0}
+.pbs-title{display:flex;align-items:center;gap:6px;margin:0;font-size:13px;font-weight:700;color:#334155}
+.pbs-muted{display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:#64748b}
+.pbs-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.pbs-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:10px;background:#f8fafc}
+.pbs-row.is-falhou{background:#fef2f2}
+.pbs-net{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#fff;border:1px solid #e2e8f0}
+.pbs-net.is-linkedin{color:#0a66c2}
+.pbs-net.is-instagram{color:#c13584}
+.pbs-when{display:grid;gap:2px;flex:1;min-width:140px;font-size:13px;color:#334155}
+.pbs-when strong{font-weight:700;margin-right:4px}
+.pbs-when small{color:#b91c1c;font-size:12px}
+.pbs-link{display:inline-flex;align-items:center;gap:4px;border:0;background:none;padding:0;font:inherit;font-size:12.5px;font-weight:600;color:#0a66c2;cursor:pointer;text-decoration:none}
+.pbs-link.is-danger{color:#b91c1c}
+.pbs-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%;font-size:12.5px;color:#7f1d1d}
+.pbs-form{display:grid;gap:12px}
+.pbs-form > .pbs-pill{justify-self:start}
+.pbs-nets{display:flex;flex-wrap:wrap;gap:8px}
+.pbs-chip{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;font-size:13px;font-weight:600;color:#475569;cursor:pointer;user-select:none}
+.pbs-chip input{position:absolute;opacity:0;pointer-events:none;width:1px;height:1px}
+.pbs-chip.is-off{opacity:.5;cursor:not-allowed}
+.pbs-chip.is-on{border-color:#0a66c2;background:#eef5fc;color:#0a66c2}
+.pbs-chip:has(input:focus-visible){box-shadow:0 0 0 3px rgba(10,102,194,.2)}
+.pbs-when-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}
+.pbs-when-form label{display:grid;gap:5px;font-size:12.5px;font-weight:600;color:#334155}
+.pbs-when-form input,.pbs-when-form select{font:inherit;font-size:14px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:inherit}
+.pbs-when-form input:focus,.pbs-when-form select:focus{outline:none;border-color:#0a66c2;box-shadow:0 0 0 3px rgba(10,102,194,.15)}
+.pbs-pill{display:inline-flex;align-items:center;gap:6px;padding:9px 18px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;font:inherit;font-size:13.5px;font-weight:600;color:#334155;cursor:pointer}
+.pbs-pill.is-primary{background:#0a66c2;border-color:#0a66c2;color:#fff}
+.pbs-pill.is-primary:hover:not(:disabled){background:#004182}
+.pbs-pill.is-danger{border-color:#b91c1c;color:#b91c1c}
+.pbs-pill:disabled{opacity:.45;cursor:not-allowed}
+.pbs-notice{margin:0;padding:9px 12px;border-radius:10px;font-size:12.5px}
+.pbs-notice.is-ok{background:#ecfdf3;color:#05603a}
+.pbs-notice.is-warn{background:#fffaeb;color:#93370d}
+.pbs-notice.is-error{background:#fef2f2;color:#7f1d1d}
+.pbs-spin{animation:pbs-spin 1s linear infinite}
+@keyframes pbs-spin{to{transform:rotate(360deg)}}
+
+.app-shell.theme-dark .pbs{background:var(--cl-panel);border-color:var(--cl-line)}
+.app-shell.theme-dark .pbs-title,.app-shell.theme-dark .pbs-when,.app-shell.theme-dark .pbs-when-form label{color:var(--cl-text, #e5e7eb)}
+.app-shell.theme-dark .pbs-row{background:var(--cl-panel-2)}
+.app-shell.theme-dark .pbs-row.is-falhou{background:rgba(185,28,28,.16)}
+.app-shell.theme-dark .pbs-net,.app-shell.theme-dark .pbs-chip,.app-shell.theme-dark .pbs-pill:not(.is-primary),.app-shell.theme-dark .pbs-when-form input,.app-shell.theme-dark .pbs-when-form select{background:var(--cl-panel-3);border-color:var(--cl-line);color:var(--cl-text, #e5e7eb)}
+.app-shell.theme-dark .pbs-chip.is-on{background:rgba(59,130,246,.16);border-color:#3b82f6;color:#93c5fd}

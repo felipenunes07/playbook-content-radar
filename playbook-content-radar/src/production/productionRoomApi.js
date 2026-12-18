@@ -100,5 +100,26 @@ export function createProductionRoomApi(client) {
     sendEditNotes: (payload) => call({ action: 'send_edit_notes', ...payload }),
     news: (since) => call({ action: 'news', since }),
     edit: (payload) => call({ action: 'edit', ...payload }),
+    setResult: (payload) => call({ action: 'set_result', ...payload }),
+    /** Nova ideia do zero para o bot da página. Devolve { notified, request }. */
+    sendNewIdea: ({ targetKind, idea, reviewer }) => call({ action: 'send_new_idea', target_kind: targetKind, idea, reviewer }),
+    /** Ideias mandadas para um destino, mais novas primeiro, com o conteúdo quando o bot entregou. */
+    listNewIdeas: async (targetKind) => (await call({ action: 'new_ideas', target_kind: targetKind })).items || [],
+    /** Ideias mandadas e rascunhos de um destino: { items, drafts }. */
+    listNewIdeasAndDrafts: async (targetKind) => {
+      const res = await call({ action: 'new_ideas', target_kind: targetKind });
+      return { items: res.items || [], drafts: res.drafts || [] };
+    },
+    /** Rascunho: anota a ideia sem mandar ao bot. Com id, atualiza o mesmo rascunho. */
+    saveIdeaDraft: ({ id = null, targetKind, idea, reviewer }) => call({ action: 'save_idea_draft', id, target_kind: targetKind, idea, reviewer }),
+    sendIdeaDraft: ({ id, idea, reviewer }) => call({ action: 'send_idea_draft', id, idea, reviewer }),
+    deleteIdeaDraft: ({ id, reviewer }) => call({ action: 'delete_idea_draft', id, reviewer }),
+    /** Agenda no Zernio pelo hub. Devolve { results: [{ network, ok, publication|error }], partial }. */
+    schedulePublication: ({ itemId, networks, date, time, reviewer }) => call({ action: 'schedule_publication', item_id: itemId, networks, date, time, reviewer }),
+    publishNow: ({ itemId, networks, reviewer }) => call({ action: 'publish_now', item_id: itemId, networks, reviewer }),
+    cancelPublication: ({ id, reviewer }) => call({ action: 'cancel_publication', id, reviewer }),
+    listPublications: async (itemId) => (await call({ action: 'publications', item_id: itemId })).publications || [],
+    /** Lê no Zernio o resultado do que já passou do horário. */
+    syncPublications: () => call({ action: 'sync_publications' }),
   };
 }

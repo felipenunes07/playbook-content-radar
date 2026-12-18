@@ -53,8 +53,17 @@ describe('createLinkedinReferencesApi', () => {
     await createLinkedinReferencesApi(c).add({ link: 'linkedin.com/in/Fulano?x=1', nome: ' Fulano ', observacao: '', adicionadoPor: 'Felipe' });
     expect(c.from).toHaveBeenCalledWith('linkedin_references');
     expect(c.query.insert).toHaveBeenCalledWith({
-      url: 'https://www.linkedin.com/in/fulano/', tipo: 'perfil', nome: 'Fulano', observacao: null, adicionado_por: 'Felipe',
+      url: 'https://www.linkedin.com/in/fulano/', tipo: 'perfil', nome: 'Fulano', observacao: null, adicionado_por: 'Felipe', pagina: 'transacional',
     });
+  });
+
+  it('cada página tem as suas: o Fundo de funil lista e grava só as dele', async () => {
+    const c = client({ data: [], error: null });
+    const api = createLinkedinReferencesApi(c, 'fundo');
+    await api.list();
+    expect(c.query.eq).toHaveBeenCalledWith('pagina', 'fundo');
+    await api.add({ link: 'linkedin.com/in/fulano' });
+    expect(c.query.insert).toHaveBeenCalledWith(expect.objectContaining({ pagina: 'fundo' }));
   });
 
   it('link que não é do LinkedIn não chega ao banco', async () => {

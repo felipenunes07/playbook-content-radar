@@ -27,9 +27,10 @@ import type { IdeaVoteRow, LessonDecisionRow, RewriteRow } from '../_shared/botL
 import { botWebhooksFromEnv, notifyBot, REVIEWERS, type RoomDeps, SCHEDULING_BOT } from '../_shared/productionRoom.ts';
 import { IDEA_FEED_COLUMNS, type IdeaFeedRow } from '../_shared/ideaRequests.ts';
 import { REFERENCE_FEED_COLUMNS, type ReferenceFeedRow } from '../_shared/contentReferences.ts';
+import { NEW_IDEA_FEED_COLUMNS, type NewIdeaFeedRow } from '../_shared/newIdeas.ts';
 import type { YoutubeVoteRow } from '../_shared/youtubeInbox.ts';
 
-const ITEM_COLUMNS = 'id, code, content_kind, origin_bot, version, status, updated_at, title, parent_id, attachments';
+const ITEM_COLUMNS = 'id, code, content_kind, origin_bot, version, status, updated_at, title, parent_id, attachments, edited_by, script, caption';
 
 function respond(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -51,12 +52,24 @@ function deps(keys: Array<[string, string]>): InboxDeps {
       if (error) throw error;
       return data as InboxItem | null;
     },
+    async pastTexts(itemId) {
+      const { data, error } = await client.from('content_item_versions').select('snapshot').eq('item_id', itemId);
+      if (error) throw error;
+      return (data ?? []).map((r: { snapshot: Record<string, string | null> | null }) => ({
+        script: r.snapshot?.script ?? null,
+        caption: r.snapshot?.caption ?? null,
+      }));
+    },
     async setCaptionOptions(bot, code, kind, options) {
       const { error } = await client.rpc('inbox_set_caption_options', { p_bot: bot, p_code: code, p_kind: kind, p_options: options });
       if (error) throw error;
     },
     async setFunnelStage(bot, code, kind, stage) {
       const { error } = await client.rpc('inbox_set_funnel_stage', { p_bot: bot, p_code: code, p_kind: kind, p_stage: stage });
+      if (error) throw error;
+    },
+    async setMeta(bot, code, kind, meta) {
+      const { error } = await client.rpc('inbox_set_meta', { p_bot: bot, p_code: code, p_kind: kind, p_meta: meta });
       if (error) throw error;
     },
     async upsertItem(bot, item) {
@@ -164,6 +177,18 @@ function deps(keys: Array<[string, string]>): InboxDeps {
         .limit(limit);
       if (error) throw error;
       return (data ?? []) as unknown as ReferenceFeedRow[];
+    },
+    async newIdeaRequests(since, targetBot, limit) {
+      const { data, error } = await client
+        .from('v_new_idea_feed')
+        .select(NEW_IDEA_FEED_COLUMNS)
+        .eq('target_bot', targetBot)
+        .gt('created_at', since)
+        .order('created_at', { ascending: true })
+        .order('request_id', { ascending: true })
+        .limit(limit);
+      if (error) throw error;
+      return (data ?? []) as unknown as NewIdeaFeedRow[];
     },
     async listApproved(limit) {
       const { data, error } = await client

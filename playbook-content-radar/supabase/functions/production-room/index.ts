@@ -37,6 +37,8 @@ import {
 } from '../_shared/productionRoom.ts';
 import { IDEA_FEED_COLUMNS, type IdeaFeedRow, type SavedIdeaRequest } from '../_shared/ideaRequests.ts';
 import { REFERENCE_FEED_COLUMNS, type ReferenceFeedRow, type SavedReference } from '../_shared/contentReferences.ts';
+import { NEW_IDEA_FEED_COLUMNS, type NewIdeaFeedRow, type SavedNewIdea } from '../_shared/newIdeas.ts';
+import { accountsFromEnv, PUBLICATION_COLUMNS, zernioClient, type PublicationRow, type PublishItem } from '../_shared/publications.ts';
 
 function respond(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -45,6 +47,9 @@ function respond(status: number, body: unknown) {
 const warn = (message: string) => console.warn(message);
 // Lido uma vez por instância. Nunca logar o valor: tem as chaves dos bots.
 const webhooks = botWebhooksFromEnv(Deno.env.toObject(), warn);
+// Agendamento pelo hub no Zernio. Nunca logar a chave.
+const zernioKey = Deno.env.get('ZERNIO_API_KEY')?.trim();
+const zernio = zernioKey ? { zernio: zernioClient(zernioKey), accounts: accountsFromEnv(Deno.env.toObject()) } : undefined;
 const REQUEST_COLUMNS = 'id, source_item_id, target_kind, target_bot, comment, requested_by, created_at, recording_path, recording_url';
 
 function deps(): RoomDeps {
@@ -223,6 +228,13 @@ function deps(): RoomDeps {
       if (error) throw error;
       return data as ItemRow;
     },
+    async setResult(input) {
+      const { data, error } = await client.rpc('set_content_result', {
+        p_item_id: input.id, p_by: input.reviewer, p_conversations: input.conversations_opened, p_published_url: input.published_url,
+      }).single();
+      if (error) throw error;
+      return data as ItemRow;
+    },
     async clearPublishSlot(input) {
       const { data, error } = await client.rpc('clear_publish_slot', { p_item_id: input.id, p_by: input.reviewer }).single();
       if (error) throw error;
@@ -255,6 +267,17 @@ function deps(): RoomDeps {
       }).single();
       if (error) throw error;
       return data as RequestRow & { created: boolean };
+    },
+    cronKey: Deno.env.get('CLEANUP_CRON_KEY') || undefined,
+    async stuckRequests(limit) {
+      const { data, error } = await client.rpc('stuck_production_requests', { p_limit: limit });
+      if (error) throw error;
+      return ((data ?? []) as Array<string | { stuck_production_requests: string }>)
+        .map((r) => (typeof r === 'string' ? r : r.stuck_production_requests));
+    },
+    async logNudge(requestId, ok, reason) {
+      const { error } = await client.from('content_request_nudges').insert({ request_id: requestId, ok, reason });
+      if (error) throw error;
     },
     async getRequest(id) {
       const { data, error } = await client.from('content_production_requests')
@@ -356,6 +379,119 @@ function deps(): RoomDeps {
           .order('created_at', { ascending: false }).order('request_id', { ascending: true }).limit(limit);
         if (error) throw error;
         return (data ?? []) as unknown as ReferenceFeedRow[];
+      },
+    },
+    zernio,
+    // Agendamento pelo hub: content_publications e as RPCs de
+    // 20261214201708_agendamento_pelo_hub.sql; mídia baixada do bucket.
+    publications: {
+      async getItem(id) {
+        const { data, error } = await items().select('id, code, title, status, content_kind, caption, cover_path, attachments').eq('id', id).maybeSingle();
+        if (error) throw error;
+        return data as PublishItem | null;
+      },
+      async listForItem(itemId) {
+        const { data, error } = await client.from('content_publications').select(PUBLICATION_COLUMNS)
+          .eq('item_id', itemId).order('created_at', { ascending: false });
+        if (error) throw error;
+        return (data ?? []) as PublicationRow[];
+      },
+      async getPublication(id) {
+        const { data, error } = await client.from('content_publications').select(PUBLICATION_COLUMNS).eq('id', id).maybeSingle();
+        if (error) throw error;
+        return data as PublicationRow | null;
+      },
+      async listDue() {
+        const { data, error } = await client.from('content_publications').select(PUBLICATION_COLUMNS)
+          .eq('status', 'agendado').not('zernio_post_id', 'is', null)
+          .lte('scheduled_for', new Date(Date.now() - 2 * 60_000).toISOString())
+          .order('scheduled_for').limit(50);
+        if (error) throw error;
+        return (data ?? []) as PublicationRow[];
+      },
+      async reserve(itemId, network, scheduledFor, by) {
+        const { data, error } = await client.rpc('schedule_publication', { p_item_id: itemId, p_network: network, p_scheduled_for: scheduledFor, p_by: by }).single();
+        if (error) throw error;
+        return data as PublicationRow;
+      },
+      async reserveNow(itemId, network, by) {
+        const { data, error } = await client.rpc('publish_now_publication', { p_item_id: itemId, p_network: network, p_by: by }).single();
+        if (error) throw error;
+        return data as PublicationRow;
+      },
+      async attachZernio(id, zernioPostId) {
+        const { data, error } = await client.rpc('set_publication_zernio', { p_id: id, p_zernio_post_id: zernioPostId }).single();
+        if (error) throw error;
+        return data as PublicationRow;
+      },
+      async drop(id, by) {
+        const { error } = await client.rpc('drop_publication', { p_id: id, p_by: by });
+        if (error) throw error;
+      },
+      async cancel(id, by) {
+        const { data, error } = await client.rpc('cancel_publication', { p_id: id, p_by: by }).single();
+        if (error) throw error;
+        return data as PublicationRow;
+      },
+      async mark(id, status, url, err) {
+        const { data, error } = await client.rpc('mark_publication', { p_id: id, p_status: status, p_url: url, p_error: err }).single();
+        if (error) throw error;
+        return data as PublicationRow;
+      },
+      async download(path) {
+        const { data, error } = await client.storage.from(BUCKET).download(path);
+        if (error || !data) throw new Error(`Não consegui baixar ${path} do bucket`);
+        return new Uint8Array(await data.arrayBuffer());
+      },
+    },
+    newIdeas: {
+      async create(input) {
+        const { data, error } = await client.rpc('send_new_idea', {
+          p_target_kind: input.target_kind,
+          p_idea: input.idea,
+          p_requested_by: input.reviewer,
+        }).single();
+        if (error) throw error;
+        return data as SavedNewIdea;
+      },
+      async list(targetKind, limit) {
+        const { data, error } = await client.from('v_new_idea_feed').select(NEW_IDEA_FEED_COLUMNS)
+          .eq('target_kind', targetKind)
+          .order('created_at', { ascending: false }).order('request_id', { ascending: true }).limit(limit);
+        if (error) throw error;
+        return (data ?? []) as unknown as NewIdeaFeedRow[];
+      },
+      async saveDraft(input) {
+        const { data, error } = await client.rpc('save_new_idea_draft', {
+          p_target_kind: input.target_kind,
+          p_idea: input.idea,
+          p_requested_by: input.reviewer,
+          p_id: input.id,
+        });
+        if (error) throw error;
+        return ((data ?? []) as SavedNewIdea[])[0] ?? null;
+      },
+      async sendDraft(input) {
+        const { data, error } = await client.rpc('send_new_idea_draft', {
+          p_id: input.id,
+          p_idea: input.idea,
+          p_requested_by: input.reviewer,
+        });
+        if (error) throw error;
+        return ((data ?? []) as SavedNewIdea[])[0] ?? null;
+      },
+      async deleteDraft(id) {
+        const { data, error } = await client.rpc('delete_new_idea_draft', { p_id: id });
+        if (error) throw error;
+        return data === true;
+      },
+      async listDrafts(targetKind, limit) {
+        const { data, error } = await client.from('content_new_ideas')
+          .select('id, code, target_kind, target_bot, idea, requested_by, created_at')
+          .eq('target_kind', targetKind).is('sent_at', null)
+          .order('created_at', { ascending: false }).limit(limit);
+        if (error) throw error;
+        return (data ?? []) as SavedNewIdea[];
       },
     },
   };

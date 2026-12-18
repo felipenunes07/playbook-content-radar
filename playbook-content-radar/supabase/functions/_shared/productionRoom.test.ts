@@ -74,6 +74,7 @@ function fakeDeps(over: Partial<RoomDeps> = {}): RoomDeps {
     getRequest: vi.fn(async () => null),
     webhooks: {},
     postWebhook: vi.fn(async () => ({ status: 200 })),
+    sleep: vi.fn(async () => {}),
     warn: vi.fn(),
     editText: vi.fn(async () => row({ version: 3 })),
     createSignedUploadUrl: vi.fn(async (path: string) => ({ signedUrl: `https://upload/${path}?token=t`, token: 't' })),
@@ -878,6 +879,29 @@ describe('handleRoom', () => {
     expect(((await call({ action: 'get', id: ID }, sem)).body as any).item.caption_options).toEqual([]);
   });
 
+  it('get: devolve meta e conversas abertas (fundo de funil), com padrão {} e null', async () => {
+    const com = fakeDeps({ getItem: vi.fn(async () => row({ parent_id: null, meta: { angulo: 'objeção', pedido: 'DM' }, conversations_opened: 4 })) });
+    const a = ((await call({ action: 'get', id: ID }, com)).body as any).item;
+    expect(a).toMatchObject({ meta: { angulo: 'objeção', pedido: 'DM' }, conversations_opened: 4 });
+    const sem = fakeDeps({ getItem: vi.fn(async () => row({ parent_id: null })) });
+    const b = ((await call({ action: 'get', id: ID }, sem)).body as any).item;
+    expect(b).toMatchObject({ meta: {}, conversations_opened: null });
+  });
+
+  it('set_result: grava conversas e link; valida o pedido e traduz o erro do banco', async () => {
+    const setResult = vi.fn(async () => row({ conversations_opened: 3, published_url: 'https://www.linkedin.com/feed/update/x' }));
+    const res = await call({ action: 'set_result', id: ID, reviewer: 'Victor', conversations_opened: 3, published_url: ' https://www.linkedin.com/feed/update/x ' }, fakeDeps({ setResult }));
+    expect(res.status).toBe(200);
+    expect(setResult).toHaveBeenCalledWith({ id: ID, reviewer: 'Victor', conversations_opened: 3, published_url: 'https://www.linkedin.com/feed/update/x' });
+    expect(res.body).toMatchObject({ ok: true, conversations_opened: 3 });
+    for (const bad of [{ conversations_opened: -1 }, { conversations_opened: 1.5 }, { conversations_opened: '3' }, { published_url: 'http://x' }]) {
+      expect((await call({ action: 'set_result', id: ID, reviewer: 'Victor', ...bad }, fakeDeps({ setResult }))).status).toBe(400);
+    }
+    expect((await call({ action: 'set_result', id: ID, reviewer: 'Bot', conversations_opened: 1 }, fakeDeps({ setResult }))).status).toBe(403);
+    const travado = fakeDeps({ setResult: vi.fn(async () => { throw Object.assign(new Error('o F01 está Aguardando Victor'), { code: '55000' }); }) });
+    expect((await call({ action: 'set_result', id: ID, reviewer: 'Felipe', conversations_opened: 1 }, travado)).status).toBe(409);
+  });
+
   it('get: mídia que não assinou fica com signed_url null', async () => {
     const deps = fakeDeps({
       getItem: vi.fn(async () => row({ parent_id: null, attachments: [{ kind: 'image', provider: 'storage', path: 'sumiu.png' }] })),
@@ -1218,6 +1242,44 @@ describe('aviso ao bot (rotina de webhook)', () => {
       semSegredo(logged(deps));
     });
 
+    // R10 (14/12/2026): a rotina do Reels Editor respondeu 503 e o Victor viu
+    // "Não consegui avisar o bot agora". Erro passageiro do OpenBot: tenta de novo.
+    it('rotina fora do ar por um instante (503): tenta de novo e avisa', async () => {
+      const postWebhook = vi.fn().mockResolvedValueOnce({ status: 503 }).mockResolvedValueOnce({ status: 200 });
+      const deps = withHooks({ postWebhook });
+      const res = await pedir(deps);
+      expect(res).toMatchObject({ status: 201, body: { notified: true } });
+      expect(postWebhook).toHaveBeenCalledTimes(2);
+      expect(deps.sleep).toHaveBeenCalledWith(3000);
+    });
+
+    it('503 nas 3 tentativas: notified false, e o log diz quantas foram', async () => {
+      const postWebhook = vi.fn(async () => ({ status: 503 }));
+      const deps = withHooks({ postWebhook });
+      const res = await pedir(deps);
+      expect(res).toMatchObject({ status: 201, body: { notified: false } });
+      expect(postWebhook).toHaveBeenCalledTimes(3);
+      expect((deps.sleep as any).mock.calls.map((c: number[]) => c[0])).toEqual([3000, 8000]);
+      expect(logged(deps)).toMatch(/HTTP 503.*3 tentativas/);
+    });
+
+    it('429 e rede fora também tentam de novo', async () => {
+      for (const first of [async () => ({ status: 429 }), async () => { throw new TypeError('rede'); }]) {
+        const postWebhook = vi.fn().mockImplementationOnce(first).mockResolvedValueOnce({ status: 200 });
+        const res = await pedir(withHooks({ postWebhook }));
+        expect(res.body).toMatchObject({ notified: true });
+        expect(postWebhook).toHaveBeenCalledTimes(2);
+      }
+    });
+
+    it('recusa de verdade (401, 400) não tenta de novo', async () => {
+      for (const status of [400, 401, 404]) {
+        const postWebhook = vi.fn(async () => ({ status }));
+        await pedir(withHooks({ postWebhook }));
+        expect(postWebhook).toHaveBeenCalledTimes(1);
+      }
+    });
+
     it('rede fora: notified false; o log não repete a mensagem do fetch (ela traz a URL)', async () => {
       const deps = withHooks({ postWebhook: vi.fn(async () => { throw new TypeError(`error sending request for url (${URL_TWEET}) secret=${KEY_TWEET}`); }) });
       const res = await pedir(deps);
@@ -1285,15 +1347,24 @@ describe('aviso ao bot (rotina de webhook)', () => {
       semSegredos(JSON.stringify(res));
     });
 
-    it('aprovar um post: acorda o Showrunner e o Social Media, que vai agendar', async () => {
-      const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => row({ content_kind: 'carrossel', status: 'Aprovado', cover_path: 'items/x/capa2.png' } as Partial<ItemRow>)) });
+    it('aprovar carrossel ou post tweet: acorda só o Showrunner; o Victor agenda pelo hub, não o Social Media', async () => {
+      for (const kind of ['carrossel', 'post_tweet']) {
+        const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => row({ content_kind: kind, status: 'Aprovado' })) });
+        const res = await decidir(deps, { decision: 'approve', comment: null });
+        expect(res.body.notified).toEqual({ Showrunner: true });
+        expect(posts(deps).some((p: any) => p.url === URL_SOCIAL)).toBe(false);
+      }
+    });
+
+    it('aprovar Reels com avatar: acorda o Showrunner e o Social Media, que vai agendar', async () => {
+      const deps = fakeDeps({ webhooks: HOOKS, reviewItem: vi.fn(async () => row({ content_kind: 'reels_avatar', status: 'Aprovado', cover_path: 'items/x/capa2.png' } as Partial<ItemRow>)) });
       const res = await decidir(deps, { decision: 'approve', comment: null, cover_path: 'items/x/capa2.png' });
       expect(res.body.notified).toEqual({ Showrunner: true, 'Social Media': true });
       const social = posts(deps).find((p: any) => p.url === URL_SOCIAL);
       await assinado(social.init, KEY_SOCIAL);
       expect(social.body).toEqual({
         type: 'aprovado_para_agendar', timestamp: expect.any(String), event: 'aprovado_para_agendar', item_id: ID, code: 'R03',
-        content_kind: 'carrossel', title: 'R03 reels', version: 2, publish_date: '2026-12-10', cover_path: 'items/x/capa2.png',
+        content_kind: 'reels_avatar', title: 'R03 reels', version: 2, publish_date: '2026-12-10', cover_path: 'items/x/capa2.png',
       });
       expect(posts(deps).find((p: any) => p.url === URL_SHOW).body).toMatchObject({ decision: 'approve', comment: null });
     });
@@ -1426,6 +1497,55 @@ describe('aviso ao bot (rotina de webhook)', () => {
       const comErro = withHooks({ getRequest: vi.fn(async () => pedido()), postWebhook: vi.fn(async () => ({ status: 401 })) });
       expect(await avisar(comErro)).toEqual({ status: 200, body: { ok: true, notified: false } });
       semSegredo(logged(comErro));
+    });
+  });
+
+  // R09 e R10 (09/12 a 14/12/2026): o Reels Editor parou no meio e ninguém avisou
+  // de novo por 5 dias. O pg_cron chama nudge_stuck a cada 30 min.
+  describe('nudge_stuck: avisar de novo o pedido parado', () => {
+    const CRON = 'chave-do-cron-de-teste-000000001';
+    const cutucar = (deps: RoomDeps, cron_key: unknown = CRON) => call({ action: 'nudge_stuck', cron_key }, deps);
+    const comCron = (over: Partial<RoomDeps> = {}) => withHooks({
+      cronKey: CRON,
+      stuckRequests: vi.fn(async () => [REQ]),
+      logNudge: vi.fn(async () => {}),
+      getRequest: vi.fn(async () => pedido()),
+      ...over,
+    });
+
+    it('sem a chave do cron, ou com a errada: 401 e ninguém é avisado', async () => {
+      for (const key of [null, '', 'errada']) {
+        const deps = comCron();
+        expect((await cutucar(deps, key)).status).toBe(401);
+        expect(deps.stuckRequests).not.toHaveBeenCalled();
+        expect(deps.postWebhook).not.toHaveBeenCalled();
+      }
+      const semSegredo = comCron({ cronKey: undefined });
+      expect((await cutucar(semSegredo)).status).toBe(401);
+    });
+
+    it('avisa o bot de cada pedido parado e anota a tentativa', async () => {
+      const deps = comCron();
+      const res = await cutucar(deps);
+      expect(res).toEqual({ status: 200, body: { ok: true, nudged: [{ request_id: REQ, bot: 'Carrossel Twitter', ok: true }] } });
+      expect(JSON.parse((deps.postWebhook as any).mock.calls[0][1].body)).toMatchObject({ event: 'pedido_do_roteiro', request_id: REQ, code: 'R10' });
+      expect(deps.logNudge).toHaveBeenCalledWith(REQ, true, null);
+    });
+
+    it('bot fora do ar: anota a falha com o motivo e segue para o próximo', async () => {
+      const OUTRO = '22222222-2222-4222-8222-222222222222';
+      const postWebhook = vi.fn(async () => ({ status: 503 }));
+      const deps = comCron({ stuckRequests: vi.fn(async () => [REQ, OUTRO]), postWebhook });
+      const res = await cutucar(deps);
+      expect(res.body.nudged).toHaveLength(2);
+      expect(deps.logNudge).toHaveBeenCalledWith(REQ, false, 'HTTP 503');
+      expect(deps.logNudge).toHaveBeenCalledWith(OUTRO, false, 'HTTP 503');
+    });
+
+    it('pedido que sumiu ou já foi entregue no meio do caminho: pula sem avisar', async () => {
+      const deps = comCron({ getRequest: vi.fn(async () => null) });
+      expect((await cutucar(deps)).body).toEqual({ ok: true, nudged: [] });
+      expect(deps.postWebhook).not.toHaveBeenCalled();
     });
   });
 });
@@ -1951,14 +2071,14 @@ describe('post transacional do LinkedIn', () => {
       rejects({ action: 'list', funnel_stage: 'lateral' }, /funnel_stage/);
     });
 
-    it('decidir um carrossel acorda o próprio bot (não o Showrunner); aprovado vai ao Social Media agendar', async () => {
+    it('decidir um carrossel acorda o próprio bot (não o Showrunner); aprovado o Victor agenda pelo hub, sem o Social Media', async () => {
       const hooks = { ...HOOKS, [SC]: { url: 'https://bots.example/rotinas/segundo-cerebro', secret: 'whsec_' + btoa('segredo-do-segundo-cerebro-1') } };
       const ajuste = fakeDeps({ webhooks: hooks, reviewItem: vi.fn(async () => ({ ...carrossel, status: 'Ajustar' })) });
       const res = await call({ action: 'review', id: carrossel.id, version: 2, decision: 'adjust', reviewer: 'Victor', comment: 'Gancho mais direto' }, ajuste);
       expect(res.body.notified).toEqual({ [SC]: true });
       const ok = fakeDeps({ webhooks: hooks, reviewItem: vi.fn(async () => ({ ...carrossel, status: 'Aprovado' })) });
       const aprovado = await call({ action: 'review', id: carrossel.id, version: 2, decision: 'approve', reviewer: 'Victor' }, ok);
-      expect(aprovado.body.notified).toEqual({ [SC]: true, 'Social Media': true });
+      expect(aprovado.body.notified).toEqual({ [SC]: true });
     });
 
     it('o post do LinkedIn dele segue a regra do LinkedIn: a decisão acorda só o bot', async () => {
@@ -1967,6 +2087,37 @@ describe('post transacional do LinkedIn', () => {
       const res = await call({ action: 'review', id: linkedin.id, version: 2, decision: 'approve', reviewer: 'Victor' }, d);
       expect(res.body.notified).toEqual({ [SC]: true });
       expect(urls(d)).toEqual(['https://bots.example/rotinas/segundo-cerebro']);
+    });
+  });
+
+  describe('cheat sheet: página própria, fora da Revisão dos bots', () => {
+    const cheat = (over: Partial<ItemRow> = {}) => post({ id: CHILD, code: 'CS01', content_kind: 'cheat_sheet', origin_bot: 'Cheat Sheet', title: 'One-on-one com o time de vendas', ...over });
+
+    it('a página Cheat sheet vê só o cheat sheet; Transacional e Revisão dos bots não veem', async () => {
+      const deps = () => fakeDeps({
+        listItems: vi.fn(async () => [reels, post(), cheat()]),
+        facetRows: vi.fn(async () => [facet(reels), facet(post()), facet(cheat())]),
+      });
+      const codes = async (body: Record<string, unknown>) => {
+        const res = await call({ action: 'list', ...body }, deps());
+        return { codes: (res.body.items as any[]).map((i) => i.code), total: (res.body.facets as any).total };
+      };
+      expect(await codes({ content_kind: 'cheat_sheet' })).toEqual({ codes: ['CS01'], total: 1 });
+      expect(await codes({ content_kind: 'post_linkedin' })).toEqual({ codes: ['T01'], total: 1 });
+      expect(await codes({})).toEqual({ codes: ['R03'], total: 1 });
+    });
+
+    it('a decisão acorda só o bot dono, nem o Showrunner nem o Social Media', async () => {
+      const hooks = { ...HOOKS, 'Cheat Sheet': { url: 'https://bots.example/rotinas/cheat', secret: 'whsec_' + btoa('segredo-do-cheat-sheet-0001') } };
+      for (const [decision, status] of [['approve', 'Aprovado'], ['reject', 'Reprovado']] as const) {
+        const deps = fakeDeps({ webhooks: hooks, reviewItem: vi.fn(async () => cheat({ status })) });
+        const res = await call({ action: 'review', id: CHILD, version: 1, decision, reviewer: 'Victor', comment: decision === 'reject' ? 'Muito genérico' : null }, deps);
+        expect(res.status).toBe(200);
+        expect(urls(deps)).toEqual(['https://bots.example/rotinas/cheat']);
+        expect(res.body.notified).toEqual({ 'Cheat Sheet': true });
+        const body = JSON.parse((deps.postWebhook as any).mock.calls[0][1].body);
+        expect(body).toMatchObject({ event: 'decisao_do_victor', code: 'CS01', content_kind: 'cheat_sheet', decision });
+      }
     });
   });
 

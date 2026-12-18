@@ -6,6 +6,7 @@ import { handleIdea, IDEA_ACTIONS, type IdeaDeps, isIdeaAction } from './ideaInb
 import { handleLessons, type LessonDeps, LESSONS_ACTION } from './botLessons.ts';
 import { type IdeaFeedRow, ideaRequestForBot } from './ideaRequests.ts';
 import { type ReferenceFeedRow, referenceForBot } from './contentReferences.ts';
+import { type NewIdeaFeedRow, newIdeaForBot } from './newIdeas.ts';
 import { handleYoutube, isYoutubeAction, YOUTUBE_ACTIONS, type YoutubeDeps } from './youtubeInbox.ts';
 
 export const BUCKET = 'bot-deliveries';
@@ -26,7 +27,7 @@ export const SECOND_BRAIN_BOT = 'Segundo Cérebro';
 /** Etapas do funil que o bot pode marcar no item (coluna funnel_stage). */
 export const FUNNEL_STAGES = ['topo', 'meio', 'fundo'] as const;
 export type FunnelStage = typeof FUNNEL_STAGES[number];
-export const CONTENT_KINDS = ['roteiro', 'reels_editado', 'reels_avatar', 'carrossel', 'post_tweet', 'video_longo', 'post_linkedin', 'post_linkedin_fundo'] as const;
+export const CONTENT_KINDS = ['roteiro', 'reels_editado', 'reels_avatar', 'carrossel', 'post_tweet', 'video_longo', 'post_linkedin', 'post_linkedin_fundo', 'cheat_sheet'] as const;
 export type ContentKind = typeof CONTENT_KINDS[number];
 
 export const MIME_EXT: Record<string, string> = {
@@ -226,7 +227,12 @@ function list(obj: Obj, field: string): unknown[] | undefined {
 }
 
 export type SourceLink = { url: string; label: string | null };
-export type Inspiration = { url: string; platform: string | null; posted_at: string | null; views: number | null; creator?: string };
+export type Inspiration = {
+  url: string; platform: string | null; posted_at: string | null; views: number | null; creator?: string;
+  /** Opcionais (post de LinkedIn de referência): nome de quem postou, trecho do post e modelo de copy usado. */
+  author?: string; excerpt?: string; model?: string;
+};
+export const INSPIRATION_TEXT_LIMITS = { author: 120, excerpt: 1000, model: 80 } as const;
 
 // @ do Instagram de quem postou a referência (ex.: nick_saraev), sem o @ e em minúsculas.
 const HANDLE = /^@?[A-Za-z0-9._]{1,40}$/;
@@ -262,8 +268,24 @@ function inspiration(obj: Obj): Inspiration[] | undefined {
       posted_at: postedAt,
       views: int(entry, 'views', 0, Number.MAX_SAFE_INTEGER, false) ?? null,
       ...creatorOf(entry.creator, i),
+      ...inspirationTexts(entry, i),
     };
   });
+}
+
+type InspirationTexts = Partial<Pick<Inspiration, 'author' | 'excerpt' | 'model'>>;
+
+function inspirationTexts(entry: Obj, i: number): InspirationTexts {
+  const out: InspirationTexts = {};
+  for (const key of Object.keys(INSPIRATION_TEXT_LIMITS) as (keyof typeof INSPIRATION_TEXT_LIMITS)[]) {
+    const value = entry[key];
+    const max = INSPIRATION_TEXT_LIMITS[key];
+    if (value === undefined || value === null || value === '') continue;
+    if (typeof value !== 'string' || !value.trim()) throw new InboxError(`inspiration[${i}].${key} deve ser um texto`);
+    if (value.trim().length > max) throw new InboxError(`inspiration[${i}].${key} passa de ${max} caracteres`);
+    out[key] = value.trim();
+  }
+  return out;
 }
 
 export type ItemKey = { code: string; content_kind: ContentKind };
@@ -280,7 +302,28 @@ export type UpsertItem = ItemKey & {
   caption_options?: string[];
   /** Etapa do funil (topo, meio, fundo). null apaga. Gravada à parte, depois do item. */
   funnel_stage?: FunnelStage | null;
+  /** Rótulos do post (ângulo, modelo de copy, tipo de pedido). {} apaga. Gravados à parte, depois do item. */
+  meta?: ItemMeta;
 };
+
+export const META_KEYS = ['angulo', 'modelo', 'pedido'] as const;
+export type ItemMeta = Partial<Record<typeof META_KEYS[number], string>>;
+export const META_MAX = 80;
+
+/** null ou {} = apagar; senão objeto só com angulo, modelo e pedido, cada um texto de 1 a 80 caracteres. */
+function itemMeta(value: unknown): ItemMeta {
+  if (value === null) return {};
+  if (!isObj(value)) throw new InboxError('meta deve ser um objeto {angulo, modelo, pedido}');
+  const out: ItemMeta = {};
+  for (const [key, v] of Object.entries(value)) {
+    if (!(META_KEYS as readonly string[]).includes(key)) throw new InboxError(`meta só aceita ${META_KEYS.join(', ')} (veio ${key})`);
+    if (v === null || v === undefined || v === '') continue;
+    if (typeof v !== 'string' || !v.trim()) throw new InboxError(`meta.${key} deve ser um texto`);
+    if (v.trim().length > META_MAX) throw new InboxError(`meta.${key} passa de ${META_MAX} caracteres`);
+    out[key as typeof META_KEYS[number]] = v.trim();
+  }
+  return out;
+}
 
 export const CAPTION_OPTIONS_MIN = 2;
 export const CAPTION_OPTIONS_MAX = 5;
@@ -403,6 +446,7 @@ function parseItem(raw: unknown): UpsertItem {
     if (item.caption_options.length && !('caption' in raw)) item.caption = item.caption_options[0];
   }
   if ('funnel_stage' in raw) item.funnel_stage = funnelStage(raw.funnel_stage);
+  if ('meta' in raw) item.meta = itemMeta(raw.meta);
   return item;
 }
 
@@ -622,7 +666,38 @@ export type InboxItem = {
   title?: string;
   parent_id?: string | null;
   attachments?: unknown[];
+  /** Quem do time escreveu o texto da versão atual (null = o bot). */
+  edited_by?: string | null;
+  script?: string | null;
+  caption?: string | null;
 };
+
+/** Textos (script, caption) das versões anteriores de um item, do content_item_versions. */
+export type PastText = { script?: string | null; caption?: string | null };
+
+const VICTOR_TEXT_FIELDS = ['script', 'caption'] as const;
+
+/**
+ * A copy (ou o roteiro) que o Victor escreveu não volta para uma versão antiga.
+ * Caso do T09 (14/12/2026): ele reescreveu a copy e pediu só o GIF; o bot mandou
+ * a versão nova com a copy antiga dele. Se a versão atual foi escrita pelo time
+ * (edited_by) e o bot manda um texto igual ao de uma versão anterior, fica o
+ * texto atual. Texto novo de verdade passa: o ajuste pode ter pedido isso.
+ */
+export function keepVictorText(before: InboxItem, item: Record<string, unknown>, past: PastText[]) {
+  const kept: string[] = [];
+  const out = { ...item };
+  for (const field of VICTOR_TEXT_FIELDS) {
+    const sent = item[field];
+    const current = before[field] ?? null;
+    if (typeof sent !== 'string' || sent === current) continue;
+    if (past.some((p) => (p[field] ?? null) === sent)) {
+      out[field] = current;
+      kept.push(field);
+    }
+  }
+  return { item: out, kept };
+}
 
 export type StoredObject = { size: number; mime: string | null };
 
@@ -731,6 +806,8 @@ export type MarkedItem = InboxItem & { scheduled_at: string | null; published_ur
 export type InboxDeps = {
   keys: Array<[string, string]>;
   findItem(code: string, kind: string): Promise<InboxItem | null>;
+  /** Textos das versões anteriores do item (para a trava da copy do Victor). */
+  pastTexts?(itemId: string): Promise<PastText[]>;
   /** Chama public.inbox_upsert_item. Erro do banco sobe com `code` do Postgres. */
   upsertItem(bot: string, item: Record<string, unknown>): Promise<InboxItem>;
   createSignedUploadUrl(path: string): Promise<{ signedUrl: string; token: string }>;
@@ -740,6 +817,8 @@ export type InboxDeps = {
   setCaptionOptions(bot: string, code: string, kind: string, options: string[]): Promise<void>;
   /** Chama public.inbox_set_funnel_stage. */
   setFunnelStage(bot: string, code: string, kind: string, stage: FunnelStage | null): Promise<void>;
+  /** Chama public.inbox_set_meta: troca os rótulos (ângulo, modelo, pedido) do item do bot. */
+  setMeta?(bot: string, code: string, kind: string, meta: ItemMeta): Promise<void>;
   /** v_content_review_feed com created_at > since, em ordem crescente. originBot null = todos. */
   feed(since: string, originBot: string | null, limit: number): Promise<FeedRow[]>;
   /** v_content_request_feed do bot com created_at > since, em ordem crescente. */
@@ -748,6 +827,8 @@ export type InboxDeps = {
   ideaRequests?(since: string, targetBot: string, limit: number): Promise<IdeaFeedRow[]>;
   /** Referências de conteúdo mandadas à mão (v_reference_feed), do bot, depois de `since`. */
   referenceRequests?(since: string, targetBot: string, limit: number): Promise<ReferenceFeedRow[]>;
+  /** Ideias do zero do Victor (v_new_idea_feed), do bot, depois de `since`. */
+  newIdeaRequests?(since: string, targetBot: string, limit: number): Promise<NewIdeaFeedRow[]>;
   /** Itens com status Aprovado e code, menos roteiro, por data sugerida. */
   listApproved(limit: number): Promise<ApprovedItem[]>;
   /** Links assinados de leitura. Path sem link fica fora do mapa. */
@@ -983,12 +1064,25 @@ export async function handleInbox(
   try {
     switch (req.action) {
       case 'upsert_item': {
-        const { caption_options: options, funnel_stage: stage, ...item } = req.item;
+        const { caption_options: options, meta, funnel_stage: stage, ...item } = req.item;
+        if (meta !== undefined && !deps.setMeta) return fail(501, 'meta ainda não está ligado');
         const before = await deps.findItem(item.code, item.content_kind);
-        const saved = await upsert(deps, bot, item, before);
-        if (saved.status >= 300) return saved;
+        let payload: Record<string, unknown> = item;
+        let kept: string[] = [];
+        const sendsText = VICTOR_TEXT_FIELDS.some((f) => typeof (item as Record<string, unknown>)[f] === 'string');
+        if (before?.edited_by && sendsText && deps.pastTexts && before.origin_bot === bot) {
+          ({ item: payload, kept } = keepVictorText(before, item, await deps.pastTexts(before.id)));
+        }
+        const saved = await upsert(deps, bot, payload, before);
+        if (kept.length && saved.status < 300) {
+          const what = kept.map((f) => (f === 'caption' ? 'a copy' : 'o roteiro')).join(' e ');
+          saved.body.kept_victor_text = kept;
+          saved.body.warning = `Você mandou ${what} de uma versão antiga. Ficou ${what} que o Victor escreveu (a copy que o Victor escreveu não volta atrás). Para mudar o texto, escreva um texto novo a partir do atual.`;
+        }
+        if ((options === undefined && meta === undefined && stage === undefined) || saved.status >= 300) return saved;
         try {
           if (options !== undefined) await deps.setCaptionOptions(bot, item.code, item.content_kind, options);
+          if (meta !== undefined) await deps.setMeta!(bot, item.code, item.content_kind, meta);
           if (stage !== undefined) await deps.setFunnelStage(bot, item.code, item.content_kind, stage);
         } catch (error) {
           return dbErrorToResponse(error);
@@ -1083,13 +1177,14 @@ export async function handleInbox(
       }
 
       case 'requests': {
-        // Pedidos a partir de roteiro, de ideia (bot Lead Magnet) e referências de
-        // conteúdo (Showrunner), na ordem de chegada. Cada fonte vem limitada;
+        // Pedidos a partir de roteiro, de ideia (bot Lead Magnet), referências de
+        // conteúdo (Showrunner) e ideias do zero do Victor, na ordem de chegada. Cada fonte vem limitada;
         // juntas, cortadas no limite.
-        const [rows, ideaRows, refRows] = await Promise.all([
+        const [rows, ideaRows, refRows, newRows] = await Promise.all([
           deps.requests(req.since, bot, req.limit),
           deps.ideaRequests ? deps.ideaRequests(req.since, bot, req.limit) : Promise.resolve([] as IdeaFeedRow[]),
           deps.referenceRequests ? deps.referenceRequests(req.since, bot, req.limit) : Promise.resolve([] as ReferenceFeedRow[]),
+          deps.newIdeaRequests ? deps.newIdeaRequests(req.since, bot, req.limit) : Promise.resolve([] as NewIdeaFeedRow[]),
         ]);
         const videos = rows.flatMap((r) => (r.recording_path ? [r.recording_path] : []));
         const signed = videos.length ? await deps.createSignedUrls(videos, SIGNED_URL_TTL_SECONDS) : {};
@@ -1097,6 +1192,7 @@ export async function handleInbox(
           ...rows.map((r) => ({ at: r.created_at, id: r.request_id, item: roteiroRequestForBot(r, signed) })),
           ...ideaRows.map((r) => ({ at: r.created_at, id: r.request_id, item: ideaRequestForBot(r) })),
           ...refRows.map((r) => ({ at: r.created_at, id: r.request_id, item: referenceForBot(r) })),
+          ...newRows.map((r) => ({ at: r.created_at, id: r.request_id, item: newIdeaForBot(r) })),
         ].sort((a, b) => cmp(a.at, b.at) || cmp(a.id, b.id));
         const page = merged.slice(0, req.limit);
         return {

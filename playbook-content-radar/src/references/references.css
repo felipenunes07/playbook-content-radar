@@ -149,3 +149,4 @@
 .app-shell.theme-dark .ref-platform.is-instagram { background: rgba(240, 90, 160, .15); color: #f58cc0; }
 .app-shell.theme-dark .ref-platform.is-tiktok { background: rgba(37, 244, 238, .12); color: #5eead4; }
 .app-shell.theme-dark .ref-platform.is-x { background: rgba(255, 255, 255, .1); color: var(--cl-text); }
+.ref-page.is-embedded { max-width: none; padding: 4px 0 40px; }

@@ -43,6 +43,7 @@ function fakeDeps(opts: {
   const calls: Array<{ bot: string; item: Record<string, unknown> }> = [];
   const options: Array<{ bot: string; code: string; kind: string; options: string[] }> = [];
   const stages: Array<{ bot: string; code: string; kind: string; stage: string | null }> = [];
+  const metas: Array<{ bot: string; code: string; kind: string; meta: Record<string, string> }> = [];
   const signed: string[] = [];
   let current = opts.item === undefined ? null : opts.item;
   const deps: InboxDeps = {
@@ -66,6 +67,7 @@ function fakeDeps(opts: {
     uuid: () => FILE_UUID,
     setCaptionOptions: async (bot, code, kind, list) => { options.push({ bot, code, kind, options: list }); },
     setFunnelStage: async (bot, code, kind, stage) => { stages.push({ bot, code, kind, stage }); },
+    setMeta: async (bot, code, kind, meta) => { metas.push({ bot, code, kind, meta }); },
     // Ações da Fase 4: testadas em productionInbox.saida.test.ts.
     feed: async () => [],
     requests: async () => [],
@@ -74,7 +76,7 @@ function fakeDeps(opts: {
     markScheduled: async () => { throw new Error('não usado aqui'); },
     markPublished: async () => { throw new Error('não usado aqui'); },
   };
-  return { deps, calls, signed, options, stages };
+  return { deps, calls, signed, options, stages, metas };
 }
 
 const ownItem = (over: Partial<InboxItem> = {}): InboxItem => ({
@@ -273,6 +275,47 @@ describe('productionInbox: etapa do funil (funnel_stage)', () => {
   });
 });
 
+describe('productionInbox: fundo de funil (meta e referência de LinkedIn)', () => {
+  const base = { code: 'F01', content_kind: 'post_linkedin_fundo', title: 'F01', caption: 'post' };
+
+  it('grava meta depois do item, sem mandar meta para a inbox_upsert_item', async () => {
+    const { deps, calls, metas } = fakeDeps();
+    const res = await call(deps, { action: 'upsert_item', item: { ...base, meta: { angulo: ' objeção ', modelo: 'PAS', pedido: 'DM' } } });
+    expect(res.status).toBe(201);
+    expect(calls[0].item).not.toHaveProperty('meta');
+    expect(metas).toEqual([{ bot: 'Reels Editor', code: 'F01', kind: 'post_linkedin_fundo', meta: { angulo: 'objeção', modelo: 'PAS', pedido: 'DM' } }]);
+  });
+
+  it('null ou {} apaga; ausente não mexe', async () => {
+    for (const vazio of [null, {}]) {
+      const { deps, metas } = fakeDeps();
+      await call(deps, { action: 'upsert_item', item: { ...base, meta: vazio } });
+      expect(metas[0].meta).toEqual({});
+    }
+    const { deps, metas } = fakeDeps();
+    await call(deps, { action: 'upsert_item', item: base });
+    expect(metas).toEqual([]);
+  });
+
+  it('meta com chave estranha, texto vazio ou longo é recusada', () => {
+    for (const bad of [{ tema: 'x' }, { angulo: '  ' }, { angulo: 'x'.repeat(81) }, { pedido: 2 }, ['x'], 'texto']) {
+      rejects({ action: 'upsert_item', item: { ...base, meta: bad } }, /meta/);
+    }
+  });
+
+  it('referência aceita author, excerpt e model (opcionais) e recusa formato errado', () => {
+    const req = parseInboxRequest({ action: 'upsert_item', item: { ...base, inspiration: [{
+      url: 'https://www.linkedin.com/feed/update/urn:li:activity:1', platform: 'LinkedIn', creator: 'gteijeira',
+      author: ' Gabriel Teijeira ', excerpt: 'Começo do post...', model: 'antes e depois',
+    }] } }) as any;
+    expect(req.item.inspiration[0]).toMatchObject({ author: 'Gabriel Teijeira', excerpt: 'Começo do post...', model: 'antes e depois' });
+    const semExtras = parseInboxRequest({ action: 'upsert_item', item: { ...base, inspiration: [{ url: 'https://x.com/a' }] } }) as any;
+    expect(semExtras.item.inspiration[0]).not.toHaveProperty('author');
+    rejects({ action: 'upsert_item', item: { ...base, inspiration: [{ url: 'https://x.com/a', excerpt: 'x'.repeat(1001) }] } }, /excerpt/);
+    rejects({ action: 'upsert_item', item: { ...base, inspiration: [{ url: 'https://x.com/a', author: 3 }] } }, /author/);
+  });
+});
+
 describe('productionInbox: upsert_item', () => {
   const item = {
     code: 'R03',
@@ -317,6 +360,11 @@ describe('productionInbox: upsert_item', () => {
   it('campo ausente não vai para a RPC; null vai (apaga)', () => {
     const parsed = parseInboxRequest({ action: 'upsert_item', item: { code: 'R03', content_kind: 'roteiro', title: 't', caption: null } });
     expect(parsed).toEqual({ action: 'upsert_item', item: { code: 'R03', content_kind: 'roteiro', title: 't', caption: null } });
+  });
+
+  it('aceita o cheat sheet (one-pager de vendas) como tipo', () => {
+    const parsed = parseInboxRequest({ action: 'upsert_item', item: { code: 'CS01', content_kind: 'cheat_sheet', title: 'One-on-one com o time de vendas' } });
+    expect(parsed).toEqual({ action: 'upsert_item', item: { code: 'CS01', content_kind: 'cheat_sheet', title: 'One-on-one com o time de vendas' } });
   });
 
   it('recusa item sem os obrigatórios ou com tipos errados', () => {
@@ -597,5 +645,66 @@ describe('productionInbox: add_link', () => {
   it('capa precisa ser http(s); order é obrigatório', () => {
     rejects({ ...link, url: 'https://youtu.be/dQw4w9WgXcQ', cover_url: 'ftp://x/capa.jpg' }, /cover_url precisa começar/);
     rejects({ ...link, url: 'https://youtu.be/dQw4w9WgXcQ', order: undefined }, /order é obrigatório/);
+  });
+});
+
+// T09 (14/12/2026): o Victor reescreveu a copy e pediu só o GIF; o bot mandou a
+// versão nova com a copy antiga dele. A copy do Victor não pode voltar atrás.
+describe('productionInbox: a copy que o Victor escreveu não volta para uma antiga', () => {
+  const COPY_BOT = 'Seu vendedor liga para quem lembra.';
+  const COPY_VICTOR = 'Vendedor que liga pra qualquer um vai continuar convertendo pouco.';
+  const t09 = { code: 'T09', content_kind: 'post_linkedin', title: 'T09' };
+  const editedByVictor = () => ({
+    ...ownItem({ code: 'T09', content_kind: 'post_linkedin', origin_bot: 'Reels Editor', version: 3, status: 'Ajustar' }),
+    edited_by: 'Victor', caption: COPY_VICTOR, script: null,
+  });
+  const withPast = (deps: InboxDeps, past: Array<{ script?: string | null; caption?: string | null }>) => {
+    deps.pastTexts = vi.fn(async () => past);
+    return deps;
+  };
+
+  it('bot mandou a copy de uma versão antiga: fica a do Victor, e a resposta avisa', async () => {
+    const { deps, calls } = fakeDeps({ item: editedByVictor(), reviewed: true });
+    withPast(deps, [{ caption: COPY_BOT }]);
+    const res = await call(deps, { action: 'upsert_item', item: { ...t09, caption: COPY_BOT } });
+    expect(res.status).toBe(200);
+    expect(calls[0].item).toMatchObject({ caption: COPY_VICTOR });
+    expect(res.body).toMatchObject({ ok: true, kept_victor_text: ['caption'] });
+    expect(String(res.body.warning)).toMatch(/copy que o Victor escreveu/);
+  });
+
+  it('copy nova de verdade (o Victor pediu para mudar) passa', async () => {
+    const { deps, calls } = fakeDeps({ item: editedByVictor(), reviewed: true });
+    withPast(deps, [{ caption: COPY_BOT }]);
+    const res = await call(deps, { action: 'upsert_item', item: { ...t09, caption: 'Copy reescrita com o ajuste' } });
+    expect(calls[0].item).toMatchObject({ caption: 'Copy reescrita com o ajuste' });
+    expect(res.body).not.toHaveProperty('kept_victor_text');
+  });
+
+  it('versão atual escrita pelo bot (sem edição do Victor): não mexe', async () => {
+    const { deps, calls } = fakeDeps({ item: { ...editedByVictor(), edited_by: null }, reviewed: true });
+    const past = vi.fn(async () => [{ caption: COPY_BOT }]);
+    deps.pastTexts = past;
+    await call(deps, { action: 'upsert_item', item: { ...t09, caption: COPY_BOT } });
+    expect(calls[0].item).toMatchObject({ caption: COPY_BOT });
+    expect(past).not.toHaveBeenCalled();
+  });
+
+  it('sem caption no envio (só o GIF): não consulta nada', async () => {
+    const { deps, calls } = fakeDeps({ item: editedByVictor(), reviewed: true });
+    const past = vi.fn(async () => []);
+    deps.pastTexts = past;
+    await call(deps, { action: 'upsert_item', item: { ...t09 } });
+    expect(calls[0].item).not.toHaveProperty('caption');
+    expect(past).not.toHaveBeenCalled();
+  });
+
+  it('vale também para o roteiro (script)', async () => {
+    const item = { ...editedByVictor(), content_kind: 'roteiro', code: 'R20', script: 'Roteiro do Victor', caption: null };
+    const { deps, calls } = fakeDeps({ item, reviewed: true });
+    withPast(deps, [{ script: 'Roteiro antigo do bot' }]);
+    const res = await call(deps, { action: 'upsert_item', item: { code: 'R20', content_kind: 'roteiro', title: 'R20', script: 'Roteiro antigo do bot' } });
+    expect(calls[0].item).toMatchObject({ script: 'Roteiro do Victor' });
+    expect(res.body).toMatchObject({ kept_victor_text: ['script'] });
   });
 });

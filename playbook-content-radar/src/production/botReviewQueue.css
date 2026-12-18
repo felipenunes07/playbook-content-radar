@@ -102,8 +102,6 @@
 /* novidades: sino no topo da tela */
 .brq-news{position:relative}
 .brq-news-button{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border:1px solid var(--linkedin-light-gray);border-radius:var(--radius-sm);background:#fff;color:var(--linkedin-dark-gray);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
-.idea-production-workspace.brq .brq-reference-btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 13px;border:1px solid var(--linkedin-blue);border-radius:var(--radius-sm);background:#fff;color:var(--linkedin-blue);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
-.idea-production-workspace.brq .brq-reference-btn:hover{background:var(--linkedin-blue);color:#fff}
 .brq-news-button strong{min-width:20px;padding:1px 6px;border-radius:999px;background:var(--linkedin-blue);color:#fff;font-size:11px;text-align:center}
 .brq-news-button.has-blocked strong{background:var(--vote-red)}
 .brq-news-panel{position:absolute;z-index:40;top:calc(100% + 6px);right:0;width:min(380px,calc(100vw - 32px));max-height:70vh;overflow:auto;border:1px solid var(--linkedin-light-gray);border-radius:var(--radius-sm);background:#fff;box-shadow:0 12px 32px rgba(0,0,0,.16)}
@@ -800,6 +798,50 @@
   .idea-production-workspace.brq .lfp-bar span{font-size:0;gap:0}
 }
 
+/* Fundo de funil: copy primeiro, referência ao lado, resultado depois */
+.idea-production-workspace.brq .lfp-grid.is-funnel .lfp-col{justify-items:stretch;container:fnlcol/inline-size}
+.idea-production-workspace.brq .fnl-copy{display:grid;gap:10px;padding:16px;border:1px solid #d6dde6;border-radius:12px;background:#fff}
+.idea-production-workspace.brq .fnl-copy-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;align-items:baseline}
+.idea-production-workspace.brq .fnl-copy-head strong{color:#142033;font-size:14px;font-weight:800}
+.idea-production-workspace.brq .fnl-copy-head span{color:#6b7b8f;font-size:12px}
+.idea-production-workspace.brq .fnl-copy-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.idea-production-workspace.brq .fnl-copy-tabs button{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border:1px solid #d6dde6;border-radius:999px;background:#fff;color:#142033;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+.idea-production-workspace.brq .fnl-copy-tabs button:hover{border-color:#0a66c2;color:#0a66c2}
+.idea-production-workspace.brq .fnl-copy-tabs button:focus-visible{outline:2px solid #0a66c2;outline-offset:2px}
+.idea-production-workspace.brq .fnl-copy-tabs button.is-on{border-color:#0a66c2;background:#e8f1fb;color:#0a4a8c}
+.idea-production-workspace.brq .fnl-copy-mark{display:inline-flex;align-items:center;gap:3px;padding:1px 7px;border-radius:999px;background:#0f8a55;color:#fff;font-size:10.5px;font-weight:800}
+.idea-production-workspace.brq .fnl-copy-text{max-height:340px;overflow:auto;padding:12px 14px;border-radius:10px;background:#f7f8fa;color:#1d2633;font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.idea-production-workspace.brq .fnl-copy-actions{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.idea-production-workspace.brq .fnl-copy-actions small{color:#6b7b8f;font-size:12px}
+.idea-production-workspace.brq .fnl-pair{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start;justify-items:center}
+.idea-production-workspace.brq .fnl-pair .fnl-ref{justify-self:stretch;max-width:520px;width:100%;margin:0 auto}
+@container fnlcol (min-width:820px){.idea-production-workspace.brq .fnl-pair{grid-template-columns:minmax(0,1fr) minmax(0,1fr);justify-items:stretch}.idea-production-workspace.brq .fnl-pair .fnl-ref{margin:0}}
+.idea-production-workspace.brq .fnl-pair.is-single{grid-template-columns:minmax(0,1fr);justify-items:center}
+.idea-production-workspace.brq .fnl-pair-post{display:grid;gap:10px;justify-items:center;min-width:0}
+.idea-production-workspace.brq .fnl-pair-post .brq-version-tabs{justify-self:stretch;margin:0}
+.idea-production-workspace.brq .fnl-ref{display:grid;gap:10px;min-width:0}
+.idea-production-workspace.brq .fnl-ref h3{display:flex;align-items:center;gap:6px;margin:0;color:#7b899b;font-size:10px;font-weight:850;letter-spacing:.07em;text-transform:uppercase}
+.idea-production-workspace.brq .fnl-ref h3 svg{color:#0a66c2}
+.idea-production-workspace.brq .fnl-ref-card{display:grid;gap:8px;padding:14px 16px;border:1px solid #e0dfdc;border-left:3px solid #0a66c2;border-radius:10px;background:#fff;font-family:-apple-system,system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+.idea-production-workspace.brq .fnl-ref-card header{display:grid;gap:2px}
+.idea-production-workspace.brq .fnl-ref-card header strong{color:rgba(0,0,0,.9);font-size:14px;font-weight:650}
+.idea-production-workspace.brq .fnl-ref-card header small{color:rgba(0,0,0,.6);font-size:12px}
+.idea-production-workspace.brq .fnl-ref-model{justify-self:start;padding:2px 9px;border-radius:999px;background:#eef3f8;color:#0a4a8c;font-size:11.5px;font-weight:700}
+.idea-production-workspace.brq .fnl-ref-text{margin:0;color:rgba(0,0,0,.9);font-size:13.5px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.idea-production-workspace.brq .fnl-ref-text button{padding:0;border:0;background:none;color:rgba(0,0,0,.6);font:inherit;font-weight:600;cursor:pointer}
+.idea-production-workspace.brq .fnl-chips{display:grid;gap:8px;margin:0;padding:14px 16px;border:1px solid #e3e8ef;border-radius:12px;background:#fff;list-style:none}
+.idea-production-workspace.brq .fnl-chips li{display:grid;gap:2px}
+.idea-production-workspace.brq .fnl-chips span{color:#7b899b;font-size:10px;font-weight:850;letter-spacing:.07em;text-transform:uppercase}
+.idea-production-workspace.brq .fnl-chips strong{justify-self:start;padding:3px 10px;border-radius:999px;background:#e8f1fb;color:#0a4a8c;font-size:12.5px;font-weight:700}
+.idea-production-workspace.brq .fnl-result-form{display:grid;gap:10px}
+.idea-production-workspace.brq .fnl-result-form label{display:grid;gap:4px;color:#142033;font-size:12.5px;font-weight:700}
+.idea-production-workspace.brq .fnl-result-form small{color:#6b7b8f;font-size:11.5px;font-weight:500}
+.idea-production-workspace.brq .fnl-result-form input{min-height:38px;padding:0 10px;border:1px solid #d6dde6;border-radius:8px;font:inherit;font-size:13px;font-weight:500}
+.idea-production-workspace.brq .fnl-result-form input:focus-visible{outline:2px solid #0a66c2;outline-offset:1px}
+.idea-production-workspace.brq .fnl-result-msg{margin:0;font-size:12.5px;font-weight:650}
+.idea-production-workspace.brq .fnl-result-msg.is-ok{color:#0f8a55}
+.idea-production-workspace.brq .fnl-result-msg.is-error{color:#b42318}
+
 /* Transacional: versões do post lado a lado */
 .idea-production-workspace.brq .lfp-compare,.brq-overlay .lfp-compare{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(300px,1fr);gap:20px;align-items:start;padding:20px;overflow:auto;background:#f4f2ee}
 .brq-overlay .lfp-compare-col{display:grid;gap:10px;justify-items:center;min-width:0}
@@ -976,3 +1018,66 @@
 .idea-production-workspace.brq .brq-stage-tag.is-meio{background:#fdf3e1;color:#8c5a10}
 .idea-production-workspace.brq .brq-stage-tag.is-fundo{background:#e7f6ef;color:#08734f}
 .idea-production-workspace.brq .brq-stage-filter{margin:0 14px 12px}
+
+/* Nova ideia (14/12/2026): o Victor escreve ou fala a ideia e manda ao bot da página.
+   Cartão liso, botões em pílula, sem caixinha decorativa (o jeito do LinkedIn). */
+.idea-production-workspace.brq .brq-new-idea-btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 16px;border:0;border-radius:999px;background:var(--linkedin-blue);color:#fff;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.idea-production-workspace.brq .brq-new-idea-btn:hover,.idea-production-workspace.brq .brq-new-idea-btn[aria-pressed="true"]{filter:brightness(.88)}
+.brq-progress.is-fila{background:#fff4e0;color:#8a5a00}
+.idea-production-workspace.brq .brq-idea{display:grid;gap:24px;max-width:760px;margin:8px auto 40px;width:100%}
+.idea-production-workspace.brq .brq-idea-card{display:grid;gap:12px;padding:20px;border:1px solid var(--ipw-line);border-radius:12px;background:#fff}
+.idea-production-workspace.brq .brq-idea-label{font-size:16px;font-weight:800;color:var(--ipw-ink,#142033)}
+.idea-production-workspace.brq .brq-idea-card textarea{width:100%;min-height:140px;padding:12px 14px;border:1px solid var(--ipw-line);border-radius:10px;font:inherit;font-size:15px;line-height:1.55;resize:vertical;box-sizing:border-box}
+.idea-production-workspace.brq .brq-idea-card textarea:focus{outline:2px solid var(--linkedin-blue);outline-offset:-1px}
+.idea-production-workspace.brq .brq-idea-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.idea-production-workspace.brq .brq-idea-mic{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 16px;border:1px solid var(--linkedin-blue);border-radius:999px;background:#fff;color:var(--linkedin-blue);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.idea-production-workspace.brq .brq-idea-mic.is-on{border-color:var(--vote-red,#c0392b);background:var(--vote-red,#c0392b);color:#fff}
+.idea-production-workspace.brq .brq-idea-listening{font-size:13px;font-weight:700;color:var(--vote-red,#c0392b)}
+.idea-production-workspace.brq .brq-idea-send{display:inline-flex;align-items:center;gap:6px;height:36px;margin-left:auto;padding:0 18px;border:0;border-radius:999px;background:var(--linkedin-blue);color:#fff;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.idea-production-workspace.brq .brq-idea-send:disabled{opacity:.45;cursor:not-allowed}
+.idea-production-workspace.brq .brq-idea-error{margin:0;color:var(--vote-red,#c0392b);font-size:13px}
+.idea-production-workspace.brq .brq-idea-locked{margin:24px auto;color:var(--ipw-muted,#5f6b7a)}
+.idea-production-workspace.brq .brq-idea-list h3{margin:0 0 10px;font-size:14px;font-weight:800}
+.idea-production-workspace.brq .brq-idea-list ul{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.idea-production-workspace.brq .brq-idea-list li{display:grid;gap:8px;padding:14px 16px;border:1px solid var(--ipw-line);border-radius:12px;background:#fff}
+.idea-production-workspace.brq .brq-idea-text{margin:0;font-size:14px;line-height:1.5;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.idea-production-workspace.brq .brq-idea-meta{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:var(--ipw-muted,#5f6b7a)}
+.idea-production-workspace.brq .brq-idea-state{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font:inherit;font-size:12px;font-weight:700}
+.idea-production-workspace.brq .brq-idea-state.is-working{background:var(--linkedin-bg);color:var(--linkedin-blue)}
+.idea-production-workspace.brq .brq-idea-state.is-ready{border:0;background:#e3f4ea;color:#1d7a46;cursor:pointer}
+/* Rascunho (Victor, 14/12): salvar sem mandar fica ao lado do Mandar, mais discreto. */
+.idea-production-workspace.brq .brq-idea-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.idea-production-workspace.brq .brq-idea-editing{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--ipw-muted,#5f6b7a)}
+.idea-production-workspace.brq .brq-idea-editing button{padding:0;border:0;background:none;color:var(--linkedin-blue);font:inherit;cursor:pointer}
+.idea-production-workspace.brq .brq-idea-draft{display:inline-flex;align-items:center;gap:6px;height:36px;margin-left:auto;padding:0 16px;border:1px solid var(--ipw-line);border-radius:999px;background:#fff;color:var(--ipw-ink,#142033);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.idea-production-workspace.brq .brq-idea-draft:disabled{opacity:.45;cursor:not-allowed}
+.idea-production-workspace.brq .brq-idea-draft + .brq-idea-send{margin-left:0}
+.idea-production-workspace.brq .brq-idea-notice{margin:0;font-size:13px;color:#1d7a46}
+.idea-production-workspace.brq .brq-idea-list li.is-open{border-color:var(--linkedin-blue)}
+.idea-production-workspace.brq .brq-idea-draft-actions{display:inline-flex;align-items:center;gap:6px}
+.idea-production-workspace.brq .brq-idea-draft-actions button{display:inline-flex;align-items:center;height:28px;padding:0 12px;border:1px solid var(--ipw-line);border-radius:999px;background:#fff;color:var(--ipw-ink,#142033);font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.idea-production-workspace.brq .brq-idea-draft-actions button:first-child{border-color:var(--linkedin-blue);color:var(--linkedin-blue)}
+.idea-production-workspace.brq .brq-idea-draft-actions button[aria-label]{padding:0 8px;color:var(--ipw-muted,#5f6b7a)}
+.idea-production-workspace.brq .brq-idea-empty{display:flex;align-items:center;gap:6px;margin:0;font-size:13px;color:var(--ipw-muted,#5f6b7a)}
+/* Cabeçalho: o título nunca fica espremido. Sem espaço para os botões ao lado
+   (Revisão dos bots no notebook de 1366px), eles descem para a linha de baixo. */
+.idea-production-workspace.brq .ipw-command-header{flex-wrap:wrap;row-gap:10px}
+.idea-production-workspace.brq .ipw-command-header > div:first-child{flex:1 1 420px;min-width:0}
+.idea-production-workspace.brq .brq-header-side{flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
+
+/* Cheat sheet: o one-pager inteiro, como a folha que se imprime */
+/* Flex que quebra: com o painel estreito (lista a 1366px) a folha fica em cima, inteira, e o texto embaixo */
+.idea-production-workspace.brq .lfp-grid.is-cheat{display:flex;flex-wrap:wrap;align-items:flex-start}
+.idea-production-workspace.brq .lfp-grid.is-cheat .lfp-col{flex:999 1 420px;min-width:0;justify-items:stretch}
+.idea-production-workspace.brq .lfp-grid.is-cheat .lfp-side{flex:1 1 280px;max-width:100%}
+.idea-production-workspace.brq .csh-preview{display:grid;gap:16px;justify-items:center}
+.idea-production-workspace.brq .csh-file{display:grid;width:100%;max-width:720px;margin:0;overflow:hidden;border:1px solid #e0dfdc;border-radius:12px;background:#fff}
+.idea-production-workspace.brq .csh-file img{display:block;width:100%;height:auto;background:#fff}
+.idea-production-workspace.brq .csh-file iframe{display:block;width:100%;aspect-ratio:210/297;min-height:520px;border:0;background:#f6f8fa}
+.idea-production-workspace.brq .csh-file-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:10px 14px;border-top:1px solid #ececea}
+.idea-production-workspace.brq .csh-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#eef3f8;color:#142033;font-size:12px;font-weight:700}
+.idea-production-workspace.brq .csh-pill small{font-weight:500;color:#6b7b8f}
+.idea-production-workspace.brq .csh-file-actions{display:inline-flex;flex-wrap:wrap;align-items:center;gap:10px}
+.idea-production-workspace.brq .csh-file-actions > a:not(.lft-btn){display:inline-flex;align-items:center;gap:5px;color:#56687a;font-size:12.5px;font-weight:600;text-decoration:none}
+.idea-production-workspace.brq .csh-file-actions > a:not(.lft-btn):hover{color:#0a66c2}
+.idea-production-workspace.brq .csh-link{display:inline-flex;align-items:center;gap:7px;justify-self:stretch;max-width:720px;padding:12px 14px;border:1px solid #d6dde6;border-radius:12px;background:#fff;color:#0a66c2;font-size:13px;font-weight:700;text-decoration:none}
