@@ -2221,16 +2221,37 @@ describe('página Fundo de funil: copy primeiro, referência como post, resultad
     expect(within(article).queryByRole('region', { name: 'Resultado' })).not.toBeInTheDocument();
   });
 
-  it('com imagens do bot, a escolha de imagem fica abaixo da copy, sem "Fazer o GIF"', async () => {
+  it('com imagens do bot, a escolha de imagem fica abaixo da copy, e "Fazer o GIF" pede o GIF da imagem escolhida', async () => {
     const imgs = [1, 2].map((n) => ({ kind: 'image', provider: 'storage', role: 'cover_option', path: `items/f01/v1/img${n}.png`, order: n, signed_url: `https://signed/img${n}.png` }));
-    const { article } = await open({ attachments: imgs });
+    const review = vi.fn(async () => ({ ok: true, notified: { 'LinkedIn Fundo de Funil': true } }));
+    const { article } = await open({ attachments: imgs }, { review });
     const picker = within(article).getByRole('region', { name: 'Imagem do post' });
-    expect(within(picker).queryByRole('button', { name: /Fazer o GIF/ })).not.toBeInTheDocument();
     const copy = within(article).getByRole('region', { name: 'Variações de copy' });
     expect(copy.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const make = within(picker).getByRole('button', { name: 'Fazer o GIF neste estilo' });
+    expect(make).toBeDisabled();
     fireEvent.click(within(picker).getByRole('button', { name: /Usar a opção 2/ }));
     const feed = within(article).getByRole('region', { name: 'Como fica no LinkedIn' });
     expect(within(feed).getByRole('img', { name: 'Imagem do post' })).toHaveAttribute('src', 'https://signed/img2.png');
+    fireEvent.click(make);
+    await waitFor(() => expect(review).toHaveBeenCalledWith(expect.objectContaining({
+      decision: 'adjust', comment: 'Faça o GIF animado no estilo 2.', cover_path: 'items/f01/v1/img2.png',
+    })));
+  });
+
+  it('com o GIF pronto, abre no GIF; olhar uma imagem libera pedir outro GIF e "Ver o GIF" volta', async () => {
+    const imgs = [1, 2].map((n) => ({ kind: 'image', provider: 'storage', role: 'cover_option', path: `items/f01/v1/img${n}.png`, order: n, signed_url: `https://signed/img${n}.png` }));
+    const gif = { kind: 'image', provider: 'storage', path: 'items/f01/v2/post.gif', order: 0, signed_url: 'https://signed/post.gif' };
+    const { article } = await open({ attachments: [gif, ...imgs] });
+    const picker = within(article).getByRole('region', { name: 'Imagem do post' });
+    const shown = () => within(within(article).getByRole('region', { name: 'Como fica no LinkedIn' })).getByRole('img');
+    expect(shown()).toHaveAttribute('src', 'https://signed/post.gif');
+    expect(within(picker).queryByRole('button', { name: 'Fazer o GIF neste estilo' })).not.toBeInTheDocument();
+    fireEvent.click(within(picker).getByRole('button', { name: /Usar a opção 1/ }));
+    expect(shown()).toHaveAttribute('src', 'https://signed/img1.png');
+    expect(within(picker).getByRole('button', { name: 'Fazer o GIF neste estilo' })).toBeEnabled();
+    fireEvent.click(within(picker).getByRole('button', { name: 'Ver o GIF' }));
+    expect(shown()).toHaveAttribute('src', 'https://signed/post.gif');
   });
 
   it('depois de aprovado, Resultado guarda as conversas abertas e o link publicado', async () => {

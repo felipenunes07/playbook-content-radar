@@ -2748,10 +2748,13 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             </div>
             {!shownOld && <PinList pins={pins} onText={(i, text) => setPins((list) => list.map((p, n) => (n === i ? { ...p, text } : p)))} onRemove={(i) => setPins((list) => list.filter((_, n) => n !== i))} />}
             {!shownOld && options.length > 0 && (
-              <CoverPicker options={options} selected={cover} onSelect={(path) => { setCover(path); setViewStyle(Boolean(path)); }} disabled={Boolean(busy)} what="imagem">
+              // GIF da imagem escolhida (Felipe, 18/12): o mesmo pedido do Transacional; o bot já sabe fazer.
+              <CoverPicker options={options} selected={cover} onSelect={(path) => { setCover(path); setViewStyle(Boolean(path)); }} disabled={Boolean(busy)} what="imagem"
+                tools={hasGif && !showsGif ? <button type="button" className="brq-cover-link" onClick={() => setViewStyle(false)}>Ver o GIF</button> : null}>
                 {canDecide && (
-                  <StyleActions styleNumber={styleNumber} busy={Boolean(busy)} pinning={pinning} canMakeGif={false}
-                    canPin={media.some((a) => a.kind === 'image')} canVary onMakeGif={() => {}}
+                  <StyleActions styleNumber={styleNumber} busy={Boolean(busy)} pinning={pinning} canMakeGif={!showsGif}
+                    canPin={media.some((a) => a.kind === 'image')} canVary
+                    onMakeGif={() => decide('adjust', { comment: joinComment(gifComment(styleNumber), comment, pinnedText) })}
                     onTogglePin={() => setPinning((v) => !v)}
                     onVary={() => decide('adjust', { cover: null, comment: joinComment('Quero outras opções de imagem.', comment) })} />
                 )}
