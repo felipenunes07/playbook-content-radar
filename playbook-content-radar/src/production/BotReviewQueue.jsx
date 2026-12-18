@@ -16,7 +16,7 @@ import {
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, tabLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
-  returnedLabel, RETURNED_QUEUE, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, onePagerFiles, REPOS_BOT, SECOND_BRAIN_BOT, FUNNEL_STAGES, stageLabel, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment,
+  returnedLabel, RETURNED_QUEUE, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, onePagerFiles, REPOS_BOT, SECOND_BRAIN_BOT, FUNNEL_STAGES, stageLabel, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, ASK_IMAGES_COMMENT, ASK_GIF_COMMENT, gifComment,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
@@ -2750,6 +2750,24 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
               <FunnelReference items={item.inspiration} />
             </div>
             {!shownOld && <PinList pins={pins} onText={(i, text) => setPins((list) => list.map((p, n) => (n === i ? { ...p, text } : p)))} onRemove={(i) => setPins((list) => list.filter((_, n) => n !== i))} />}
+            {!shownOld && canDecide && !hasMedia && (
+              <section className="brq-cover is-style brq-ask-media" aria-label="Pedir imagem">
+                <div className="brq-cover-title">
+                  <strong><ImageIcon size={14} /> Imagem</strong>
+                  <span className="is-pending">Este post foi só texto. Quer imagem ou GIF?</span>
+                </div>
+                <div className="brq-ask-media-actions">
+                  <button type="button" className="lsa-pill" disabled={Boolean(busy)}
+                    onClick={() => decide('adjust', { comment: joinComment(ASK_IMAGES_COMMENT, comment) })}>
+                    <ImageIcon size={14} /> Pedir imagens
+                  </button>
+                  <button type="button" className="lsa-pill" disabled={Boolean(busy)}
+                    onClick={() => decide('adjust', { comment: joinComment(ASK_GIF_COMMENT, comment) })}>
+                    <Sparkles size={14} /> Pedir GIF
+                  </button>
+                </div>
+              </section>
+            )}
             {!shownOld && options.length > 0 && (
               // GIF da imagem escolhida (Felipe, 18/12): o mesmo pedido do Transacional; o bot já sabe fazer.
               <CoverPicker options={options} selected={cover} onSelect={(path) => { setCover(path); setViewStyle(Boolean(path)); }} disabled={Boolean(busy)} what="imagem"
