@@ -35,7 +35,12 @@ function roomDeps(over: Partial<MediaDeps> = {}): MediaDeps {
   };
 }
 
-const ctx = (notify = vi.fn(async () => true)) => ({ reviewers: REVIEWERS, notify, itemCode: async () => 'T03', warn: vi.fn() });
+const FEED_ROW: MediaFeedRow = {
+  request_id: REQ, created_at: 'x', target_bot: 'Carrossel Twitter', note: 'imagem estilo tweet', requested_by: 'Victor', delivered: false,
+  item_id: ITEM, code: 'T03', content_kind: 'post_linkedin', origin_bot: 'Post LinkedIn', title: 'T03', caption: 'Texto do post', script: null,
+  cover_path: null, attachments: [{ kind: 'image', provider: 'storage', path: 'items/i/v1/a.png' }],
+};
+const ctx = (notify = vi.fn(async () => true)) => ({ reviewers: REVIEWERS, notify, feedRow: async () => FEED_ROW, warn: vi.fn() });
 
 describe('pedir mídia (production-room)', () => {
   it('grava o pedido e acorda o bot escolhido com o código do post', async () => {
@@ -46,6 +51,19 @@ describe('pedir mídia (production-room)', () => {
     expect(deps.create).toHaveBeenCalledWith(ITEM, 'Carrossel Twitter', 'imagem estilo tweet', 'Victor');
     expect(notify).toHaveBeenCalledWith('Carrossel Twitter', expect.objectContaining({ event: 'pedido_midia', request_id: REQ, item_code: 'T03' }));
     expect(res.body.notified).toBe(true);
+    // O aviso já leva o post e o passo a passo: o bot não precisa conhecer o pedido de mídia.
+    const payload = notify.mock.calls[0][1];
+    expect(payload.pedido).toMatchObject({ tipo: 'midia', post: { caption: 'Texto do post', midia_atual: [{ path: 'items/i/v1/a.png', url: 'https://signed/items/i/v1/a.png' }] } });
+    expect(payload.instrucoes).toContain('deliver_media');
+  });
+
+  it('avisar de novo: só pedido aberto', async () => {
+    const notify = vi.fn(async () => true);
+    const open = await handleMedia({ action: 'notify_media', request_id: REQ, reviewer: 'Felipe' }, roomDeps({ listRequests: vi.fn(async () => [request()]) }), ctx(notify));
+    expect(open).toMatchObject({ status: 200, body: { notified: true } });
+    expect(notify).toHaveBeenCalledWith('Carrossel Twitter', expect.objectContaining({ request_id: REQ, item_code: 'T03' }));
+    const done = await handleMedia({ action: 'notify_media', request_id: REQ, reviewer: 'Felipe' }, roomDeps({ listRequests: vi.fn(async () => [request({ delivered_at: 'x' })]) }), ctx());
+    expect(done.status).toBe(409);
   });
 
   it('qualquer bot que faz mídia serve, e só eles', async () => {

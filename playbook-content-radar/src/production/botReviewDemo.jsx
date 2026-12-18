@@ -651,7 +651,7 @@ export function createDemoRoomApi() {
   const mediaRequests = [];
   const mediaFeedback = {};
   const sampleImage = () => Object.keys(FILES).find((p) => /\.(png|jpe?g|webp)$/i.test(p));
-  deps.itemCode = async (id) => db.items.find((i) => i.id === id)?.code ?? null;
+  deps.mediaFeedRow = async () => null;
   deps.media = {
     async create(itemId, bot, note, by) {
       if (!db.items.some((i) => i.id === itemId)) throw Object.assign(new Error('post não encontrado'), { code: 'P0002' });

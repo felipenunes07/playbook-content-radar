@@ -44,7 +44,7 @@ import { IDEA_FEED_COLUMNS, type IdeaFeedRow, type SavedIdeaRequest } from '../_
 import { REFERENCE_FEED_COLUMNS, type ReferenceFeedRow, type SavedReference } from '../_shared/contentReferences.ts';
 import { NEW_IDEA_FEED_COLUMNS, type NewIdeaFeedRow, type SavedNewIdea } from '../_shared/newIdeas.ts';
 import type { VideoNotice, VideoScheduleRow } from '../_shared/videoSchedule.ts';
-import type { FeedbackRow, LibraryItem, LibraryVersion, MediaDeps, MediaRequestRow, PostRow } from '../_shared/mediaStudio.ts';
+import type { FeedbackRow, LibraryItem, LibraryVersion, MediaDeps, MediaFeedRow, MediaRequestRow, PostRow } from '../_shared/mediaStudio.ts';
 import { accountsFromEnv, PUBLICATION_COLUMNS, zernioClient, type PublicationRow, type PublishItem } from '../_shared/publications.ts';
 
 function respond(status: number, body: unknown) {
@@ -660,9 +660,12 @@ function deps(): RoomDeps {
       },
     },
     media: mediaDeps(client),
-    async itemCode(itemId) {
-      const { data } = await items().select('code').eq('id', itemId).maybeSingle();
-      return (data?.code as string | undefined) ?? null;
+    async mediaFeedRow(requestId) {
+      const { data, error } = await client.from('v_media_request_feed')
+        .select('request_id, created_at, target_bot, note, requested_by, delivered, item_id, code, content_kind, origin_bot, title, caption, script, attachments, cover_path')
+        .eq('request_id', requestId).maybeSingle();
+      if (error) throw error;
+      return data as unknown as MediaFeedRow | null;
     },
     newIdeas: {
       async create(input) {
