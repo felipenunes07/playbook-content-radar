@@ -81,6 +81,27 @@
 }
 .pqb-new-idea:hover { background: var(--pqb-blue-bg); }
 
+/* Salvas (Felipe, 18/12/2026): os rascunhos do Victor à vista, ao lado da Nova ideia. */
+.pqb-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--pqb-line, #e3e8ef);
+  border-radius: 999px;
+  background: var(--pqb-surface);
+  color: var(--pqb-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pqb-saved:hover { background: var(--pqb-blue-bg); }
+.pqb-saved strong { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--pqb-blue-bg); color: var(--pqb-blue); font-size: 12px; text-align: center; }
+.pqb-saved strong.is-zero { background: transparent; color: var(--pqb-muted, #8a94a6); }
+
 .pqb-back {
   display: inline-flex;
   align-items: center;

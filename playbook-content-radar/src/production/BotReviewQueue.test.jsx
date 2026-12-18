@@ -1866,6 +1866,21 @@ describe('página Transacional (post do LinkedIn)', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Ideia mandada ao Post LinkedIn');
   });
 
+  it('Salvas: o que o Victor salvou fica à vista numa aba com contador, e Continuar abre na caixa', async () => {
+    const draft = { id: 'd1', code: 'NI-0000000D', target_kind: 'post_linkedin_fundo', idea: 'O custo de não ter CRM', requested_by: 'Victor', created_at: '2026-12-14T19:05:00Z', delivered: null };
+    const a = api({ listNewIdeasAndDrafts: vi.fn(async () => ({ items: [], drafts: [draft] })) });
+    render(<BotReviewQueue api={a} currentUser="Victor" page="linkedin-fundo" />);
+    const tabs = within(await screen.findByRole('navigation', { name: 'Status' }));
+    const salvas = await tabs.findByRole('button', { name: /Salvas\s*1/ });
+    fireEvent.click(salvas);
+    expect(salvas).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByText('O custo de não ter CRM')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Qual é a ideia?')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
+    expect(screen.getByLabelText('Qual é a ideia?')).toHaveValue('O custo de não ter CRM');
+    expect(screen.getByRole('button', { name: 'Nova ideia' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('Nova ideia não aparece para quem só vê', async () => {
     render(<BotReviewQueue api={api()} currentUser="Junior" page="linkedin" />);
     await screen.findByRole('heading', { name: 'Transacional' });

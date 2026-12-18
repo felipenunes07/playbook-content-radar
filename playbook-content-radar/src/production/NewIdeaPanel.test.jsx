@@ -54,6 +54,19 @@ describe('Nova ideia', () => {
     expect(screen.getByLabelText('Qual é a ideia?')).toHaveValue('');
   });
 
+  it('na vista Salvas mostra só os rascunhos, conta quantos são e avisa quando não tem nenhum', async () => {
+    const onDraftsCount = vi.fn();
+    const api = fakeApi([waiting], [rascunho]);
+    render(<NewIdeaPanel api={api} currentUser="Victor" target={NEW_IDEA_TARGETS.linkedin} view="drafts" onDraftsCount={onDraftsCount} />);
+    expect(await screen.findByText(rascunho.idea)).toBeInTheDocument();
+    expect(screen.queryByText(waiting.idea)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Qual é a ideia?')).not.toBeInTheDocument();
+    expect(onDraftsCount).toHaveBeenLastCalledWith(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Apagar' }));
+    expect(await screen.findByText(/Nada salvo ainda/)).toBeInTheDocument();
+    expect(onDraftsCount).toHaveBeenLastCalledWith(0);
+  });
+
   it('na Revisão dos bots a ideia vai para o Showrunner virar roteiro', async () => {
     const api = fakeApi([]);
     render(<NewIdeaPanel api={api} currentUser="Felipe" target={NEW_IDEA_TARGETS.revisao} />);
