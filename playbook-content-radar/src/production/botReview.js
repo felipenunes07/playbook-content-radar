@@ -653,6 +653,12 @@ export function decisionToast(decision, item, when = new Date(), notified = null
     if (decision === 'adjust' && now(bot)) return `${code}Ajuste enviado às ${at}. O ${bot} foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, vai para a aba Ajuste feito.`;
     if (decision === 'reject' && now(bot)) return `${code}Reprovado às ${at}. O ${bot} foi avisado agora e guarda o motivo para os próximos.`;
   }
+  // O vídeo longo do Repositórios da Semana: o dia é escolhido no hub e o bot também é avisado.
+  if (bot === REPOS_BOT && item.content_kind === 'video_longo') {
+    if (decision === 'approve') return `${code}Aprovado às ${at}. Agora escolha o dia e a hora em Publicação na comunidade, logo abaixo do vídeo.`;
+    if (decision === 'adjust' && now(bot)) return `${code}Ajuste enviado às ${at}. O ${bot} foi avisado agora; quando ele entregar, volta para Aguardando Victor.`;
+    if (decision === 'reject' && now(bot)) return `${code}Reprovado às ${at}. O ${bot} foi avisado agora e guarda o motivo para os próximos.`;
+  }
   if (decision === 'adjust' && now('Showrunner')) {
     const who = bot === 'Showrunner' ? 'já vai refazer' : `passa para o ${bot} refazer`;
     return `${code}Ajuste enviado às ${at}. O Showrunner foi avisado agora e ${who}; a linha do tempo mostra quando ele pegar.`;

@@ -1309,6 +1309,49 @@ Quem mexe em cada regra:
 
 Código e testes: `supabase/functions/_shared/gaioWriter.ts`, `buildDmRules` em `productionRoom.ts`, migração `20261218180000_hub_liga_regra_gaio.sql`.
 
+## Agendar o vídeo longo pelo hub (Repositórios da Semana)
+
+Pedido do Felipe em 18/12/2026. No vídeo aprovado (`video_longo` do Repositórios da Semana), a pessoa escolhe dia e hora em **Publicação na comunidade**. O item vai para Agendado com `scheduled_at` e, na hora marcada, o hub avisa o bot. O bot não precisa ficar conferindo a fila.
+
+Avisos para a rotina de webhook do Repositórios da Semana, assinados como os outros:
+
+```json
+{"type":"publicar_agora","event":"publicar_agora","timestamp":"<ISO>","code":"RS-AAAA-MM-DD","content_kind":"video_longo","scheduled_at":"2026-12-25T11:00:00-03:00","comment":null}
+```
+
+| `event` | Quando sai | O que o bot faz |
+|---|---|---|
+| `publicar_agora` | na hora marcada, uma vez por agendamento | confere se segue Agendado, publica e chama `mark_published` |
+| `ajuste_pedido` | na hora do pedido de ajuste | corrige e reenvia; `comment` traz o pedido, sem `scheduled_at` |
+| `reprovado` | na hora da reprovação | não publica; `comment` traz o motivo, sem `scheduled_at` |
+
+O Showrunner continua recebendo `decisao_do_victor` como antes. O ajuste é do Repositórios da Semana: não faça duas vezes.
+
+**Regras:**
+
+- Só dispara o que foi agendado no hub e continua Agendado no mesmo horário. Item que o próprio bot agendou aparece só para leitura e nunca dispara.
+- 429, 5xx ou sem resposta: o hub tenta de novo por 15 min, sempre com o mesmo `webhook-id`. O bot deve ignorar `webhook-id` repetido.
+- Outro erro, ou 15 min sem resposta: a tela mostra "O bot não foi avisado", o motivo e o botão "Avisar de novo e publicar agora". Atrasou mais de 15 min, o vídeo não sai sozinho.
+- Depois de chamar o bot, o horário fica travado por 30 min, para não publicar duas vezes.
+
+**Segredo da `production-room`:** `BOT_WEBHOOKS_REPOSITORIOS_SEMANA` = `{"Repositórios da Semana":{"url":"<url-da-rotina>","secret":"<segredo>"}}`. O nome de dentro precisa ser exatamente o do bot. Grave em Supabase > Edge Functions > Secrets.
+
+Ordem para ligar: migração `20261218210000_agendar_video_longo.sql`, segredo, deploy da `production-room`, o agendamento abaixo (uma vez no SQL Editor) e o app na Vercel.
+
+```sql
+select cron.schedule('publicar-video-longo', '* * * * *', $$
+  select net.http_post(
+    url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/production-room',
+    headers := jsonb_build_object('Content-Type','application/json',
+      'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'publishable_key')),
+    body := jsonb_build_object('action','fire_video_schedules',
+      'cron_key', (select decrypted_secret from vault.decrypted_secrets where name = 'cleanup_cron_key')),
+    timeout_milliseconds := 120000);
+$$);
+```
+
+Código e testes: `supabase/functions/_shared/videoSchedule.ts`, `src/production/VideoSchedule.jsx`.
+
 ## Nova ideia (o Victor manda uma ideia do zero)
 
 Pedido do Felipe em 14/12/2026. No topo do Transacional, do Fundo de funil e da Revisão dos bots tem o botão **Nova ideia**: o Victor escreve ou fala (ditado do Chrome, em português) a ideia e manda para o bot da página. Embaixo ficam as ideias mandadas: "Post LinkedIn fazendo o post" até o bot entregar, depois "Pronto · abrir".

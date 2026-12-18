@@ -32,6 +32,7 @@
 .pbs-pill.is-danger{border-color:#b91c1c;color:#b91c1c}
 .pbs-pill:disabled{opacity:.45;cursor:not-allowed}
 .pbs-notice{margin:0;padding:9px 12px;border-radius:10px;font-size:12.5px}
+.pbs-fail{margin:0 0 8px}
 .pbs-notice.is-ok{background:#ecfdf3;color:#05603a}
 .pbs-notice.is-warn{background:#fffaeb;color:#93370d}
 .pbs-notice.is-error{background:#fef2f2;color:#7f1d1d}

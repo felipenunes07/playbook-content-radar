@@ -358,7 +358,7 @@ function seed() {
   const automations = { [ids.agendado]: { tool: 'Gaio', workflow_id: 'wf-r19', keyword: 'RETROSPECTIVA', dm_text: 'Oi, {{first_name}}! Aqui está o passo a passo.', button_label: 'Abrir material', button_url: 'https://www.notion.so/claude-wrapped', comment_reply: 'Te mandei no Direct!', scope: 'post', status: 'ligado', reported_by: 'Social Media', updated_at: ago(5) } };
   const materialEvents = [{ item_id: ids.agendado, kind: 'agendar', actor: 'Felipe', comment: `${slot.day} 11:00`, notion_url: null, keyword: null, notified: true, created_at: ago(2) }];
   const ruleChecks = { [ids.agendado]: { problem: null, checked_at: ago(0.2) } };
-  return { items, versions, reviews, requests, progress, resets: [], notes: [], materials, materialEvents, automations, ruleChecks, approvals: {}, dmAutopilot: { enabled: true, updated_by: 'Felipe', updated_at: ago(5) } };
+  return { items, versions, reviews, requests, progress, resets: [], notes: [], materials, materialEvents, automations, ruleChecks, approvals: {}, videoSchedules: {}, dmAutopilot: { enabled: true, updated_by: 'Felipe', updated_at: ago(5) } };
 }
 
 // Mesma regra da view v_content_news (migração 20261205130000).
@@ -480,6 +480,30 @@ export function createDemoRoomApi() {
       Object.assign(item, { publish_date: null, publish_time: null, status: 'Aprovado', scheduled_at: null });
       return item;
     },
+    // Mesmas regras de schedule_video e cancel_video_schedule (migração 20261218210000).
+    videos: {
+      async get(id) { return db.videoSchedules[id] ?? null; },
+      async schedule(id, by, when) {
+        const item = db.items.find((i) => i.id === id);
+        if (!['Aprovado', 'Agendado'].includes(item.status)) throw dbError('55000', `o ${item.code} está ${item.status}`);
+        db.videoSchedules[id] = { scheduled_at: when, created_by: by, attempts: 0, sent_at: null, failed_at: null, last_error: null };
+        return Object.assign(item, { status: 'Agendado', scheduled_at: when });
+      },
+      async cancel(id) {
+        delete db.videoSchedules[id];
+        return Object.assign(db.items.find((i) => i.id === id), { status: 'Aprovado', scheduled_at: null });
+      },
+      async claimDue() { return []; },
+      async retry(id) {
+        const row = db.videoSchedules[id];
+        Object.assign(row, { failed_at: null, attempts: row.attempts + 1 });
+        return { item_id: id, code: db.items.find((i) => i.id === id).code, scheduled_at: row.scheduled_at, delivery_id: id };
+      },
+      async saveNotice(id, ok, reason) {
+        const at = new Date().toISOString();
+        Object.assign(db.videoSchedules[id], ok ? { sent_at: at, last_error: null } : { failed_at: at, last_error: reason });
+      },
+    },
     async reopenEdit({ id }) {
       const item = db.items.find((i) => i.id === id);
       if (!item) throw dbError('P0002', 'item não existe');
@@ -576,7 +600,7 @@ export function createDemoRoomApi() {
     },
     async createSignedUploadUrl(path) { return { signedUrl: `demo://upload/${path}`, token: 'demo' }; },
     async statObject(path) { return uploaded[path] ? { size: uploaded[path].size, mime: uploaded[path].mime } : null; },
-    webhooks: Object.fromEntries([...Object.values(DERIVATIVE_BOTS), RECORDING_BOT, 'Showrunner', 'Social Media', 'Post LinkedIn'].map((bot) => [bot, { url: 'https://demo.invalid/rotina', secret: 'demo' }])),
+    webhooks: Object.fromEntries([...Object.values(DERIVATIVE_BOTS), RECORDING_BOT, 'Showrunner', 'Social Media', 'Post LinkedIn', 'Repositórios da Semana'].map((bot) => [bot, { url: 'https://demo.invalid/rotina', secret: 'demo' }])),
     async postWebhook() { return { status: 200 }; },
     warn() {},
     // Mesmas regras de set_content_result (migração 20261211120000).
@@ -666,6 +690,14 @@ export function createDemoRoomApi() {
       if (!db.automations[payload.id]) demoGaio(payload.id, 'rascunho', 'Oi, {{first_name}}! Tá aqui o que eu mostrei no vídeo: o link oficial, o passo a passo e o prompt pronto pra colar. Me conta se rodou aí!');
       return res;
     },
+    scheduleVideo: async (payload) => {
+      const res = await call({ action: 'schedule_video', ...payload });
+      // Na demonstração, marcar 06:00 mostra a tela do aviso que falhou.
+      if (payload.time === '06:00') Object.assign(db.videoSchedules[payload.id], { attempts: 1, failed_at: new Date().toISOString(), last_error: 'HTTP 503' });
+      return res;
+    },
+    cancelVideoSchedule: (payload) => call({ action: 'cancel_video_schedule', ...payload }),
+    retryVideoNotice: (payload) => call({ action: 'retry_video_notice', ...payload }),
     cancelPublishSlot: (payload) => call({ action: 'cancel_publish_slot', ...payload }),
     approveDm: async (payload) => {
       const res = await call({ action: 'approve_dm', ...payload });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
-  versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, onePagerFiles, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
+  versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, REPOS_BOT, onePagerFiles, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
   materialTrack, airSlot, airLabel, monthGrid, phaseHint, wordDiff, kindLabel, downloadHref, feedFold, versionPosts, linkedinMedia, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
   tabLabel,
 } from './botReview.js';
@@ -129,6 +129,14 @@ describe('andamento e novidades', () => {
     expect(decisionToast('approve', item({ content_kind: 'roteiro', origin_bot: 'Showrunner' }), at))
       .toBe('R03 · Roteiro aprovado às 14:32 e foi para a aba Gravação. Quando gravar, envie o vídeo no próprio roteiro.');
     expect(decisionToast('approve', item({ content_kind: 'roteiro', origin_bot: 'Lead Magnet' }), at)).toMatch(/Roteiro aprovado às 14:32\. O Lead Magnet/);
+  });
+
+  it('decisionToast: vídeo do Repositórios da Semana escolhe o dia no hub e avisa o próprio bot', () => {
+    const at = new Date(2026, 11, 5, 14, 32);
+    const video = item({ content_kind: 'video_longo', origin_bot: REPOS_BOT });
+    expect(decisionToast('approve', video, at)).toMatch(/escolha o dia e a hora/);
+    expect(decisionToast('adjust', video, at, { [REPOS_BOT]: true })).toMatch(/O Repositórios da Semana foi avisado agora/);
+    expect(decisionToast('reject', video, at, { [REPOS_BOT]: true })).toMatch(/O Repositórios da Semana foi avisado agora/);
   });
 
   it('decisionToast: Segundo Cérebro é avisado direto, e o roteiro aprovado sai da página para a Gravação', () => {
