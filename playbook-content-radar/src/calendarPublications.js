@@ -10,13 +10,15 @@ export const KIND_LABELS = {
   post_tweet: 'Post tweet',
   reels_editado: 'Reels',
   reels_avatar: 'Reels avatar',
+  video_longo: 'Vídeo longo',
 };
 
 const TZ = 'America/Sao_Paulo';
 const dayKeyOf = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: TZ });
 const timeOf = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
 const minuteOf = (iso) => Math.floor(new Date(iso).getTime() / 60000);
-const firstLine = (text) => (text || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
+// Negrito do markdown (**x**, __x__) não aparece no LinkedIn nem no cartão.
+const firstLine = (text) => ((text || '').split('\n').map((l) => l.trim()).find(Boolean) || '').replace(/\*\*|__/g, '').trim();
 
 /**
  * Linhas da view e agendados do Zernio → entradas do calendário. Publicado que
@@ -40,6 +42,7 @@ export function calendarEntries(rows, collected, zernioPosts = []) {
         status: r.status,
         source: r.source || 'hub',
         title: firstLine(r.caption) || r.title,
+        text: r.caption || r.title || '',
         code: r.code,
         kind: KIND_LABELS[r.content_kind] || r.content_kind,
         at,
@@ -51,4 +54,49 @@ export function calendarEntries(rows, collected, zernioPosts = []) {
     })
     .filter((e) => !(e.status === 'publicado' && seen.has(`${e.platform}|${e.dayKey}`)))
     .sort((a, b) => new Date(a.at) - new Date(b.at));
+}
+
+/**
+ * Agendados do hub (calendarEntries), o que a coleta trouxe e as pautas com
+ * data → um formato só, usado pelo cartão do dia, pela lista do dia e pelo
+ * detalhe. Ordem: dia, depois horário; pauta (sem horário) fecha o dia.
+ */
+export function calendarItems(hubEntries, collected, ideas) {
+  const hub = (hubEntries || []).map((e) => ({ ...e, origin: e.source, source: 'hub', metrics: null }));
+  const coletados = (collected || [])
+    .filter((p) => p.published_at && !Number.isNaN(new Date(p.published_at).getTime()))
+    .map((p) => ({
+      key: p.key,
+      source: 'coletado',
+      platform: p.platform,
+      status: 'publicado',
+      title: p.title,
+      text: p.text || p.title || '',
+      at: p.published_at,
+      time: timeOf(p.published_at),
+      dayKey: dayKeyOf(p.published_at),
+      url: p.url,
+      owner: p.owner_name,
+      media: p.media || null,
+      metrics: { likes: p.likes ?? null, comments: p.comments ?? null, shares: p.shares ?? null, views: p.views ?? null, engagement: p.engagement_total ?? null },
+    }));
+  const pautas = (ideas || [])
+    .filter((i) => i.scheduledAt)
+    .map((i) => ({
+      key: `idea-${i.id}`,
+      source: 'pauta',
+      platform: 'linkedin',
+      status: 'agendado',
+      title: i.title,
+      text: i.finalPostText || i.fullText || i.summary || '',
+      at: null,
+      time: '',
+      dayKey: i.scheduledAt,
+      owner: i.scheduledAssignee || null,
+      media: i.finalImageUrl || i.imageUrl || null,
+      metrics: null,
+      idea: i,
+    }));
+  const order = (x) => `${x.dayKey} ${x.time || '99:99'}`;
+  return [...hub, ...coletados, ...pautas].sort((a, b) => order(a).localeCompare(order(b)));
 }

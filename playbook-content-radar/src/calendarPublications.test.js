@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calendarEntries, KIND_LABELS } from './calendarPublications.js';
+import { calendarEntries, calendarItems, KIND_LABELS } from './calendarPublications.js';
 
 const row = (over = {}) => ({
   id: 'p1', item_id: 'i1', network: 'linkedin', scheduled_for: '2026-12-16T12:30:00Z', status: 'agendado', post_url: null, error: null,
@@ -48,5 +48,35 @@ describe('calendário: agendado direto no Zernio', () => {
     expect(calendarEntries([doHub], [], [z()]).map((e) => e.source)).toEqual(['hub']);
     expect(calendarEntries([doHub], [], [z({ id: 'z1-instagram', network: 'instagram' })])).toHaveLength(2);
     expect(calendarEntries([doHub], [], [z({ scheduled_for: '2026-12-18T15:00:00.000Z' })])).toHaveLength(2);
+  });
+});
+
+describe('calendário: um formato só para o cartão, o dia e o detalhe', () => {
+  it('agendado do hub leva a copy inteira para o detalhe', () => {
+    const [item] = calendarItems(calendarEntries([row()], []), [], []);
+    expect(item).toMatchObject({ key: 'pub-p1', source: 'hub', status: 'agendado', text: 'Vendedor que liga pra qualquer um\n\nsegue', dayKey: '2026-12-16', time: '09:30' });
+  });
+
+  it('coletado vira publicado, no dia de Brasília, com as métricas', () => {
+    const post = { key: 'li-1', platform: 'linkedin', owner_name: 'Victor Baggio', published_at: '2026-12-17T02:10:00Z', title: 'Gancho', text: 'Gancho\n\ncorpo', url: 'https://li/1', likes: 10, comments: 3, shares: 1, views: 900, engagement_total: 14 };
+    const [item] = calendarItems([], [post], []);
+    expect(item).toMatchObject({ source: 'coletado', status: 'publicado', dayKey: '2026-12-16', time: '23:10', owner: 'Victor Baggio', text: 'Gancho\n\ncorpo' });
+    expect(item.metrics).toEqual({ likes: 10, comments: 3, shares: 1, views: 900, engagement: 14 });
+  });
+
+  it('pauta agendada no dia, sem horário, fica depois dos horários do mesmo dia', () => {
+    const idea = { id: 'x', title: 'Pauta', scheduledAt: '2026-12-16', scheduledAssignee: 'Victor', finalPostText: 'Texto final', summary: 'resumo' };
+    const list = calendarItems(calendarEntries([row()], []), [], [idea, { id: 'y', title: 'Sem data' }]);
+    expect(list.map((i) => i.key)).toEqual(['pub-p1', 'idea-x']);
+    expect(list[1]).toMatchObject({ source: 'pauta', status: 'agendado', time: '', text: 'Texto final', owner: 'Victor', idea });
+  });
+
+  it('título sem o negrito do markdown', () => {
+    const [e] = calendarEntries([row({ caption: '**🧰 Repositórios da Semana #03**\nresto', content_kind: 'video_longo' })], []);
+    expect(e).toMatchObject({ title: '🧰 Repositórios da Semana #03', kind: 'Vídeo longo' });
+  });
+
+  it('coletado sem data não entra', () => {
+    expect(calendarItems([], [{ key: 'k', platform: 'youtube', published_at: null }], [])).toEqual([]);
   });
 });
