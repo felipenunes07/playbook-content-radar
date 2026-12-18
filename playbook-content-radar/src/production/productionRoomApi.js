@@ -118,8 +118,9 @@ export function createProductionRoomApi(client) {
     /** Arquiva rascunho ou mandada: some de Salvas e o bot deixa de ver. */
     archiveIdea: ({ id, reviewer }) => call({ action: 'archive_idea', id, reviewer }),
     /** Agenda no Zernio pelo hub. Devolve { results: [{ network, ok, publication|error }], partial }. */
-    schedulePublication: ({ itemId, networks, date, time, reviewer }) => call({ action: 'schedule_publication', item_id: itemId, networks, date, time, reviewer }),
-    publishNow: ({ itemId, networks, reviewer }) => call({ action: 'publish_now', item_id: itemId, networks, reviewer }),
+    /** captions: { linkedin?, instagram? } só com a copy que mudou naquela rede. */
+    schedulePublication: ({ itemId, networks, date, time, reviewer, captions }) => call({ action: 'schedule_publication', item_id: itemId, networks, date, time, reviewer, ...(captions ? { captions } : {}) }),
+    publishNow: ({ itemId, networks, reviewer, captions }) => call({ action: 'publish_now', item_id: itemId, networks, reviewer, ...(captions ? { captions } : {}) }),
     cancelPublication: ({ id, reviewer }) => call({ action: 'cancel_publication', id, reviewer }),
     listPublications: async (itemId) => (await call({ action: 'publications', item_id: itemId })).publications || [],
     /** Lê no Zernio o resultado do que já passou do horário. */

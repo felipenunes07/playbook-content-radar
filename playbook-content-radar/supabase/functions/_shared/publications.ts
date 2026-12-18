@@ -24,7 +24,7 @@ export const DEFAULT_ACCOUNTS: Record<Network, string> = {
   linkedin: '6b1be79c94d750d39c314563',
   instagram: '6af3d9730984b7db8dd45fe8',
 };
-export const PUBLICATION_COLUMNS = 'id, item_id, network, scheduled_for, status, zernio_post_id, post_url, error, created_by, created_at, published_at';
+export const PUBLICATION_COLUMNS = 'id, item_id, network, scheduled_for, status, zernio_post_id, post_url, error, created_by, created_at, published_at, caption';
 
 const MB = 1024 * 1024;
 const LIMITS: Record<Network, { text: number; items: number; label: string }> = {
@@ -44,6 +44,8 @@ export type PublicationRow = {
   created_by: string;
   created_at: string;
   published_at: string | null;
+  /** Copy própria desta rede; null = saiu a copy do post. */
+  caption?: string | null;
 };
 
 type Attachment = { kind?: string; mime?: string; path?: string | null; provider?: string; role?: string; order?: number; size?: number; [k: string]: unknown };
@@ -63,7 +65,8 @@ export type PublicationDeps = {
   reserve(itemId: string, network: Network, scheduledFor: string, by: string): Promise<PublicationRow>;
   /** public.publish_now_publication: mesma reserva, com o horário de agora. */
   reserveNow(itemId: string, network: Network, by: string): Promise<PublicationRow>;
-  attachZernio(id: string, zernioPostId: string): Promise<PublicationRow>;
+  /** caption: a copy própria da rede, ou null quando saiu a copy do post. */
+  attachZernio(id: string, zernioPostId: string, caption: string | null): Promise<PublicationRow>;
   drop(id: string, by: string): Promise<unknown>;
   cancel(id: string, by: string): Promise<PublicationRow>;
   mark(id: string, status: 'publicado' | 'falhou', url: string | null, error: string | null): Promise<PublicationRow>;
@@ -153,12 +156,12 @@ export function checkMedia(network: Network, media: MediaFile[], text: string): 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const FIELDS: Record<string, string[]> = {
-  schedule_publication: ['item_id', 'networks', 'date', 'time', 'reviewer'],
+  schedule_publication: ['item_id', 'networks', 'date', 'time', 'reviewer', 'captions'],
   cancel_publication: ['id', 'reviewer'],
   publications: ['item_id'],
   sync_publications: [],
   zernio_scheduled: [],
-  publish_now: ['item_id', 'networks', 'reviewer'],
+  publish_now: ['item_id', 'networks', 'reviewer', 'captions'],
 };
 
 function str(body: Obj, key: string): string {
@@ -170,6 +173,23 @@ function reviewer(body: Obj, reviewers: readonly string[]): string {
   const r = body.reviewer;
   if (typeof r !== 'string' || !reviewers.includes(r)) throw new PublicationError(`reviewer deve ser um destes: ${reviewers.join(', ')}`, 403);
   return r;
+}
+
+/**
+ * Copy por rede (Felipe, 18/12): nos dois, o Victor pode mudar a copy de uma
+ * rede só. O que vem em branco ou igual à copy do post sai com a copy do post.
+ */
+function captionsFor(body: Obj, networks: Network[]): Partial<Record<Network, string>> {
+  const raw = body.captions;
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new PublicationError('captions deve ser { linkedin?, instagram? }');
+  const out: Partial<Record<Network, string>> = {};
+  for (const [key, value] of Object.entries(raw as Obj)) {
+    if (!networks.includes(key as Network)) throw new PublicationError(`captions.${key}: rede não escolhida`);
+    if (typeof value !== 'string') throw new PublicationError(`captions.${key} deve ser texto`);
+    if (value.trim()) out[key as Network] = value.trim();
+  }
+  return out;
 }
 
 function dbError(error: unknown, fallback: string): Response {
@@ -220,10 +240,12 @@ async function schedule(body: Obj, deps: PublicationDeps, ctx: PublicationContex
 
   const item = await deps.getItem(itemId);
   if (!item) return fail(404, 'Conteúdo não encontrado', 'not_found');
-  const text = (item.caption ?? '').trim();
+  const postText = (item.caption ?? '').trim();
+  const own = captionsFor(body, networks);
+  const textFor = (network: Network) => own[network] ?? postText;
   const media = mediaFor(item);
   for (const network of networks) {
-    const why = checkMedia(network, media, text);
+    const why = checkMedia(network, media, textFor(network));
     if (why) return fail(400, why, 'media');
   }
 
@@ -249,12 +271,12 @@ async function schedule(body: Obj, deps: PublicationDeps, ctx: PublicationContex
         mediaItems.push({ type: m.type, url: uploaded.get(m.path)! });
       }
       const post = await zernio.createPost({
-        content: text,
+        content: textFor(network),
         ...(mediaItems.length ? { mediaItems } : {}),
         platforms: [{ platform: network, accountId: ctx.accounts[network] }],
         ...(now ? { publishNow: true } : { scheduledFor: `${date}T${time}:00`, timezone: TIMEZONE }),
       }, reserved.id);
-      const saved = await deps.attachZernio(reserved.id, post.id);
+      const saved = await deps.attachZernio(reserved.id, post.id, textFor(network) === postText ? null : textFor(network));
       const done = (post.platforms ?? []).find((p) => p.platform === network);
       if (now && done?.status === 'published') {
         results.push({ network, ok: true, publication: await deps.mark(reserved.id, 'publicado', done.platformPostUrl ?? null, null) });

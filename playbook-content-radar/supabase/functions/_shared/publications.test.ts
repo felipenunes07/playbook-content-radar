@@ -101,7 +101,7 @@ describe('schedule_publication', () => {
       scheduledFor: '2030-01-10T09:30:00',
       timezone: 'America/Sao_Paulo',
     }, 'p1');
-    expect(deps.attachZernio).toHaveBeenCalledWith('p1', 'zp_1');
+    expect(deps.attachZernio).toHaveBeenCalledWith('p1', 'zp_1', null);
     expect(res.body).toMatchObject({ ok: true, results: [{ network: 'linkedin', ok: true }] });
   });
 
@@ -113,6 +113,43 @@ describe('schedule_publication', () => {
     expect(zernio.createPost).toHaveBeenCalledTimes(2);
     expect(zernio.upload).toHaveBeenCalledTimes(1);
     expect(vi.mocked(zernio.createPost).mock.calls[1][0].platforms).toEqual([{ platform: 'instagram', accountId: 'ig-acc' }]);
+  });
+
+  it('copy por rede: cada post sai com a sua e a linha guarda só a que mudou', async () => {
+    const png = { kind: 'image', mime: 'image/png', path: 'items/x/final.png', provider: 'storage', order: 0, size: 1 };
+    const { deps, zernio, ctx } = setup({ getItem: vi.fn(async () => item({ attachments: [png] })) });
+    const res = await handlePublication(schedule({
+      networks: ['linkedin', 'instagram'],
+      captions: { linkedin: '  Copy aprovada ', instagram: 'Copy do Instagram\n\nLink na bio' },
+    }), deps, ctx);
+    expect(res.body).toMatchObject({ ok: true });
+    const sent = vi.mocked(zernio.createPost).mock.calls.map(([b]) => [b.platforms[0].platform, b.content]);
+    expect(sent).toEqual([['linkedin', 'Copy aprovada'], ['instagram', 'Copy do Instagram\n\nLink na bio']]);
+    expect(deps.attachZernio).toHaveBeenCalledWith('p1', 'zp_1', null);
+    expect(deps.attachZernio).toHaveBeenCalledWith('p2', 'zp_1', 'Copy do Instagram\n\nLink na bio');
+  });
+
+  it('copy por rede em branco usa a copy do post', async () => {
+    const { deps, zernio, ctx } = setup();
+    await handlePublication(schedule({ captions: { linkedin: '   ' } }), deps, ctx);
+    expect(vi.mocked(zernio.createPost).mock.calls[0][0].content).toBe('Copy aprovada');
+    expect(deps.attachZernio).toHaveBeenCalledWith('p1', 'zp_1', null);
+  });
+
+  it('confere o limite de caracteres com a copy de cada rede, antes de reservar', async () => {
+    const png = { kind: 'image', mime: 'image/png', path: 'items/x/final.png', provider: 'storage', order: 0, size: 1 };
+    const { deps, ctx } = setup({ getItem: vi.fn(async () => item({ attachments: [png] })) });
+    const res = await handlePublication(schedule({ networks: ['linkedin', 'instagram'], captions: { instagram: 'x'.repeat(2201) } }), deps, ctx);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/2200/);
+    expect(deps.reserve).not.toHaveBeenCalled();
+  });
+
+  it('valida a copy por rede: objeto, rede escolhida e texto', async () => {
+    const { deps, ctx } = setup();
+    expect((await handlePublication(schedule({ captions: 'oi' }), deps, ctx)).status).toBe(400);
+    expect((await handlePublication(schedule({ captions: { instagram: 'oi' } }), deps, ctx)).status).toBe(400);
+    expect((await handlePublication(schedule({ captions: { linkedin: 3 } }), deps, ctx)).status).toBe(400);
   });
 
   it('mídia que a rede não aceita: recusa antes de reservar', async () => {
@@ -193,8 +230,15 @@ describe('publish_now', () => {
     const { deps, ctx } = setup({}, { createPost: vi.fn(async () => ({ id: 'zp_9', platforms: [{ platform: 'linkedin', status: 'publishing' }] })) });
     const res = await handlePublication(now(), deps, ctx);
     expect(deps.mark).not.toHaveBeenCalled();
-    expect(deps.attachZernio).toHaveBeenCalledWith('p1', 'zp_9');
+    expect(deps.attachZernio).toHaveBeenCalledWith('p1', 'zp_9', null);
     expect(res.body).toMatchObject({ ok: true, results: [{ network: 'linkedin', ok: true }] });
+  });
+
+  it('aceita copy por rede', async () => {
+    const { deps, zernio, ctx } = setup();
+    await handlePublication(now({ captions: { linkedin: 'Copy nova' } }), deps, ctx);
+    expect(vi.mocked(zernio.createPost).mock.calls[0][0].content).toBe('Copy nova');
+    expect(deps.attachZernio).toHaveBeenCalledWith('p1', 'zp_1', 'Copy nova');
   });
 
   it('não aceita dia nem hora', async () => {

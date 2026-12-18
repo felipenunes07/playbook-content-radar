@@ -512,8 +512,8 @@ function deps(): RoomDeps {
         if (error) throw error;
         return data as PublicationRow;
       },
-      async attachZernio(id, zernioPostId) {
-        const { data, error } = await client.rpc('set_publication_zernio', { p_id: id, p_zernio_post_id: zernioPostId }).single();
+      async attachZernio(id, zernioPostId, caption) {
+        const { data, error } = await client.rpc('set_publication_zernio', { p_id: id, p_zernio_post_id: zernioPostId, p_caption: caption }).single();
         if (error) throw error;
         return data as PublicationRow;
       },
