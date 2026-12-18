@@ -1548,6 +1548,55 @@ describe('aviso ao bot (rotina de webhook)', () => {
       expect(deps.postWebhook).not.toHaveBeenCalled();
     });
   });
+
+  // R10 (18/12/2026): o Reels foi ao ar com a regra em rascunho no Gaio.
+  describe('check_dm_rules: conferir a regra no Gaio', () => {
+    const CRON = 'chave-do-cron-de-teste-000000001';
+    const WF = '33333333-3333-4333-8333-333333333333';
+    const regra = (over = {}) => ({ item_id: ID, code: 'R10', title: 'R10 reels', scheduled_at: new Date(Date.now() + 24 * 3600_000).toISOString(),
+      keyword: 'REPOS', workflow_id: WF, problem: null, alerted_at: null, ...over });
+    const gaio = (status: string) => ({ ok: true as const, workflow: { status, has_unpublished_changes: false, trigger: { events: ['comment'], match: 'equals', keywords: ['REPOS'], posts: null } } });
+    const conferir = (deps: RoomDeps, cron_key: unknown = CRON) => call({ action: 'check_dm_rules', cron_key }, deps);
+    const comGaio = (over: Partial<RoomDeps> = {}) => withHooks({
+      webhooks: { 'Social Media': { url: 'https://hook.test/social', secret: 'segredo-do-social-media-123' } },
+      cronKey: CRON, rulesToCheck: vi.fn(async () => [regra()]), readGaioRule: vi.fn(async () => gaio('draft')), saveRuleCheck: vi.fn(async () => {}), ...over,
+    });
+
+    it('sem a chave do cron: 401, e sem a chave do Gaio: 501; nada é lido', async () => {
+      const deps = comGaio();
+      expect((await conferir(deps, 'errada')).status).toBe(401);
+      expect(deps.rulesToCheck).not.toHaveBeenCalled();
+      expect((await conferir(comGaio({ readGaioRule: undefined }))).status).toBe(501);
+    });
+
+    it('regra em rascunho na véspera: guarda o problema e avisa o Social Media', async () => {
+      const deps = comGaio();
+      const res = await conferir(deps);
+      expect(res.body).toEqual({ ok: true, skipped: 0, checked: [{ code: 'R10', problem: 'A regra está desligada no Gaio.', alerted: true }] });
+      expect(JSON.parse((deps.postWebhook as any).mock.calls[0][1].body)).toMatchObject({ event: 'regra_dm_com_problema', item_id: ID, workflow_id: WF, keyword: 'REPOS' });
+      expect(deps.saveRuleCheck).toHaveBeenCalledWith(expect.objectContaining({ item_id: ID, problem: 'A regra está desligada no Gaio.', alerted_at: expect.any(String) }));
+    });
+
+    it('aviso que não chegou não conta: alerted_at fica vazio para tentar de novo', async () => {
+      const deps = comGaio({ postWebhook: vi.fn(async () => ({ status: 401 })) });
+      expect((await conferir(deps)).body.checked).toEqual([expect.objectContaining({ alerted: false })]);
+      expect(deps.saveRuleCheck).toHaveBeenCalledWith(expect.objectContaining({ alerted_at: null }));
+    });
+
+    it('regra certa: limpa o problema e não avisa', async () => {
+      const deps = comGaio({ rulesToCheck: vi.fn(async () => [regra({ problem: 'A regra está desligada no Gaio.', alerted_at: '2026-12-18T10:00:00Z' })]), readGaioRule: vi.fn(async () => gaio('published')) });
+      await conferir(deps);
+      expect(deps.saveRuleCheck).toHaveBeenCalledWith(expect.objectContaining({ problem: null, alerted_at: null }));
+      expect(deps.postWebhook).not.toHaveBeenCalled();
+    });
+
+    it('Gaio fora do ar: pula, sem apagar a última conferência nem avisar', async () => {
+      const deps = comGaio({ readGaioRule: vi.fn(async () => ({ ok: false as const, reason: 'unavailable' as const })) });
+      expect((await conferir(deps)).body).toEqual({ ok: true, checked: [], skipped: 1 });
+      expect(deps.saveRuleCheck).not.toHaveBeenCalled();
+      expect(deps.postWebhook).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('andamento, linha do tempo e novidades', () => {

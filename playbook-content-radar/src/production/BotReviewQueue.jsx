@@ -1912,8 +1912,8 @@ function DmSection({ item, rule, track, canAsk, api, run, busy }) {
     <section className="brq-dm" aria-label="Resposta automática no Gaio">
       <div className="brq-dm-head">
         <span className="brq-mat-panel-label">Resposta automática no Gaio</span>
-        <span className={`brq-mat-pill is-${live ? 'done' : track.dmApproved ? 'busy' : 'action'}`}>
-          {live ? 'Ligada' : rule.status === 'desligado' ? 'Desligada' : track.dmApproved ? 'Aprovada, ligando' : 'Rascunho'}
+        <span className={`brq-mat-pill is-${track.dmProblem ? 'blocked' : live ? 'done' : track.dmApproved ? 'busy' : 'action'}`}>
+          {track.dmProblem ? 'Com problema' : live ? 'Ligada' : rule.status === 'desligado' ? 'Desligada' : track.dmApproved ? 'Aprovada, ligando' : 'Rascunho'}
         </span>
       </div>
       <div className="brq-dm-body">
@@ -2028,7 +2028,7 @@ function checklistRows(item, track, rule) {
     { key: 'dia', label: 'Dia e hora', state: slot ? 'done' : track.needsSlot ? 'now' : 'todo',
       detail: slot || (track.needsSlot ? 'Você escolhe acima' : 'Depois do material') },
     { key: 'dm', label: 'DM no Gaio', state: dm === 'todo' && rule?.status === 'ligado' ? 'done' : dm,
-      detail: rule?.status === 'ligado' ? `Ligada · palavra ${rule.keyword}` : rule && !track.dmApproved ? 'Confira e aprove abaixo' : rule ? 'O Social Media está ligando' : dm === 'todo' ? 'Depois do dia escolhido' : 'O Social Media está montando' },
+      detail: track.dmProblem ? 'Com problema, veja acima' : rule?.status === 'ligado' && item.rule_check ? `Ligada · palavra ${rule.keyword} · conferida no Gaio ${formatDateTime(item.rule_check.checked_at)}` : rule?.status === 'ligado' ? `Ligada · palavra ${rule.keyword}` : rule && !track.dmApproved ? 'Confira e aprove abaixo' : rule ? 'O Social Media está ligando' : dm === 'todo' ? 'Depois do dia escolhido' : 'O Social Media está montando' },
     { key: 'agendado', label: 'Agendado no Zernio', state: sched,
       detail: sched === 'done' ? `Vai ao ar ${slot || ''}`.trim() : sched === 'blocked' ? blockedWhy : sched === 'now' ? 'O Social Media está agendando' : rule?.status === 'ligado' ? 'Depois do dia escolhido' : 'Depois do dia e da DM' },
   ];
@@ -2046,13 +2046,14 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
   const progress = item.material_progress || [];
   const scheduleProgress = item.schedule_progress || [];
   const rule = item.automation || null;
-  const track = materialTrack({ status: item.status, scheduled_at: item.scheduled_at, publishDate: item.publish_date, material: m, events, progress, automation: rule, scheduleProgress });
+  const track = materialTrack({ status: item.status, scheduled_at: item.scheduled_at, publishDate: item.publish_date, material: m, events, progress, automation: rule, ruleCheck: item.rule_check || null, scheduleProgress });
   const history = materialHistory(events, progress, scheduleProgress);
   const canAsk = canReview(currentUser);
   const scheduled = track.steps.find((st) => st.key === 'agendado').state === 'done';
   const { waitingSocial } = track;
   const next = track.headline;
-  const pill = scheduled ? 'Agendado' : STATUS_PILL[next.tone];
+  const allSet = scheduled && !track.dmProblem;
+  const pill = allSet ? 'Agendado' : STATUS_PILL[next.tone];
 
   // Chegou a entrega: o aviso do pedido já não vale.
   const deliveredAt = track.delivered ? m.delivered_at : null;
@@ -2126,10 +2127,10 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
           <span className="brq-mat-eyebrow">Material do Reels</span>
           <small>Quem comenta a palavra no Reels recebe a página do Notion por DM, pelo Gaio.</small>
         </div>
-        <span className={`brq-mat-pill is-${scheduled ? 'done' : next.tone}`}>{pill}</span>
+        <span className={`brq-mat-pill is-${allSet ? 'done' : next.tone}`}>{pill}</span>
       </header>
 
-      <section className={`brq-mat-next is-${scheduled ? 'done' : next.tone}`} aria-label="Próximo passo">
+      <section className={`brq-mat-next is-${allSet ? 'done' : next.tone}`} aria-label="Próximo passo">
         <span className="brq-mat-next-who-avatar">
           {next.who === 'Victor' ? <span className="brq-mat-you"><Hand size={18} /></span>
             : next.who ? <BotAvatar name={next.who} size={40} />

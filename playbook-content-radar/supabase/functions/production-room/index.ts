@@ -14,6 +14,7 @@
 // recording_upload) e vira pedido pela public.request_recording_edit
 // (20261207130000_gravacao_do_victor.sql).
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
+import { readGaioWorkflow, type RuleToCheck } from '../_shared/gaioRule.ts';
 import { adminClient, corsHeaders } from '../_shared/server.ts';
 import {
   botWebhooksFromEnv,
@@ -50,6 +51,8 @@ const webhooks = botWebhooksFromEnv(Deno.env.toObject(), warn);
 // Agendamento pelo hub no Zernio. Nunca logar a chave.
 const zernioKey = Deno.env.get('ZERNIO_API_KEY')?.trim();
 const zernio = zernioKey ? { zernio: zernioClient(zernioKey), accounts: accountsFromEnv(Deno.env.toObject()) } : undefined;
+// Só leitura das regras (escopo workflows:read). Nunca logar a chave.
+const gaioKey = Deno.env.get('GAIO_API_KEY')?.trim();
 const REQUEST_COLUMNS = 'id, source_item_id, target_kind, target_bot, comment, requested_by, created_at, recording_path, recording_url';
 
 function deps(): RoomDeps {
@@ -209,6 +212,21 @@ function deps(): RoomDeps {
         .eq('item_id', itemId).maybeSingle();
       if (error) throw error;
       return (data ?? null) as AutomationRow | null;
+    },
+    async getRuleCheck(itemId) {
+      const { data, error } = await client.from('content_dm_rule_checks').select('problem, checked_at').eq('item_id', itemId).maybeSingle();
+      if (error) throw error;
+      return data ?? null;
+    },
+    async rulesToCheck() {
+      const { data, error } = await client.rpc('dm_rules_to_check');
+      if (error) throw error;
+      return (data ?? []) as RuleToCheck[];
+    },
+    readGaioRule: gaioKey ? (id) => readGaioWorkflow(id, gaioKey) : undefined,
+    async saveRuleCheck(row) {
+      const { error } = await client.from('content_dm_rule_checks').upsert(row);
+      if (error) throw error;
     },
     async addMaterialEvent(event) {
       const { error } = await client.from('content_material_events').insert(event);

@@ -9,6 +9,7 @@ import {
   BUCKET, CONTENT_KINDS, type EditNoteForBot, FUNNEL_STAGES, MAX_UPLOAD_BYTES, noteTime, notesForBot, REPOS_BOT, SECOND_BRAIN_BOT, type SentNoteRow, type StoredObject, UPLOAD_URL_TTL_SECONDS,
   constantTimeEqual,
 } from './productionInbox.ts';
+import { ruleProblem, shouldAlert, type GaioRead, type RuleCheckRow, type RuleToCheck } from './gaioRule.ts';
 export { type EditNoteForBot, noteTime, notesForBot, REPOS_BOT, SECOND_BRAIN_BOT, type SentNoteRow };
 import {
   handleIdeaRequest,
@@ -189,6 +190,8 @@ export type AutomationRow = {
 };
 export const DM_APPROVED_EVENT = 'dm_aprovada';
 export const DM_ADJUST_EVENT = 'dm_para_ajustar';
+/** A conferência no Gaio achou a regra desligada ou errada (check_dm_rules). */
+export const DM_RULE_PROBLEM_EVENT = 'regra_dm_com_problema';
 export type MaterialRow = { notion_url: string; keyword: string | null; version: number; delivered_at: string; delivered_by: string };
 export type MaterialPayload = {
   type: typeof MATERIAL_EVENT;
@@ -1252,6 +1255,13 @@ export type RoomDeps = {
   getMaterialEvents?(itemId: string): Promise<MaterialEventRow[]>;
   /** A regra do Gaio relatada pelo Social Media (null = ainda não relatou). */
   getAutomation?(itemId: string): Promise<AutomationRow | null>;
+  /** Última conferência da regra no Gaio (null = ainda não conferida). */
+  getRuleCheck?(itemId: string): Promise<RuleCheckRow | null>;
+  /** Reels com palavra-chave agendados ou recém-publicados (RPC dm_rules_to_check). */
+  rulesToCheck?(): Promise<RuleToCheck[]>;
+  /** Lê a regra no Gaio. Ausente sem o segredo GAIO_API_KEY. */
+  readGaioRule?(workflowId: string): Promise<GaioRead>;
+  saveRuleCheck?(row: { item_id: string; problem: string | null; checked_at: string; alerted_at: string | null }): Promise<void>;
   /** Grava um pedido ou ajuste no histórico do material. */
   addMaterialEvent?(event: NewMaterialEvent): Promise<void>;
   /** edit_material: o Victor troca o link e a palavra-chave (RPC edit_material). */
@@ -1473,7 +1483,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
   const item = await deps.getItem(id);
   if (!item || !item.origin_bot) return fail(404, 'Conteúdo não encontrado', 'not_found');
 
-  const [versions, reviews, progress, children, parent, requests, resets, notes, material, materialEvents, automation] = await Promise.all([
+  const [versions, reviews, progress, children, parent, requests, resets, notes, material, materialEvents, automation, ruleCheck] = await Promise.all([
     deps.getVersions(id),
     deps.getReviews(id),
     deps.getProgress([id]),
@@ -1487,6 +1497,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
     item.content_kind === RECORDING_KIND && deps.getMaterial ? deps.getMaterial(id) : Promise.resolve(null),
     item.content_kind === RECORDING_KIND && deps.getMaterialEvents ? deps.getMaterialEvents(id) : Promise.resolve([] as MaterialEventRow[]),
     item.content_kind === RECORDING_KIND && deps.getAutomation ? deps.getAutomation(id) : Promise.resolve(null),
+    item.content_kind === RECORDING_KIND && deps.getRuleCheck ? deps.getRuleCheck(id) : Promise.resolve(null),
   ]);
 
   const paths = new Set<string>();
@@ -1530,6 +1541,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
         ...(item.content_kind === RECORDING_KIND ? {
           material,
           automation,
+          rule_check: ruleCheck,
           material_events: materialEvents,
           material_progress: progress
             .filter((p) => p.bot === MATERIAL_BOT)
@@ -1872,6 +1884,39 @@ async function nudgeStuck(body: Obj, deps: RoomDeps): Promise<RoomResponse> {
   return { status: 200, body: { ok: true, nudged } };
 }
 
+/**
+ * Confere no Gaio a regra de cada Reels agendado ou recém-publicado, guarda o
+ * que achou (o hub mostra) e avisa o Social Media quando o Direct não sairia.
+ * Só lê o Gaio: ligar ou mudar a regra continua com o bot.
+ */
+async function checkDmRules(body: Obj, deps: RoomDeps): Promise<RoomResponse> {
+  const given = typeof body.cron_key === 'string' ? body.cron_key : '';
+  if (!deps.cronKey || !given || !constantTimeEqual(given, deps.cronKey)) return fail(401, 'Chave do cron inválida', 'unauthorized');
+  if (!deps.rulesToCheck || !deps.readGaioRule || !deps.saveRuleCheck) return fail(501, 'A conferência do Gaio ainda não está ligada (falta GAIO_API_KEY)');
+  const checked: Array<{ code: string | null; problem: string | null; alerted: boolean }> = [];
+  let skipped = 0;
+  for (const rule of await deps.rulesToCheck()) {
+    const read = rule.workflow_id ? await deps.readGaioRule(rule.workflow_id) : null;
+    // Gaio fora do ar: não apaga a última conferência; a próxima rodada tenta de novo.
+    if (read && !read.ok && read.reason === 'unavailable') { skipped += 1; continue; }
+    const now = new Date();
+    const problem = ruleProblem(rule, read, now.getTime());
+    let alerted = false;
+    if (problem && shouldAlert(rule, problem, now.getTime())) {
+      alerted = await notifyBot(deps, SCHEDULING_BOT, {
+        type: DM_RULE_PROBLEM_EVENT, event: DM_RULE_PROBLEM_EVENT, timestamp: now.toISOString(),
+        item_id: rule.item_id, code: rule.code, title: rule.title, scheduled_at: rule.scheduled_at,
+        tool: 'Gaio', workflow_id: rule.workflow_id, keyword: rule.keyword, problem,
+      } as unknown as ApprovedPayload);
+    }
+    // Aviso que não chegou não conta: com alerted_at vazio, a próxima rodada tenta de novo.
+    const keep = problem && problem === rule.problem ? rule.alerted_at : null;
+    await deps.saveRuleCheck({ item_id: rule.item_id, problem, checked_at: now.toISOString(), alerted_at: alerted ? now.toISOString() : keep });
+    checked.push({ code: rule.code, problem, alerted });
+  }
+  return { status: 200, body: { ok: true, checked, skipped } };
+}
+
 async function notifyRequest(deps: RoomDeps, input: NotifyInput): Promise<RoomResponse> {
   const request = await deps.getRequest(input.request_id);
   if (!request) return fail(404, 'Pedido não encontrado', 'not_found');
@@ -1915,6 +1960,8 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
     }
     // Pedido parado: só o pg_cron chama, com a chave dele.
     if (isObj(body) && body.action === 'nudge_stuck') return await nudgeStuck(body, deps);
+    // Regra do Gaio: também só o pg_cron.
+    if (isObj(body) && body.action === 'check_dm_rules') return await checkDmRules(body, deps);
     // Nova ideia (Transacional, Fundo de funil, Revisão dos bots): à parte, em newIdeas.ts.
     if (isObj(body) && isNewIdeaAction(body.action)) {
       return await handleNewIdea(body, deps.newIdeas, {

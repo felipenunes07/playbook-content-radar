@@ -709,7 +709,6 @@
 .idea-production-workspace.brq .brq-mat-fold summary{cursor:pointer;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#64748b;display:flex;align-items:center;gap:6px}
 .idea-production-workspace.brq .brq-mat-change-body{display:grid;gap:12px;margin-top:12px;max-width:620px}
 .idea-production-workspace.brq .brq-dm-body{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:20px;align-items:start}
-@media (max-width:900px){.idea-production-workspace.brq .brq-dm-body{grid-template-columns:1fr}}
 .idea-production-workspace.brq .brq-dm-phone{border:1px solid #e2e8f0;border-radius:22px;padding:16px 14px;background:#fafafa;display:grid;gap:12px;font-size:13.5px;line-height:1.45}
 .idea-production-workspace.brq .brq-dm-comment{display:grid;grid-template-columns:28px 1fr;gap:8px;align-items:start}
 .idea-production-workspace.brq .brq-dm-comment p{margin:2px 0 0}
@@ -924,6 +923,7 @@
 /* Resposta automática no Gaio: prévia no desenho do Instagram e painel enxuto */
 .idea-production-workspace.brq .brq-dm{padding:18px 20px 20px;gap:16px;background:#fff}
 .idea-production-workspace.brq .brq-dm-body{grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:24px}
+@media (max-width:900px){.idea-production-workspace.brq .brq-dm-body{grid-template-columns:minmax(0,1fr)}}
 .idea-production-workspace.brq .brq-dm-phone{gap:14px;padding:16px;border:1px solid #dbdbdb;border-radius:12px;background:#fff;color:#000;font-family:-apple-system,system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.4}
 .idea-production-workspace.brq .brq-dm-cap{color:#737373;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
 .idea-production-workspace.brq .brq-dm-cap.is-direct{margin-top:4px;padding-top:14px;border-top:1px solid #efefef}
@@ -969,6 +969,7 @@
 /* Antes de postar: checklist da última olhada (substitui a linha do tempo). */
 .idea-production-workspace.brq .brq-mat-check{list-style:none;margin:0;padding:6px 0;display:grid;border:1px solid #e2e8f0;border-radius:12px;background:#fff}
 .idea-production-workspace.brq .brq-mat-check li{display:grid;grid-template-columns:26px minmax(0,150px) minmax(0,1fr);align-items:center;gap:12px;padding:10px 16px}
+@media (max-width:640px){.idea-production-workspace.brq .brq-mat-check li{grid-template-columns:26px minmax(0,1fr);row-gap:2px}.idea-production-workspace.brq .brq-mat-check small{grid-column:2}}
 .idea-production-workspace.brq .brq-mat-check li+li{border-top:1px solid #f1f5f9}
 .idea-production-workspace.brq .brq-mat-check .brq-mat-dot{width:24px;height:24px;border-width:2px}
 .idea-production-workspace.brq .brq-mat-check li[data-state="done"] .brq-mat-dot{background:var(--vote-green);border-color:var(--vote-green)}
