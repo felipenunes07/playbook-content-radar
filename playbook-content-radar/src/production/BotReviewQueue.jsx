@@ -16,7 +16,7 @@ import {
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, tabLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
-  returnedLabel, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, onePagerFiles, REPOS_BOT, SECOND_BRAIN_BOT, FUNNEL_STAGES, stageLabel, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment,
+  returnedLabel, queueGroups, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, onePagerFiles, REPOS_BOT, SECOND_BRAIN_BOT, FUNNEL_STAGES, stageLabel, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
@@ -3129,8 +3129,9 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
   const rest = statusTabs.slice(1);
   const afterApproved = rest.findIndex((t) => t.key === 'Aprovado') + 1;
   const allTab = { key: '', label: 'Todos', icon: Layers, count: data.facets?.total ?? 0 };
-  const tabs = linkedin || ownPage?.reviewOnly ? [...statusTabs.filter((t) => !['Agendado', 'Published'].includes(t.key)), allTab]
-    : ownPage ? [...statusTabs, allTab]
+  // LinkedIn agenda pelo hub, então tem Agendado e Publicado; só o que não agenda (Cheat sheet) fica sem.
+  const tabs = ownPage?.reviewOnly ? [...statusTabs.filter((t) => !['Agendado', 'Published'].includes(t.key)), allTab]
+    : linkedin || ownPage ? [...statusTabs, allTab]
     : [statusTabs[0], recordingTab, editTab, ...rest.slice(0, afterApproved), materialTab, ...rest.slice(afterApproved), allTab];
   const recording = status === RECORDING_QUEUE;
   const editing = status === EDIT_QUEUE;
@@ -3277,7 +3278,12 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
             <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando…</strong></div>
           ) : data.items.length ? (
             <ul className={`brq-grid${ownPage?.wide ? ' is-wide' : ''}`} aria-label="Conteúdos em grade" aria-busy={loading}>
-              {data.items.map((c) => <GridCard key={c.id} card={c} onOpen={setModalId} />)}
+              {queueGroups(data.items, status).map((g) => (
+                <React.Fragment key={g.key}>
+                  {g.label && <li role="presentation" className="brq-group-title is-grid"><h3>{g.label} <span>{g.items.length}</span></h3></li>}
+                  {g.items.map((c) => <GridCard key={c.id} card={c} onOpen={setModalId} />)}
+                </React.Fragment>
+              ))}
             </ul>
           ) : emptyList}
           {modalId && (
@@ -3298,8 +3304,13 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
             <div className="ipw-work-list" aria-busy={loading}>
               {loading && !data.items.length ? (
                 <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando…</strong></div>
-              ) : data.items.length ? data.items.map((card) => (
-                <BotCard key={card.id} card={card} selected={card.id === selectedId} onOpen={open} showStatus={!status} />
+              ) : data.items.length ? queueGroups(data.items, status).map((g) => (
+                <React.Fragment key={g.key}>
+                  {g.label && <h3 className="brq-group-title is-rail">{g.label} <span>{g.items.length}</span></h3>}
+                  {g.items.map((card) => (
+                    <BotCard key={card.id} card={card} selected={card.id === selectedId} onOpen={open} showStatus={!status} />
+                  ))}
+                </React.Fragment>
               )) : emptyList}
             </div>
           </aside>

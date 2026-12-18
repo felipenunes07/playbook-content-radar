@@ -205,7 +205,7 @@ function seed() {
     },
     {
       id: ids.fundo2, code: 'F02', content_kind: 'post_linkedin_fundo', origin_bot: 'LinkedIn Fundo de Funil', title: 'Diagnóstico de 30 minutos do processo comercial',
-      status: 'Aguardando Victor', platform: 'LinkedIn', version: 1, publish_date: null, created_at: ago(1.5), updated_at: ago(1.5), parent_id: null,
+      status: 'Aguardando Victor', platform: 'LinkedIn', version: 2, publish_date: null, created_at: ago(1.5), updated_at: ago(1.5), parent_id: null,
       script: null,
       caption: 'Quase todo time comercial que eu converso tem o mesmo problema: o vendedor vende de dia e preenche planilha de noite.\n\nEsse mês eu abri 5 horários para um diagnóstico de 30 minutos. Eu olho o seu processo e te mostro onde um agente de IA tira trabalho do time.\n\nSem apresentação comercial. Se fizer sentido, a gente conversa depois.\n\nQuer um dos horários? Me manda DIAGNÓSTICO aqui na DM.',
       caption_options: [],
@@ -338,6 +338,8 @@ function seed() {
     { id: 'rv-1', item_id: ids.reels, version: 1, decision: 'adjust', comment: 'Corta os 3 primeiros segundos (tela preta) e troca o CTA: "comente CURSOR" em vez de "link na bio".', reviewer: 'Victor', created_at: ago(22) },
     { id: 'rv-2', item_id: ids.roteiro, version: 1, decision: 'approve', comment: null, reviewer: 'Victor', created_at: ago(48) },
     { id: 'rv-3', item_id: ids.avatar, version: 1, decision: 'adjust', comment: 'O avatar está falando rápido demais. Reduz 10% a velocidade.', reviewer: 'Felipe', created_at: ago(18) },
+    // F02 voltou do ajuste (v2): na fila, fica no bloco "Voltaram do ajuste".
+    { id: 'rv-5', item_id: ids.fundo2, version: 1, decision: 'adjust', comment: 'Tira o "sem apresentação comercial", soa defensivo.', reviewer: 'Victor', created_at: ago(3) },
     { id: 'rv-4', item_id: ids.tweet, version: 1, decision: 'reject', comment: 'Frase batida, já postamos algo parecido em outubro.', reviewer: 'Victor', created_at: ago(60) },
   ];
   // R03: post tweet pedido e entregue; Reels com avatar pedido e aguardando. R05: nada pedido.

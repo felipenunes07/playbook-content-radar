@@ -717,6 +717,21 @@ export function returnedLabel(card) {
 }
 
 /**
+ * Fila do Victor em dois blocos (Felipe, 18/12): o que voltou do ajuste em cima,
+ * o novo embaixo. O status é o mesmo (Aguardando Victor); só a lista separa.
+ */
+export function queueGroups(items, status) {
+  if (status !== QUEUE_STATUS) return [{ key: 'todos', label: null, items }];
+  const back = items.filter((c) => returnedLabel(c));
+  if (!back.length) return [{ key: 'todos', label: null, items }];
+  const fresh = items.filter((c) => !returnedLabel(c));
+  return [
+    { key: 'voltou', label: 'Voltaram do ajuste', items: back },
+    ...(fresh.length ? [{ key: 'novo', label: 'Novos', items: fresh }] : []),
+  ];
+}
+
+/**
  * Faixa no topo do item: de onde veio a versão atual. Só enquanto ninguém
  * decidiu sobre ela; depois o "O que mudou" continua mais abaixo.
  */

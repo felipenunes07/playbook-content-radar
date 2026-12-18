@@ -3,7 +3,7 @@ import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
   versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, onePagerFiles, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
   materialTrack, airSlot, airLabel, monthGrid, phaseHint, wordDiff, kindLabel, downloadHref, feedFold, versionPosts, linkedinMedia, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
-  tabLabel,
+  tabLabel, queueGroups,
 } from './botReview.js';
 
 describe('links e embeds', () => {
@@ -186,6 +186,20 @@ describe('versão nova depois da decisão', () => {
     expect(returnedLabel({ version: 2, status: 'Ajustar', returned: returned('adjust') })).toBeNull();
     expect(returnedLabel({ version: 2, status: 'Aguardando Victor', returned: null })).toBeNull();
     expect(returnedLabel({ version: 1, status: 'Aguardando Victor' })).toBeNull();
+  });
+
+  it('queueGroups: na fila, o que voltou do ajuste vem separado, antes dos novos', () => {
+    const novo = { id: 'n', version: 1, status: 'Aguardando Victor' };
+    const ajuste = { id: 'a', version: 2, status: 'Aguardando Victor', returned: returned('adjust') };
+    const refeito = { id: 'r', version: 3, status: 'Aguardando Victor', returned: returned('reject') };
+    expect(queueGroups([novo, ajuste, refeito], 'Aguardando Victor')).toEqual([
+      { key: 'voltou', label: 'Voltaram do ajuste', items: [ajuste, refeito] },
+      { key: 'novo', label: 'Novos', items: [novo] },
+    ]);
+    // Sem nada que voltou, ou fora da fila: lista única, sem cabeçalho.
+    expect(queueGroups([novo], 'Aguardando Victor')).toEqual([{ key: 'todos', label: null, items: [novo] }]);
+    expect(queueGroups([novo, ajuste], 'Aprovado')).toEqual([{ key: 'todos', label: null, items: [novo, ajuste] }]);
+    expect(queueGroups([ajuste], 'Aguardando Victor')).toEqual([{ key: 'voltou', label: 'Voltaram do ajuste', items: [ajuste] }]);
   });
 
   const item = { version: 2, origin_bot: 'Reels Editor', status: 'Aguardando Victor' };

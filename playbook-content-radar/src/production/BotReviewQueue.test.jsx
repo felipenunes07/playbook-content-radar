@@ -1841,7 +1841,10 @@ describe('página Transacional (post do LinkedIn)', () => {
     expect(await screen.findByRole('heading', { name: 'Fundo de funil' })).toBeInTheDocument();
     await waitFor(() => expect(a.list).toHaveBeenCalledWith({ status: 'Aguardando Victor', content_kind: 'post_linkedin_fundo' }));
     const tabs = within(screen.getByRole('navigation', { name: 'Status' }));
-    expect(tabs.queryByRole('button', { name: /Gravação|Edição|Material|Agendado|Publicado/ })).not.toBeInTheDocument();
+    expect(tabs.queryByRole('button', { name: /Gravação|Edição|Material/ })).not.toBeInTheDocument();
+    // O hub agenda o fundo de funil: o agendado e o publicado têm aba própria.
+    expect(tabs.getByRole('button', { name: /Agendado/ })).toBeInTheDocument();
+    expect(tabs.getByRole('button', { name: /Publicado/ })).toBeInTheDocument();
     expect(tabs.queryByRole('button', { name: 'Referências' })).not.toBeInTheDocument();
     const article = await openCard('Seu time perde 2 horas no CRM');
     expect(within(article).getByRole('region', { name: 'Como fica no LinkedIn' })).toBeInTheDocument();
@@ -1899,7 +1902,8 @@ describe('página Transacional (post do LinkedIn)', () => {
     const tabs = within(screen.getByRole('navigation', { name: 'Status' }));
     expect(tabs.queryByRole('button', { name: /Gravação|Edição|Material/ })).not.toBeInTheDocument();
     expect(tabs.getByRole('button', { name: /Aprovado/ })).toBeInTheDocument();
-    expect(tabs.queryByRole('button', { name: /Agendado|Publicado/ })).not.toBeInTheDocument();
+    expect(tabs.getByRole('button', { name: /Agendado/ })).toBeInTheDocument();
+    expect(tabs.getByRole('button', { name: /Publicado/ })).toBeInTheDocument();
     expect(screen.queryByLabelText('Tipo')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Mandar referência/ })).not.toBeInTheDocument();
   });
