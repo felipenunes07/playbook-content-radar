@@ -98,7 +98,8 @@ describe('Nova ideia', () => {
     const list = await screen.findByRole('region', { name: 'Salvas' });
     const [first, second] = within(list).getAllByRole('listitem');
     expect(within(first).getByText('Post LinkedIn fazendo o post')).toBeInTheDocument();
-    fireEvent.click(within(second).getByRole('button', { name: /Pronto · abrir/ }));
+    expect(within(second).getByText('Post pronto')).toBeInTheDocument();
+    fireEvent.click(within(second).getByRole('button', { name: /Abrir o post/ }));
     expect(onOpenItem).toHaveBeenCalledWith('item-9');
   });
 
