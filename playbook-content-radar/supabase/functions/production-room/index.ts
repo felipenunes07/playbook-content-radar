@@ -131,6 +131,13 @@ function dmBuilder(client: ReturnType<typeof adminClient>, key: string): DmBuild
 
 const MEDIA_REQUEST_COLUMNS = 'id, item_id, target_bot, note, requested_by, created_at, files, bot_note, delivered_at, used_path, used_by, used_at';
 
+/** Lista grande em `.in()` estoura o tamanho do endereço: consulta em lotes. */
+async function inChunks<T, R>(values: T[], size: number, run: (part: T[]) => Promise<R[]>): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < values.length; i += size) out.push(...await run(values.slice(i, i + size)));
+  return out;
+}
+
 /** Página Mídia: pedidos, biblioteca e feedback (mediaStudio.ts). */
 function mediaDeps(client: ReturnType<typeof adminClient>): MediaDeps {
   return {
@@ -163,18 +170,23 @@ function mediaDeps(client: ReturnType<typeof adminClient>): MediaDeps {
       return (data ?? []) as LibraryItem[];
     },
     async versions(itemIds) {
-      const { data, error } = await client.from('content_item_versions').select('item_id, version, snapshot, created_at').in('item_id', itemIds);
-      if (error) throw error;
-      return (data ?? []).map((v) => ({
+      const data = await inChunks(itemIds, 50, async (ids) => {
+        const { data, error } = await client.from('content_item_versions').select('item_id, version, snapshot, created_at').in('item_id', ids);
+        if (error) throw error;
+        return data ?? [];
+      });
+      return data.map((v) => ({
         item_id: v.item_id, version: v.version, created_at: v.created_at,
         attachments: ((v.snapshot ?? {}) as { attachments?: unknown }).attachments ?? null,
       })) as LibraryVersion[];
     },
     async feedback(paths) {
-      const { data, error } = await client.from('content_media_feedback')
-        .select('path, item_id, maker_bot, verdict, comment, reviewer, updated_at').in('path', paths);
-      if (error) throw error;
-      return (data ?? []) as FeedbackRow[];
+      return await inChunks(paths, 40, async (part) => {
+        const { data, error } = await client.from('content_media_feedback')
+          .select('path, item_id, maker_bot, verdict, comment, reviewer, updated_at').in('path', part);
+        if (error) throw error;
+        return (data ?? []) as FeedbackRow[];
+      });
     },
     async setFeedback(row) {
       const { data, error } = await client.rpc('set_media_feedback', {
