@@ -160,6 +160,13 @@ const EDIT_STATUSES = ['Aguardando Victor', 'Ajustar'];
  * material de quem comenta; só com ele pronto o Social Media agenda.
  */
 export const MATERIAL_QUEUE = 'material';
+/**
+ * Aba "Ajuste feito" (Felipe, 18/12/2026): o que o bot refez depois de um ajuste
+ * ou reprovação e espera o Victor. O status é Aguardando Victor; a aba só separa,
+ * e Aguardando Victor fica com o que é novo.
+ */
+export const RETURNED_QUEUE = 'ajuste_feito';
+const QUEUE_STATUS = 'Aguardando Victor';
 export const MATERIAL_BOT = 'Instagram Magnet';
 export const MATERIAL_EVENT = 'material_para_criar';
 /** Pedido de ajuste no material já entregue (vai com o comentário e o link atual). */
@@ -232,7 +239,7 @@ export type MaterialPayload = {
   links: Array<{ url: string; label?: string }>;
   reviewer: string;
 };
-type Queue = typeof RECORDING_QUEUE | typeof EDIT_QUEUE | typeof MATERIAL_QUEUE;
+type Queue = typeof RECORDING_QUEUE | typeof EDIT_QUEUE | typeof MATERIAL_QUEUE | typeof RETURNED_QUEUE;
 export function queueOf(row: { id?: string; status: string; content_kind: string | null; origin_bot: string | null }, recorded: Set<string>): Queue | null {
   if (row.content_kind === RECORDING_KIND) {
     if (EDIT_STATUSES.includes(row.status)) return EDIT_QUEUE;
@@ -479,7 +486,7 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     const kind = filter(body, 'content_kind', 40, CONTENT_KINDS);
     const bot = filter(body, 'origin_bot', 60);
     const platform = filter(body, 'platform', 40);
-    const queue = filter(body, 'queue', 20, [RECORDING_QUEUE, EDIT_QUEUE, MATERIAL_QUEUE]);
+    const queue = filter(body, 'queue', 20, [RECORDING_QUEUE, EDIT_QUEUE, MATERIAL_QUEUE, RETURNED_QUEUE]);
     const stage = filter(body, 'funnel_stage', 10, FUNNEL_STAGES);
     if (queue) filters.queue = queue as Queue;
     if (stage) filters.funnel_stage = stage;
@@ -1413,12 +1420,20 @@ async function creatorsFor(deps: RoomDeps, handles: string[]) {
   };
 }
 
+/** Aguardando Victor conta só o novo; o que voltou do ajuste conta em returned. */
+function withReturned(facets: ReturnType<typeof summarizeFacets>, returned: number) {
+  const counts = { ...facets.counts };
+  if (returned) counts[QUEUE_STATUS] = Math.max(0, (counts[QUEUE_STATUS] ?? 0) - returned);
+  return { ...facets, counts, returned };
+}
+
 async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse> {
   const { queue, funnel_stage: stage, ...plain } = filters;
   const { status: _status, ...anyStatus } = plain;
   const query = queue === RECORDING_QUEUE ? { ...plain, status: 'Aprovado', content_kind: 'roteiro' }
     : queue === MATERIAL_QUEUE ? { ...plain, status: 'Aprovado', content_kind: RECORDING_KIND }
-    : queue === EDIT_QUEUE ? anyStatus : plain;
+    : queue === EDIT_QUEUE ? anyStatus
+    : queue === RETURNED_QUEUE ? { ...plain, status: QUEUE_STATUS } : plain;
   const [listed, allFacets, recordedIds, resets, materialIds] = await Promise.all([
     deps.listItems(query, LIST_LIMIT), deps.facetRows(), deps.recordedItemIds(), deps.recordingResets ? deps.recordingResets() : [],
     deps.materialItemIds ? deps.materialItemIds() : [],
@@ -1431,10 +1446,18 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
   const facets = allFacets.filter(onPage);
   const view = recordingView(facets, recordedIds, resets);
   const recorded = view.recorded;
+  // Quem voltou do ajuste: Aguardando Victor da página, versão 2 em diante, sem fila de vídeo.
+  const backCandidates = facets.filter((r) => r.id && r.status === QUEUE_STATUS && (r.version ?? 1) > 1 && !view.hidden.has(r.id) && !queueOf(r, recorded));
+  const backReviews = backCandidates.length ? await deps.reviewItemIds(backCandidates.map((r) => r.id as string)) : [];
+  const returnedIds = new Set(backCandidates
+    .filter((r) => returnedFrom({ version: r.version ?? 1 }, backReviews.filter((v) => v.item_id === r.id)))
+    .map((r) => r.id as string));
   // Fila: só quem está nela. Aba de status: sem quem está numa fila. Todos: tudo.
   const items = listed
     .filter((item) => !view.hidden.has(item.id) && onPage(item))
-    .filter((item) => (queue ? queueOf(item, recorded) === queue : !plain.status || !queueOf(item, recorded)));
+    .filter((item) => (queue === RETURNED_QUEUE ? returnedIds.has(item.id)
+      : queue ? queueOf(item, recorded) === queue
+      : !plain.status || (!queueOf(item, recorded) && !(plain.status === QUEUE_STATUS && returnedIds.has(item.id)))));
   const ids = items.map((i) => i.id);
   const [reviews, progress] = ids.length
     ? await Promise.all([deps.reviewItemIds(ids), deps.getProgress(ids)])
@@ -1467,7 +1490,7 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
           creator: creatorOf(mainHandle(item)),
         };
       }),
-      facets: summarizeFacets(facets, recorded, view.hidden),
+      facets: withReturned(summarizeFacets(facets, recorded, view.hidden), returnedIds.size),
       limit: LIST_LIMIT,
     },
   };

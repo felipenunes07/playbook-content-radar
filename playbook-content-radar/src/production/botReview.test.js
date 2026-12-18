@@ -3,7 +3,7 @@ import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
   versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, onePagerFiles, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
   materialTrack, airSlot, airLabel, monthGrid, phaseHint, wordDiff, kindLabel, downloadHref, feedFold, versionPosts, linkedinMedia, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
-  tabLabel, queueGroups,
+  tabLabel,
 } from './botReview.js';
 
 describe('links e embeds', () => {
@@ -135,7 +135,7 @@ describe('andamento e novidades', () => {
     const at = new Date(2026, 11, 5, 14, 32);
     const sc = (over = {}) => item({ code: 'SC02', content_kind: 'carrossel', origin_bot: 'Segundo Cérebro', ...over });
     expect(decisionToast('adjust', sc(), at, { 'Segundo Cérebro': true }))
-      .toBe('SC02 · Ajuste enviado às 14:32. O Segundo Cérebro foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, volta para Aguardando Victor.');
+      .toBe('SC02 · Ajuste enviado às 14:32. O Segundo Cérebro foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, vai para a aba Ajuste feito.');
     expect(decisionToast('approve', sc(), at, { 'Segundo Cérebro': true })).toMatch(/Agende em Publicação/);
     expect(decisionToast('reject', sc(), at, { 'Segundo Cérebro': true })).toMatch(/O Segundo Cérebro foi avisado agora e guarda o motivo/);
     expect(decisionToast('approve', sc({ content_kind: 'roteiro' }), at, { 'Segundo Cérebro': true }))
@@ -186,20 +186,6 @@ describe('versão nova depois da decisão', () => {
     expect(returnedLabel({ version: 2, status: 'Ajustar', returned: returned('adjust') })).toBeNull();
     expect(returnedLabel({ version: 2, status: 'Aguardando Victor', returned: null })).toBeNull();
     expect(returnedLabel({ version: 1, status: 'Aguardando Victor' })).toBeNull();
-  });
-
-  it('queueGroups: na fila, o que voltou do ajuste vem separado, antes dos novos', () => {
-    const novo = { id: 'n', version: 1, status: 'Aguardando Victor' };
-    const ajuste = { id: 'a', version: 2, status: 'Aguardando Victor', returned: returned('adjust') };
-    const refeito = { id: 'r', version: 3, status: 'Aguardando Victor', returned: returned('reject') };
-    expect(queueGroups([novo, ajuste, refeito], 'Aguardando Victor')).toEqual([
-      { key: 'voltou', label: 'Voltaram do ajuste', items: [ajuste, refeito] },
-      { key: 'novo', label: 'Novos', items: [novo] },
-    ]);
-    // Sem nada que voltou, ou fora da fila: lista única, sem cabeçalho.
-    expect(queueGroups([novo], 'Aguardando Victor')).toEqual([{ key: 'todos', label: null, items: [novo] }]);
-    expect(queueGroups([novo, ajuste], 'Aprovado')).toEqual([{ key: 'todos', label: null, items: [novo, ajuste] }]);
-    expect(queueGroups([ajuste], 'Aguardando Victor')).toEqual([{ key: 'voltou', label: 'Voltaram do ajuste', items: [ajuste] }]);
   });
 
   const item = { version: 2, origin_bot: 'Reels Editor', status: 'Aguardando Victor' };
@@ -591,7 +577,7 @@ describe('post transacional do LinkedIn', () => {
   it('o aviso da decisão fala do bot dono, nunca do Social Media nem do Showrunner', () => {
     const notified = { 'Post LinkedIn': true };
     expect(decisionToast('approve', post, at, notified)).toBe('T01 · Aprovado às 14:05. Agende em Publicação, ao lado do post: escolha a rede, o dia e a hora.');
-    expect(decisionToast('adjust', post, at, notified)).toBe('T01 · Ajuste enviado às 14:05. O Post LinkedIn foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, volta para Aguardando Victor.');
+    expect(decisionToast('adjust', post, at, notified)).toBe('T01 · Ajuste enviado às 14:05. O Post LinkedIn foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, vai para a aba Ajuste feito.');
     expect(decisionToast('adjust', post, at, { 'Post LinkedIn': false })).toBe('T01 · Ajuste enviado ao Post LinkedIn às 14:05. Ele vê na próxima vez que ler as decisões; quando abrir, a linha do tempo mostra "Bot recebeu".');
     expect(decisionToast('reject', post, at, notified)).toBe('T01 · Reprovado às 14:05. O Post LinkedIn foi avisado agora e guarda o motivo para os próximos.');
   });
@@ -612,7 +598,7 @@ describe('cheat sheet (one-pager de vendas)', () => {
   it('o aviso da decisão fala do bot dono, nunca do Social Media nem do Showrunner', () => {
     const notified = { 'Cheat Sheet': true };
     expect(decisionToast('approve', sheet, at, notified)).toBe('CS01 · Aprovado às 14:05. Baixe o arquivo aqui mesmo para postar ou mandar como lead magnet.');
-    expect(decisionToast('adjust', sheet, at, notified)).toBe('CS01 · Ajuste enviado às 14:05. O Cheat Sheet foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, volta para Aguardando Victor.');
+    expect(decisionToast('adjust', sheet, at, notified)).toBe('CS01 · Ajuste enviado às 14:05. O Cheat Sheet foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, vai para a aba Ajuste feito.');
     expect(decisionToast('reject', sheet, at, notified)).toBe('CS01 · Reprovado às 14:05. O Cheat Sheet foi avisado agora e guarda o motivo para os próximos.');
   });
 

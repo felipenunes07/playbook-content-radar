@@ -1905,6 +1905,11 @@ describe('página Transacional (post do LinkedIn)', () => {
     expect(tabs.getByRole('button', { name: /Agendado/ })).toBeInTheDocument();
     expect(tabs.getByRole('button', { name: /Publicado/ })).toBeInTheDocument();
     expect(screen.queryByLabelText('Tipo')).not.toBeInTheDocument();
+    // Ajuste feito: aba própria logo depois de Com o bot, com a contagem do servidor.
+    const names = tabs.getAllByRole('button').map((b) => b.textContent);
+    expect(names.findIndex((n) => /Ajuste feito/.test(n))).toBe(names.findIndex((n) => /Com o bot/.test(n)) + 1);
+    fireEvent.click(tabs.getByRole('button', { name: /Ajuste feito/ }));
+    await waitFor(() => expect(a.list).toHaveBeenLastCalledWith({ queue: 'ajuste_feito', content_kind: 'post_linkedin' }));
     expect(screen.queryByRole('button', { name: /Mandar referência/ })).not.toBeInTheDocument();
   });
 
