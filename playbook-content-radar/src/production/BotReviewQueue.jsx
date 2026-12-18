@@ -16,7 +16,7 @@ import {
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, tabLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
-  returnedLabel, RETURNED_QUEUE, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, onePagerFiles, REPOS_BOT, SECOND_BRAIN_BOT, FUNNEL_STAGES, stageLabel, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, ASK_IMAGES_COMMENT, ASK_GIF_COMMENT, gifComment,
+  returnedLabel, RETURNED_QUEUE, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, onePagerFiles, REPOS_BOT, SECOND_BRAIN_BOT, FUNNEL_STAGES, stageLabel, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, MEDIA_MAKERS, askImagesComment, askGifComment, gifComment,
 } from './botReview.js';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
@@ -2343,6 +2343,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     load();
   }, [load]);
 
+  const [maker, setMaker] = useState(MEDIA_MAKERS[0].key);
   const decide = async (decision, over = {}) => {
     if (!data?.item || busy) return;
     setBusy(decision);
@@ -2756,13 +2757,20 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
                   <strong><ImageIcon size={14} /> Imagem</strong>
                   <span className="is-pending">Este post foi só texto. Quer imagem ou GIF?</span>
                 </div>
+                <div className="brq-ask-makers" role="group" aria-label="Quem faz">
+                  <span>Quem faz</span>
+                  {MEDIA_MAKERS.map((m) => (
+                    <button type="button" key={m.key} aria-pressed={maker === m.key} className={maker === m.key ? 'is-on' : undefined}
+                      disabled={Boolean(busy)} onClick={() => setMaker(m.key)}>{m.label}</button>
+                  ))}
+                </div>
                 <div className="brq-ask-media-actions">
                   <button type="button" className="lsa-pill" disabled={Boolean(busy)}
-                    onClick={() => decide('adjust', { comment: joinComment(ASK_IMAGES_COMMENT, comment) })}>
+                    onClick={() => decide('adjust', { comment: joinComment(askImagesComment(maker), comment) })}>
                     <ImageIcon size={14} /> Pedir imagens
                   </button>
                   <button type="button" className="lsa-pill" disabled={Boolean(busy)}
-                    onClick={() => decide('adjust', { comment: joinComment(ASK_GIF_COMMENT, comment) })}>
+                    onClick={() => decide('adjust', { comment: joinComment(askGifComment(maker), comment) })}>
                     <Sparkles size={14} /> Pedir GIF
                   </button>
                 </div>

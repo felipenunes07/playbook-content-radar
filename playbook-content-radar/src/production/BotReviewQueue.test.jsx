@@ -2240,8 +2240,22 @@ describe('página Fundo de funil: copy primeiro, referência como post, resultad
     await waitFor(() => expect(review).toHaveBeenCalledTimes(1));
     const sent = review.mock.calls[0][0];
     expect(sent.decision).toBe('adjust');
-    expect(sent.comment).toMatch(/^Quero imagem neste post\./);
+    expect(sent.comment).toMatch(/^Quero imagem neste post, com as suas opções de sempre/);
     expect(sent.comment).toMatch(/Algo com o painel$/);
+  });
+
+  it('post só de texto: o Victor escolhe quem faz (Segundo Cérebro) e o pedido diz o estilo', async () => {
+    const review = vi.fn(async () => ({ ok: true, notified: { 'LinkedIn Fundo de Funil': true } }));
+    const { article } = await open({}, { review });
+    const ask = within(article).getByRole('region', { name: 'Pedir imagem' });
+    const makers = within(ask).getByRole('group', { name: 'Quem faz' });
+    expect(within(makers).getAllByRole('button').map((b) => b.textContent)).toEqual(['Fundo de Funil', 'Transacional', 'Jonas Castro', 'Impeccable', 'Segundo Cérebro']);
+    expect(within(makers).getByRole('button', { name: 'Fundo de Funil' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(makers).getByRole('button', { name: 'Segundo Cérebro' }));
+    expect(within(makers).getByRole('button', { name: 'Segundo Cérebro' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(ask).getByRole('button', { name: /Pedir GIF/ }));
+    await waitFor(() => expect(review).toHaveBeenCalledTimes(1));
+    expect(review.mock.calls[0][0].comment).toMatch(/^Quero este post com GIF animado, no visual do Segundo Cérebro/);
   });
 
   it('post só de texto: "Pedir GIF" manda o pedido do GIF animado', async () => {
@@ -2249,7 +2263,7 @@ describe('página Fundo de funil: copy primeiro, referência como post, resultad
     const { article } = await open({}, { review });
     fireEvent.click(within(within(article).getByRole('region', { name: 'Pedir imagem' })).getByRole('button', { name: /Pedir GIF/ }));
     await waitFor(() => expect(review).toHaveBeenCalledTimes(1));
-    expect(review.mock.calls[0][0]).toEqual(expect.objectContaining({ decision: 'adjust', comment: expect.stringMatching(/^Quero este post com GIF animado\./) }));
+    expect(review.mock.calls[0][0]).toEqual(expect.objectContaining({ decision: 'adjust', comment: expect.stringMatching(/^Quero este post com GIF animado, com as suas opções de sempre/) }));
   });
 
   it('com imagens do bot, a escolha de imagem fica abaixo da copy, e "Fazer o GIF" pede o GIF da imagem escolhida', async () => {
