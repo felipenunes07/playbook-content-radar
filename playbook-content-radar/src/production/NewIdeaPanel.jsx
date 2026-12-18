@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Archive, Check, FileText, Loader2, Mic, Pencil, Send, Square } from 'lucide-react';
 import { canReview } from './botReview.js';
 
@@ -85,6 +85,39 @@ function IdeaState({ entry, bot, what, onOpenItem }) {
     );
   }
   return <span className="brq-idea-state is-working"><Loader2 size={13} className="brq-spin" /> {bot} fazendo {what}</span>;
+}
+
+const URL_PIECE = /(https?:\/\/[^\s]*[^\s.,;:!?)])/;
+
+/** Texto com os links clicáveis, abrindo em outra aba. */
+function withLinks(text) {
+  return String(text || '').split(URL_PIECE).map((piece, i) => (i % 2
+    ? <a key={i} href={piece} target="_blank" rel="noreferrer">{piece}</a>
+    : piece));
+}
+
+/**
+ * A ideia no cartão de Salvas: 3 linhas e "Ver mais" quando passa disso
+ * (Felipe, 18/12: o cartão cortava e não dava para ler o resto).
+ */
+function SavedIdeaText({ idea }) {
+  const ref = useRef(null);
+  const [full, setFull] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && !full) setOverflows(el.scrollHeight > el.clientHeight + 1);
+  }, [idea, full]);
+  return (
+    <>
+      <p ref={ref} className={`brq-idea-text${full ? ' is-full' : ''}`}>{withLinks(idea)}</p>
+      {(overflows || full) && (
+        <button type="button" className="brq-idea-link brq-idea-more" aria-expanded={full} onClick={() => setFull((v) => !v)}>
+          {full ? 'Ver menos' : 'Ver mais'}
+        </button>
+      )}
+    </>
+  );
 }
 
 /** Quantas ideias a aba Salvas tem (rascunhos e mandadas não arquivadas). O painel corrige com `set`. */
@@ -228,7 +261,7 @@ export default function NewIdeaPanel({ api, currentUser, target, onOpenItem, onS
             <ul>
               {entries.map((entry) => (
                 <li key={entry.id} className={entry.id === draftId ? 'is-open' : undefined}>
-                  <p className="brq-idea-text">{entry.idea}</p>
+                  <SavedIdeaText idea={entry.idea} />
                   <div className="brq-idea-meta">
                     <span>{entry.requested_by} · {formatWhen(entry.created_at)}</span>
                     <span className="brq-idea-draft-actions">
