@@ -192,3 +192,49 @@ describe('Rascunho (Victor: anotar agora e trabalhar no post depois)', () => {
     expect(NEW_IDEA_TARGETS['lead-magnet']).toEqual({ kind: 'lead_magnet', bot: 'Lead Magnet', what: 'o roteiro' });
   });
 });
+
+describe('Salvas: ler a ideia inteira (Felipe, 18/12)', () => {
+  const longa = { ...waiting, id: 'n7', idea: 'Escrever um post chamando o pessoal pra comprar o curso.\nAlgo como:\n\nlinha 1\nlinha 2\nlinha 3\nveja https://playbooklab.com.br/curso' };
+
+  /** jsdom não mede: finge que o texto passou das 3 linhas do cartão. */
+  function textoPassaDoCartao(passa) {
+    const sh = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(passa ? 200 : 60);
+    const ch = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(60);
+    return () => { sh.mockRestore(); ch.mockRestore(); };
+  }
+
+  it('texto comprido abre com Ver mais e fecha com Ver menos', async () => {
+    const restore = textoPassaDoCartao(true);
+    try {
+      render(<NewIdeaPanel api={fakeApi([longa], [])} currentUser="Victor" target={NEW_IDEA_TARGETS['linkedin-fundo']} view="drafts" />);
+      const salvas = await screen.findByRole('region', { name: 'Salvas' });
+      const texto = within(salvas).getByText(/Algo como:/);
+      expect(texto).not.toHaveClass('is-full');
+      fireEvent.click(within(salvas).getByRole('button', { name: 'Ver mais' }));
+      expect(texto).toHaveClass('is-full');
+      fireEvent.click(within(salvas).getByRole('button', { name: 'Ver menos' }));
+      expect(texto).not.toHaveClass('is-full');
+    } finally {
+      restore();
+    }
+  });
+
+  it('texto que cabe no cartão não ganha Ver mais', async () => {
+    const restore = textoPassaDoCartao(false);
+    try {
+      render(<NewIdeaPanel api={fakeApi([waiting], [])} currentUser="Victor" target={NEW_IDEA_TARGETS.linkedin} view="drafts" />);
+      const salvas = await screen.findByRole('region', { name: 'Salvas' });
+      await within(salvas).findByText(waiting.idea);
+      expect(within(salvas).queryByRole('button', { name: 'Ver mais' })).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
+  it('link na ideia vira link que abre em outra aba', async () => {
+    render(<NewIdeaPanel api={fakeApi([longa], [])} currentUser="Victor" target={NEW_IDEA_TARGETS['linkedin-fundo']} view="drafts" />);
+    const link = await screen.findByRole('link', { name: 'https://playbooklab.com.br/curso' });
+    expect(link).toHaveAttribute('href', 'https://playbooklab.com.br/curso');
+    expect(link).toHaveAttribute('target', '_blank');
+  });
+});
