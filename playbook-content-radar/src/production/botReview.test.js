@@ -130,6 +130,16 @@ describe('andamento e novidades', () => {
     expect(decisionToast('approve', item({ content_kind: 'roteiro', origin_bot: 'Lead Magnet' }), at)).toMatch(/Roteiro aprovado às 14:32\. O Lead Magnet/);
   });
 
+  it('decisionToast: Segundo Cérebro é avisado direto, e o roteiro aprovado sai da página para a Gravação', () => {
+    const at = new Date(2026, 11, 5, 14, 32);
+    const sc = (over = {}) => item({ code: 'SC02', content_kind: 'carrossel', origin_bot: 'Segundo Cérebro', ...over });
+    expect(decisionToast('adjust', sc(), at, { 'Segundo Cérebro': true }))
+      .toBe('SC02 · Ajuste enviado às 14:32. O Segundo Cérebro foi avisado agora e vai refazer; a versão nova aparece aqui.');
+    expect(decisionToast('reject', sc(), at, { 'Segundo Cérebro': true })).toMatch(/O Segundo Cérebro foi avisado agora e guarda o motivo/);
+    expect(decisionToast('approve', sc({ content_kind: 'roteiro' }), at, { 'Segundo Cérebro': true }))
+      .toBe('SC02 · Roteiro aprovado às 14:32. Saiu desta página e foi para a Gravação, na Revisão dos bots.');
+  });
+
   it('decisionToast: vídeo editado aprovado vai para a aba Material com o Instagram Magnet', () => {
     const at = new Date(2026, 11, 5, 14, 32);
     expect(decisionToast('approve', item(), at, { Showrunner: true, 'Instagram Magnet': true }))

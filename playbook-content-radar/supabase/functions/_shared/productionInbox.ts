@@ -21,6 +21,11 @@ export const APPROVED_MAX_LIMIT = 100;
 
 /** Bot do vídeo longo semanal com repositórios: tem página própria no hub e posta ele mesmo na comunidade. */
 export const REPOS_BOT = 'Repositórios da Semana';
+/** Bot do curso de segundo cérebro: topo, meio e fundo de funil em post do LinkedIn, carrossel e roteiro. Página própria no hub. */
+export const SECOND_BRAIN_BOT = 'Segundo Cérebro';
+/** Etapas do funil que o bot pode marcar no item (coluna funnel_stage). */
+export const FUNNEL_STAGES = ['topo', 'meio', 'fundo'] as const;
+export type FunnelStage = typeof FUNNEL_STAGES[number];
 export const CONTENT_KINDS = ['roteiro', 'reels_editado', 'reels_avatar', 'carrossel', 'post_tweet', 'video_longo', 'post_linkedin', 'post_linkedin_fundo'] as const;
 export type ContentKind = typeof CONTENT_KINDS[number];
 
@@ -273,6 +278,8 @@ export type UpsertItem = ItemKey & {
   publish_date?: string | null;
   /** Versões do post para o time escolher (2 a 5). [] apaga. Gravadas à parte, depois do item. */
   caption_options?: string[];
+  /** Etapa do funil (topo, meio, fundo). null apaga. Gravada à parte, depois do item. */
+  funnel_stage?: FunnelStage | null;
 };
 
 export const CAPTION_OPTIONS_MIN = 2;
@@ -364,6 +371,14 @@ function httpsUrl(value: unknown, field: string): string {
   return url;
 }
 
+/** null apaga; senão topo, meio ou fundo (sem diferença de maiúscula ou espaço). */
+function funnelStage(value: unknown): FunnelStage | null {
+  if (value === null) return null;
+  const stage = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (!(FUNNEL_STAGES as readonly string[]).includes(stage)) throw new InboxError(`funnel_stage deve ser um destes: ${FUNNEL_STAGES.join(', ')} (ou null para apagar)`);
+  return stage as FunnelStage;
+}
+
 function parseItem(raw: unknown): UpsertItem {
   if (!isObj(raw)) throw new InboxError('item deve ser um objeto');
   const item: UpsertItem = {
@@ -387,6 +402,7 @@ function parseItem(raw: unknown): UpsertItem {
     // Sem legenda no envio, a primeira opção é o post até o time escolher outra.
     if (item.caption_options.length && !('caption' in raw)) item.caption = item.caption_options[0];
   }
+  if ('funnel_stage' in raw) item.funnel_stage = funnelStage(raw.funnel_stage);
   return item;
 }
 
@@ -722,6 +738,8 @@ export type InboxDeps = {
   uuid(): string;
   /** Chama public.inbox_set_caption_options: troca as opções de post do item do bot. */
   setCaptionOptions(bot: string, code: string, kind: string, options: string[]): Promise<void>;
+  /** Chama public.inbox_set_funnel_stage. */
+  setFunnelStage(bot: string, code: string, kind: string, stage: FunnelStage | null): Promise<void>;
   /** v_content_review_feed com created_at > since, em ordem crescente. originBot null = todos. */
   feed(since: string, originBot: string | null, limit: number): Promise<FeedRow[]>;
   /** v_content_request_feed do bot com created_at > since, em ordem crescente. */
@@ -965,12 +983,13 @@ export async function handleInbox(
   try {
     switch (req.action) {
       case 'upsert_item': {
-        const { caption_options: options, ...item } = req.item;
+        const { caption_options: options, funnel_stage: stage, ...item } = req.item;
         const before = await deps.findItem(item.code, item.content_kind);
         const saved = await upsert(deps, bot, item, before);
-        if (options === undefined || saved.status >= 300) return saved;
+        if (saved.status >= 300) return saved;
         try {
-          await deps.setCaptionOptions(bot, item.code, item.content_kind, options);
+          if (options !== undefined) await deps.setCaptionOptions(bot, item.code, item.content_kind, options);
+          if (stage !== undefined) await deps.setFunnelStage(bot, item.code, item.content_kind, stage);
         } catch (error) {
           return dbErrorToResponse(error);
         }

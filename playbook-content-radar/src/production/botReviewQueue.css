@@ -969,3 +969,10 @@
 .idea-production-workspace.brq .brq-cal-post-text strong{font-size:12px}
 .idea-production-workspace.brq .brq-cal-post-text small{font-size:11px;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .idea-production-workspace.brq .brq-cal-undated{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0;font-size:13px;color:#64748b}
+
+/* Segundo Cérebro: etiqueta da etapa do funil no cartão e filtro de etapa. */
+.idea-production-workspace.brq .brq-stage-tag{flex:0 0 auto;padding:2px 7px;border-radius:99px;font-size:9px;font-weight:800;letter-spacing:0;text-transform:none;white-space:nowrap;background:#eef2f7;color:#4d5f75}
+.idea-production-workspace.brq .brq-stage-tag.is-topo{background:#e8f2fd;color:#0a5aa8}
+.idea-production-workspace.brq .brq-stage-tag.is-meio{background:#fdf3e1;color:#8c5a10}
+.idea-production-workspace.brq .brq-stage-tag.is-fundo{background:#e7f6ef;color:#08734f}
+.idea-production-workspace.brq .brq-stage-filter{margin:0 14px 12px}

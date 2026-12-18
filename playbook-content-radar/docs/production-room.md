@@ -59,6 +59,10 @@ O vídeo sai do bucket 30 dias depois de o Reels editado ficar Published ou Repr
 
 Migração: `supabase/migrations/20261207130000_gravacao_do_victor.sql` (coluna `recording_path`, função `request_recording_edit`, `video/quicktime` no bucket). Prova: `supabase/tests/sql/90_prova_gravacao.sql`.
 
+## Página Segundo Cérebro (topo, meio e fundo de funil do curso)
+
+Item no menu lateral, logo abaixo de Repositórios da Semana. É a mesma tela da revisão, presa ao bot **Segundo Cérebro** (pelo `origin_bot`, não pelo tipo): post do LinkedIn, carrossel e roteiro de Reels na mesma lista. Cada cartão mostra a etapa do funil (`funnel_stage`) e um filtro Todas, Topo, Meio, Fundo fica acima da lista (`list` aceita `funnel_stage`). O post do LinkedIn desse bot mora aqui, não no Transacional, e nada dele aparece na Revisão dos bots, com uma exceção: roteiro aprovado sai daqui e entra na Gravação da Revisão dos bots. A decisão acorda o próprio bot; carrossel aprovado também acorda o Social Media.
+
 ## Página Fundo de funil (post do LinkedIn para marcar reunião)
 
 Item no menu lateral, logo abaixo de Transacional. É a mesma tela da página Transacional, presa ao `content_kind` `post_linkedin_fundo` (bot **LinkedIn Fundo de Funil**). Cada página vê só o seu tipo e a Revisão dos bots não vê nenhum dos dois. Não tem a aba Referências. A decisão acorda só o bot dono do post.

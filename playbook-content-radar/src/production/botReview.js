@@ -20,6 +20,15 @@ export const LINKEDIN_FUNNEL_KIND = 'post_linkedin_fundo';
 /** Todo post de LinkedIn feito por bot: mesma tela de revisão, cada tipo na sua página. */
 /** Bot do vídeo longo semanal com repositórios: página própria (Repositórios da Semana), fora da Revisão dos bots. */
 export const REPOS_BOT = 'Repositórios da Semana';
+/** Bot do curso de segundo cérebro: topo, meio e fundo de funil em post do LinkedIn, carrossel e roteiro. Página própria (Segundo Cérebro). */
+export const SECOND_BRAIN_BOT = 'Segundo Cérebro';
+/** Etapas do funil, na ordem: a etiqueta do cartão e o filtro da página Segundo Cérebro. */
+export const FUNNEL_STAGES = [
+  { key: 'topo', label: 'Topo' },
+  { key: 'meio', label: 'Meio' },
+  { key: 'fundo', label: 'Fundo' },
+];
+export const stageLabel = (stage) => FUNNEL_STAGES.find((s) => s.key === stage)?.label ?? null;
 export const isLinkedinKind = (kind) => kind === LINKEDIN_KIND || kind === LINKEDIN_FUNNEL_KIND;
 
 export const kindLabel = (kind) => KIND_LABELS[kind] || kind || 'Conteúdo';
@@ -607,10 +616,14 @@ export function decisionToast(decision, item, when = new Date(), notified = null
   const bot = item.origin_bot || 'o bot';
   const at = hourOf(when);
   const now = (who) => notified?.[who] === true;
-  if (isLinkedinKind(item.content_kind)) {
-    if (decision === 'approve') return `${code}Aprovado às ${at}. Pronto para postar: copie a copy e baixe o GIF aqui mesmo.`;
+  if (isLinkedinKind(item.content_kind) && decision === 'approve') return `${code}Aprovado às ${at}. Pronto para postar: copie a copy e baixe o GIF aqui mesmo.`;
+  // Bot que recebe a decisão direto (LinkedIn, Segundo Cérebro), sem passar pelo Showrunner.
+  if (bot !== 'Showrunner') {
     if (decision === 'adjust' && now(bot)) return `${code}Ajuste enviado às ${at}. O ${bot} foi avisado agora e vai refazer; a versão nova aparece aqui.`;
     if (decision === 'reject' && now(bot)) return `${code}Reprovado às ${at}. O ${bot} foi avisado agora e guarda o motivo para os próximos.`;
+  }
+  if (decision === 'approve' && item.content_kind === 'roteiro' && bot === SECOND_BRAIN_BOT) {
+    return `${code}Roteiro aprovado às ${at}. Saiu desta página e foi para a Gravação, na Revisão dos bots.`;
   }
   if (decision === 'adjust' && now('Showrunner')) {
     const who = bot === 'Showrunner' ? 'já vai refazer' : `passa para o ${bot} refazer`;

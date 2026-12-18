@@ -1100,6 +1100,35 @@ order by voted_at;
 - O app só muda `vote`, `vote_comment`, `voted_by` e `status` (`ativa` ou `arquivada`). Nada é apagado: o Victor arquiva.
 - `voted_at` é carimbado pelo banco quando o voto ou o comentário muda.
 
+## Segundo Cérebro (bot Segundo Cérebro)
+
+Conteúdo para vender o curso de segundo cérebro da Playbook Lab (https://cursosegundocerebro.playbooklab.com.br/), em três etapas de funil e três formatos. Um bot só para isso, no hub com o nome **Segundo Cérebro**. A revisão do Victor fica na página **Segundo Cérebro** do hub, que mostra tudo o que esse bot entregou, com a etapa em cada cartão e um filtro de etapa. A instrução do bot está em `OpenBot/Shared/playbook-lab/instrucao-segundo-cerebro.txt`; as rotinas, em `rotina-segundo-cerebro-producao.txt` e `rotina-segundo-cerebro-decisao.txt`.
+
+A entrega usa os tipos que já existem, com o mesmo `code` para todos (`SC` + dois dígitos: `SC01`, `SC02`…), sem repetir:
+
+| Formato | `content_kind` | `platform` | Texto | Arquivo |
+|---|---|---|---|---|
+| Post do LinkedIn | `post_linkedin` | `LinkedIn` | `caption` | imagem; opções de estilo com `role: "cover_option"` (regras do post transacional, abaixo) |
+| Carrossel | `carrossel` | `Instagram` | `caption` | slides 1080x1350, `order` 0, 1, 2… |
+| Roteiro de Reels | `roteiro` | `Instagram` | `script` e `caption` | nenhum |
+
+Campo novo no `upsert_item`: `funnel_stage`, com `"topo"`, `"meio"` ou `"fundo"` (`null` apaga; ausente não mexe). É gravado logo depois do item, como o `caption_options`. Outro valor responde `400`.
+
+```bash
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" --data-binary @sc02.json
+# sc02.json:
+# { "action": "upsert_item",
+#   "item": { "code": "SC02", "content_kind": "carrossel", "platform": "Instagram", "funnel_stage": "meio",
+#     "title": "As 4 partes de um segundo cérebro que não apodrece", "caption": "Memória, rotinas, manutenção e painel…" } }
+```
+
+O que acontece na decisão:
+
+- A `production-room` acorda **o próprio bot** (rotina de webhook dele, `BOT_WEBHOOKS_SEGUNDO_CEREBRO`) com o `decisao_do_victor`, em qualquer formato. O Showrunner não recebe.
+- Post do LinkedIn aprovado: pronto para o Victor copiar e postar, como o transacional.
+- Carrossel aprovado: o Social Media também é acordado para agendar, como qualquer carrossel.
+- Roteiro aprovado: sai da página Segundo Cérebro e entra na aba **Gravação** da Revisão dos bots, como os roteiros do Showrunner.
+
 ## Post de fundo de funil do LinkedIn (bot LinkedIn Fundo de Funil)
 
 Post do LinkedIn do Victor feito para **trazer partner e marcar reunião**, não para viralizar. Um bot só para isso, no hub com o nome **LinkedIn Fundo de Funil**. A revisão do Victor fica na página **Fundo de funil**, separada da Transacional. A instrução do bot está em `OpenBot/Shared/playbook-lab/instrucao-linkedin-fundo-de-funil.txt`.
@@ -1252,6 +1281,14 @@ Se event não for "decisao_do_victor" ou content_kind não for "post_linkedin", 
 1. Aplicar `supabase/migrations/20261205120000_ideias_dos_bots.sql` (coluna `ideas.origin_bot`, funções `idea_url_key` e `inbox_upsert_idea`). Só aditiva: as ideias atuais não mudam.
 2. Pôr a chave do `Garimpo LinkedIn` no `BOT_INBOX_KEYS` (arquivo `garimpo-linkedin.key` na pasta de chaves) e fazer deploy de novo da `production-inbox`.
 3. Post inteiro: aplicar `supabase/migrations/20261208131922_ideias_post_inteiro.sql` (colunas `ideas.full_text` e `ideas.media`, `inbox_upsert_idea` nova) e fazer deploy de novo da `production-inbox`. Só aditiva: votos, status, agendamento e texto final não mudam.
+
+### Segundo Cérebro
+
+1. Aplicar `supabase/migrations/20261216120000_etapa_do_funil.sql` (coluna `funnel_stage` e função `inbox_set_funnel_stage`). Só aditiva; roda duas vezes sem erro.
+2. Gerar a chave do bot (`openssl rand -hex 24`), guardar em `segundo-cerebro.key` na pasta de chaves e gravar o segredo `BOT_INBOX_KEYS_SEGUNDO_CEREBRO` = `{"<chave>":"Segundo Cérebro"}`.
+3. No OpenBot, criar o agente **Segundo Cérebro** com a instrução `instrucao-segundo-cerebro.txt`. Rodar primeiro o estudo inicial (`rotina-segundo-cerebro-estudo.txt`: lê o que o Victor e o Arthur já publicaram, com os posts do LinkedIn do Victor exportados do hub em `segundo-cerebro/estudo/linkedin-victor.csv`, e propõe um plano de 2 semanas). Só depois de o Felipe aprovar o plano, ligar a rotina agendada `rotina-segundo-cerebro-producao.txt` (seg, qua e sex às 08h) e a rotina de webhook "Decisão do Victor no hub" com `rotina-segundo-cerebro-decisao.txt`. Gravar a URL e o segredo dessa rotina em `BOT_WEBHOOKS_SEGUNDO_CEREBRO` = `{"Segundo Cérebro":{"url":"<url-da-rotina>","secret":"<segredo>"}}`.
+4. Deploy de novo da `production-inbox` (campo `funnel_stage`) e da `production-room` (página e decisão do Segundo Cérebro).
+5. Teste: um `upsert_item` com `code` de teste e `funnel_stage` responde `201` e aparece na página Segundo Cérebro com a etiqueta da etapa.
 
 ### Radar Conteúdo YouTube
 

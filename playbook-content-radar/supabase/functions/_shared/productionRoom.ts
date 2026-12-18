@@ -6,9 +6,9 @@
 // logado no app como `reviewer`, e ele precisa estar em REVIEWERS.
 
 import {
-  BUCKET, CONTENT_KINDS, type EditNoteForBot, MAX_UPLOAD_BYTES, noteTime, notesForBot, REPOS_BOT, type SentNoteRow, type StoredObject, UPLOAD_URL_TTL_SECONDS,
+  BUCKET, CONTENT_KINDS, type EditNoteForBot, FUNNEL_STAGES, MAX_UPLOAD_BYTES, noteTime, notesForBot, REPOS_BOT, SECOND_BRAIN_BOT, type SentNoteRow, type StoredObject, UPLOAD_URL_TTL_SECONDS,
 } from './productionInbox.ts';
-export { type EditNoteForBot, noteTime, notesForBot, REPOS_BOT, type SentNoteRow };
+export { type EditNoteForBot, noteTime, notesForBot, REPOS_BOT, SECOND_BRAIN_BOT, type SentNoteRow };
 import {
   handleIdeaRequest,
   IDEA_REQUEST_ACTIONS,
@@ -66,9 +66,16 @@ export const LINKEDIN_KIND = 'post_linkedin';
 export const LINKEDIN_FUNNEL_KIND = 'post_linkedin_fundo';
 const LINKEDIN_KINDS: readonly (string | null | undefined)[] = [LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND];
 const isLinkedinPost = (row: { content_kind: string | null }) => LINKEDIN_KINDS.includes(row.content_kind);
-type PageRow = { content_kind: string | null; origin_bot?: string | null };
-/** A página do hub onde o item mora; null = Revisão dos bots. */
-const pageOf = (row: PageRow) => (isLinkedinPost(row) ? row.content_kind : row.origin_bot === REPOS_BOT ? REPOS_BOT : null);
+type PageRow = { content_kind: string | null; origin_bot?: string | null; status?: string };
+/** Roteiro aprovado vai para a esteira dos vídeos (Gravação, Edição, Material) na Revisão dos bots. */
+const inVideoLine = (row: PageRow) => row.content_kind === 'roteiro' && row.status === 'Aprovado';
+/**
+ * A página do hub onde o item mora; null = Revisão dos bots. O Segundo Cérebro
+ * vem antes do LinkedIn: o post do LinkedIn dele mora na página dele.
+ */
+const pageOf = (row: PageRow) => (row.origin_bot === SECOND_BRAIN_BOT && !inVideoLine(row) ? SECOND_BRAIN_BOT
+  : isLinkedinPost(row) ? row.content_kind
+  : row.origin_bot === REPOS_BOT ? REPOS_BOT : null);
 export const RECORDING_BOT = 'Reels Editor';
 /** Tipo do vídeo -> extensão do path. O bucket bot-deliveries aceita os dois. */
 /**
@@ -236,6 +243,8 @@ export type ListFilters = {
   origin_bot?: string;
   platform?: string;
   queue?: Queue;
+  /** Etapa do funil (página Segundo Cérebro). Filtrada aqui, não no banco. */
+  funnel_stage?: string;
 };
 
 export type ReviewInput = {
@@ -332,7 +341,7 @@ export type RoomRequest =
 
 const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'cancel_publish_slot', 'approve_dm', 'adjust_dm', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit'];
 const FIELDS: Record<string, string[]> = {
-  list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue'],
+  list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue', 'funnel_stage'],
   get: ['id'],
   review: ['id', 'version', 'decision', 'comment', 'reviewer', 'cover_path'],
   request_derivative: ['item_id', 'target_kind', 'comment', 'reviewer'],
@@ -425,7 +434,9 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     const bot = filter(body, 'origin_bot', 60);
     const platform = filter(body, 'platform', 40);
     const queue = filter(body, 'queue', 20, [RECORDING_QUEUE, EDIT_QUEUE, MATERIAL_QUEUE]);
+    const stage = filter(body, 'funnel_stage', 10, FUNNEL_STAGES);
     if (queue) filters.queue = queue as Queue;
+    if (stage) filters.funnel_stage = stage;
     if (status) filters.status = status;
     if (kind) filters.content_kind = kind;
     if (bot) filters.origin_bot = bot;
@@ -659,6 +670,8 @@ export type ItemRow = {
   id: string;
   code: string | null;
   content_kind: string | null;
+  /** Etapa do funil que o bot marcou (topo, meio, fundo). */
+  funnel_stage?: string | null;
   origin_bot: string | null;
   title: string;
   status: string;
@@ -720,11 +733,11 @@ export type RequestRow = {
   recording_url?: string | null;
   created?: boolean;
 };
-export type FacetRow = { id?: string; status: string; content_kind: string | null; origin_bot: string | null; platform: string | null; parent_id?: string | null; version?: number | null };
+export type FacetRow = { id?: string; status: string; content_kind: string | null; origin_bot: string | null; platform: string | null; parent_id?: string | null; version?: number | null; funnel_stage?: string | null };
 
 /** Colunas da lista: sem links; script e caption só viram o trecho do cartão. */
 export const LIST_COLUMNS =
-  'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, publish_time, scheduled_at, created_at, updated_at, parent_id, attachments, cover_path, script, caption, inspiration';
+  'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, publish_time, scheduled_at, created_at, updated_at, parent_id, attachments, cover_path, script, caption, inspiration, funnel_stage';
 export const DETAIL_COLUMNS =
   `${LIST_COLUMNS}, source_links, published_url, status_changed_at, caption_options`;
 
@@ -876,6 +889,7 @@ export function toCard(item: ItemRow, coverUrl: string | null, reviewCount: numb
     created_at: item.created_at,
     updated_at: item.updated_at ?? null,
     parent_id: item.parent_id,
+    funnel_stage: item.funnel_stage ?? null,
     media_kind: mediaKind(atts),
     media_count: atts.length,
     cover_option_count: all.length - atts.length,
@@ -1267,7 +1281,7 @@ async function creatorsFor(deps: RoomDeps, handles: string[]) {
 }
 
 async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse> {
-  const { queue, ...plain } = filters;
+  const { queue, funnel_stage: stage, ...plain } = filters;
   const { status: _status, ...anyStatus } = plain;
   const query = queue === RECORDING_QUEUE ? { ...plain, status: 'Aprovado', content_kind: 'roteiro' }
     : queue === MATERIAL_QUEUE ? { ...plain, status: 'Aprovado', content_kind: RECORDING_KIND }
@@ -1280,7 +1294,7 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
   // Transacional, Fundo de funil, Repositórios da Semana e Revisão dos bots não se
   // misturam: cada página vê só o que é dela, e a Revisão dos bots, o resto.
   const page = pageOf({ content_kind: plain.content_kind ?? null, origin_bot: plain.origin_bot });
-  const onPage = (r: PageRow) => pageOf(r) === page;
+  const onPage = (r: PageRow & { funnel_stage?: string | null }) => pageOf(r) === page && (!stage || r.funnel_stage === stage);
   const facets = allFacets.filter(onPage);
   const view = recordingView(facets, recordedIds, resets);
   const recorded = view.recorded;
@@ -1630,7 +1644,9 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
     const notified = owner ? { [owner]: await notifyBot(deps, owner, { ...decisionPayload(saved, input), ...chosenStyle(saved) }) } : {};
     return { status: 200, body: { ok: true, item: toCard(saved, null, 0), notified } };
   }
-  const events: Array<[string, BotEvent]> = [[DECISION_BOT, decisionPayload(saved, input)]];
+  // O Segundo Cérebro refaz o próprio conteúdo: a decisão vai para ele, não para o Showrunner.
+  const decider = saved.origin_bot === SECOND_BRAIN_BOT ? SECOND_BRAIN_BOT : DECISION_BOT;
+  const events: Array<[string, BotEvent]> = [[decider, decisionPayload(saved, input)]];
   // Versão nova de um vídeo que já tem material (ex.: só a legenda mudou): o
   // material continua valendo, então o Social Media segue para a DM e o agendamento.
   const material = input.decision === 'approve' && saved.content_kind === RECORDING_KIND && deps.getMaterial

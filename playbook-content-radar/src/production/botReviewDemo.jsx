@@ -77,6 +77,9 @@ const ids = {
   transacional2: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
   fundo: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaf1',
   agendado: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
+  scTopo: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1',
+  scMeio: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd2',
+  scFundo: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd3',
 };
 
 const ago = (h) => new Date(Date.now() - h * 3600_000).toISOString();
@@ -167,6 +170,29 @@ function seed() {
       caption: 'Seu time comercial perde 2 horas por dia preenchendo CRM.\n\nNa semana passada montamos para um partner um agente que lê a reunião, preenche o CRM e já deixa o follow-up pronto.\n\nResultado em 30 dias: 9 horas por semana de volta para cada vendedor.\n\nSe você lidera um time comercial de 5 pessoas ou mais e quer ver isso rodando na sua operação, me chama aqui ou agenda 30 minutos comigo. Link nos comentários.',
       source_links: [], inspiration: [],
       attachments: [stored('items/f01/v1/post.png', layersArt, { kind: 'image', mime: 'image/png', order: 0, width: 1080, height: 1080 })],
+    },
+    // Segundo Cérebro: um conteúdo de cada etapa, um de cada formato.
+    {
+      id: ids.scTopo, code: 'SC01', content_kind: 'post_linkedin', origin_bot: 'Segundo Cérebro', funnel_stage: 'topo', title: 'Você reexplica seu negócio para a IA todo dia',
+      status: 'Aguardando Victor', platform: 'LinkedIn', version: 1, publish_date: null, created_at: ago(1.5), updated_at: ago(1.5), parent_id: null,
+      script: null,
+      caption: 'Toda conversa nova com a IA começa do zero.\nVocê cola o contexto, explica o cliente, explica o tom. De novo.\n\nO problema não é o prompt. É que a IA não tem memória do seu negócio.\n\nUm segundo cérebro resolve isso: a IA lê os seus arquivos antes de responder.\n\nQuantas vezes por semana você reexplica o seu contexto?',
+      source_links: [], inspiration: [],
+      attachments: [stored('items/sc01/v1/post.png', layersArt, { kind: 'image', mime: 'image/png', order: 0, width: 1080, height: 1080 })],
+    },
+    {
+      id: ids.scMeio, code: 'SC02', content_kind: 'carrossel', origin_bot: 'Segundo Cérebro', funnel_stage: 'meio', title: 'As 4 partes de um segundo cérebro que não apodrece',
+      status: 'Aguardando Victor', platform: 'Instagram', version: 1, publish_date: null, created_at: ago(2.5), updated_at: ago(2.5), parent_id: null,
+      script: null, caption: 'Memória, rotinas, manutenção e painel. Salva para montar o seu.',
+      source_links: [{ url: 'https://cursosegundocerebro.playbooklab.com.br/', label: 'Curso Segundo Cérebro' }], inspiration: [],
+      attachments: Array.from({ length: 5 }, (_, i) => stored(`items/sc02/v1/${i + 1}.png`, slide(i), { kind: 'image', mime: 'image/png', order: i, width: 1080, height: 1350 })),
+    },
+    {
+      id: ids.scFundo, code: 'SC03', content_kind: 'roteiro', origin_bot: 'Segundo Cérebro', funnel_stage: 'fundo', title: 'Em uma tarde: o cérebro que opera o seu negócio',
+      status: 'Ajustar', platform: 'Instagram', version: 1, publish_date: null, created_at: ago(6), updated_at: ago(4), parent_id: null,
+      script: 'GANCHO (0-3s): Eu montei o cérebro que opera meu negócio em uma tarde.\n\nMostra o painel rodando, a memória e uma rotina disparando.\n\nCTA: comenta CÉREBRO que eu te mando o link do intensivo.',
+      caption: 'Comenta CÉREBRO e eu te mando o link.',
+      source_links: [{ url: 'https://cursosegundocerebro.playbooklab.com.br/', label: 'Curso Segundo Cérebro' }], inspiration: [], attachments: [],
     },
     {
       id: ids.carrossel, code: 'C12', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C12 - Cursor 3 em 7 slides',

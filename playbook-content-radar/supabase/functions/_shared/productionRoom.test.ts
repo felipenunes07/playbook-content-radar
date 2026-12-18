@@ -1913,6 +1913,63 @@ describe('post transacional do LinkedIn', () => {
     });
   });
 
+  describe('Segundo Cérebro: página própria pelo bot dono, com os três formatos e a etapa do funil', () => {
+    const SC = 'Segundo Cérebro';
+    const ids = ['a1b2c3d4-0000-4000-8000-000000000001', 'a1b2c3d4-0000-4000-8000-000000000002', 'a1b2c3d4-0000-4000-8000-000000000003', 'a1b2c3d4-0000-4000-8000-000000000004'];
+    const linkedin = row({ id: ids[0], code: 'SC01', content_kind: 'post_linkedin', origin_bot: SC, platform: 'LinkedIn', parent_id: null, funnel_stage: 'topo' });
+    const carrossel = row({ id: ids[1], code: 'SC02', content_kind: 'carrossel', origin_bot: SC, parent_id: null, funnel_stage: 'meio' });
+    const roteiro = row({ id: ids[2], code: 'SC03', content_kind: 'roteiro', origin_bot: SC, parent_id: null, funnel_stage: 'fundo' });
+    const gravar = row({ id: ids[3], code: 'SC04', content_kind: 'roteiro', origin_bot: SC, parent_id: null, status: 'Aprovado', funnel_stage: 'fundo' });
+    const sfacet = (r: ItemRow) => ({ ...facet(r), funnel_stage: r.funnel_stage ?? null });
+    const all = [reels, post(), linkedin, carrossel, roteiro, gravar];
+    const deps = () => fakeDeps({ listItems: vi.fn(async () => all), facetRows: vi.fn(async () => all.map(sfacet)) });
+    const list = async (body: Record<string, unknown>) => {
+      const res = await call({ action: 'list', ...body }, deps());
+      return { codes: (res.body.items as any[]).map((i) => i.code), total: (res.body.facets as any).total };
+    };
+
+    it('a página do bot vê os três formatos dele, até o post do LinkedIn; o Transacional e a Revisão dos bots não veem nenhum', async () => {
+      expect(await list({ origin_bot: SC })).toEqual({ codes: ['SC01', 'SC02', 'SC03'], total: 3 });
+      expect(await list({ content_kind: 'post_linkedin' })).toEqual({ codes: ['T01'], total: 1 });
+      expect((await list({})).codes).not.toContain('SC02');
+    });
+
+    it('roteiro aprovado sai da página e entra na Gravação, como os outros roteiros', async () => {
+      expect((await list({ queue: 'gravacao' })).codes).toEqual(['SC04']);
+      const aprovados = fakeDeps({ listItems: vi.fn(async () => [gravar]), facetRows: vi.fn(async () => all.map(sfacet)) });
+      const res = await call({ action: 'list', origin_bot: SC, status: 'Aprovado' }, aprovados);
+      expect(res.body.items).toEqual([]);
+    });
+
+    it('filtra pela etapa do funil, e o cartão leva a etapa', async () => {
+      expect(await list({ origin_bot: SC, funnel_stage: 'meio' })).toEqual({ codes: ['SC02'], total: 1 });
+      const res = await call({ action: 'list', origin_bot: SC }, deps());
+      expect((res.body.items as any[]).map((i) => i.funnel_stage)).toEqual(['topo', 'meio', 'fundo']);
+    });
+
+    it('etapa fora de topo, meio e fundo é recusada', () => {
+      rejects({ action: 'list', funnel_stage: 'lateral' }, /funnel_stage/);
+    });
+
+    it('decidir um carrossel acorda o próprio bot (não o Showrunner); aprovado vai ao Social Media agendar', async () => {
+      const hooks = { ...HOOKS, [SC]: { url: 'https://bots.example/rotinas/segundo-cerebro', secret: 'whsec_' + btoa('segredo-do-segundo-cerebro-1') } };
+      const ajuste = fakeDeps({ webhooks: hooks, reviewItem: vi.fn(async () => ({ ...carrossel, status: 'Ajustar' })) });
+      const res = await call({ action: 'review', id: carrossel.id, version: 2, decision: 'adjust', reviewer: 'Victor', comment: 'Gancho mais direto' }, ajuste);
+      expect(res.body.notified).toEqual({ [SC]: true });
+      const ok = fakeDeps({ webhooks: hooks, reviewItem: vi.fn(async () => ({ ...carrossel, status: 'Aprovado' })) });
+      const aprovado = await call({ action: 'review', id: carrossel.id, version: 2, decision: 'approve', reviewer: 'Victor' }, ok);
+      expect(aprovado.body.notified).toEqual({ [SC]: true, 'Social Media': true });
+    });
+
+    it('o post do LinkedIn dele segue a regra do LinkedIn: a decisão acorda só o bot', async () => {
+      const hooks = { ...HOOKS, [SC]: { url: 'https://bots.example/rotinas/segundo-cerebro', secret: 'whsec_' + btoa('segredo-do-segundo-cerebro-1') } };
+      const d = fakeDeps({ webhooks: hooks, reviewItem: vi.fn(async () => ({ ...linkedin, status: 'Aprovado' })) });
+      const res = await call({ action: 'review', id: linkedin.id, version: 2, decision: 'approve', reviewer: 'Victor' }, d);
+      expect(res.body.notified).toEqual({ [SC]: true });
+      expect(urls(d)).toEqual(['https://bots.example/rotinas/segundo-cerebro']);
+    });
+  });
+
   it('Repositórios da Semana tem página própria: a Revisão dos bots não vê nem conta o vídeo dele', async () => {
     const rs = row({ id: CHILD, code: 'RS-2026-12-09', content_kind: 'video_longo', origin_bot: 'Repositórios da Semana', platform: 'YouTube', parent_id: null, title: 'Repositórios da Semana #02' });
     const deps = () => fakeDeps({
