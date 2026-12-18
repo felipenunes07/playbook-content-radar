@@ -24,6 +24,7 @@ import LinkedinIcon from '../LinkedinIcon.jsx';
 import LinkedinReferences from './LinkedinReferences.jsx';
 import NewIdeaPanel, { NEW_IDEA_TARGETS, useIdeaDraftCount } from './NewIdeaPanel.jsx';
 import PublishScheduler, { publishableKind } from './PublishScheduler.jsx';
+import VideoSchedule, { schedulesVideo } from './VideoSchedule.jsx';
 import victorPhoto from '../assets/victor.png';
 
 const KIND_ICON = {
@@ -2619,7 +2620,9 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   // Agendar pelo hub no Zernio (sem bot) depois de aprovado.
   const scheduler = item && api.schedulePublication && publishableKind(item.content_kind) && ['Aprovado', 'Agendado', 'Published'].includes(item.status)
     ? <PublishScheduler key={`${item.id}-${item.status}`} item={item} api={api} currentUser={currentUser} onChanged={() => { load(); onChanged(); }} />
-    : null;
+    : api.scheduleVideo && schedulesVideo(item)
+      ? <VideoSchedule key={`${item.id}-${item.status}-${item.scheduled_at}`} item={item} api={api} currentUser={currentUser} onChanged={() => { load(); onChanged(); }} />
+      : null;
   const options = item ? coverOptions(item.attachments) : [];
   const styleNumber = options.findIndex((o) => o.path === cover) + 1;
   const hasGif = Boolean(item?.attachments?.some((a) => !isCoverOption(a)));

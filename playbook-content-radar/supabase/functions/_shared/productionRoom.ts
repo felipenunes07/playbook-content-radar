@@ -21,6 +21,7 @@ import {
 } from './ideaRequests.ts';
 import { handleReference, isReferenceAction, type ReferenceDeps, type ReferenceWebhookPayload } from './contentReferences.ts';
 import { handleNewIdea, isNewIdeaAction, type NewIdeaDeps, type NewIdeaWebhookPayload } from './newIdeas.ts';
+import { handleVideo, isReposVideo, isVideoAction, videoEvent, type VideoDeps } from './videoSchedule.ts';
 import { handlePublication, isPublicationAction, type PublicationDeps, type PublicationContext } from './publications.ts';
 
 export { BUCKET };
@@ -1189,7 +1190,9 @@ export async function notifyBot(deps: RoomDeps, bot: string, payload: AnyBotPayl
 }
 
 /** Como notifyBot, mas diz por que o aviso não chegou (o hub grava no histórico do material). */
-export async function notifyBotWhy(deps: RoomDeps, bot: string, payload: AnyBotPayload): Promise<{ ok: boolean; reason: string | null }> {
+export async function notifyBotWhy(
+  deps: RoomDeps, bot: string, payload: AnyBotPayload, deliveryId = `msg_${crypto.randomUUID()}`,
+): Promise<{ ok: boolean; reason: string | null; transient?: boolean }> {
   const hook = deps.webhooks[bot];
   if (!hook) {
     deps.warn(`production-room: sem rotina de webhook para "${bot}" no BOT_WEBHOOKS; o bot vê na próxima consulta`);
@@ -1199,12 +1202,12 @@ export async function notifyBotWhy(deps: RoomDeps, bot: string, payload: AnyBotP
   const body = JSON.stringify(payload);
   let signature: Record<string, string>;
   try {
-    signature = await signWebhook(body, hook.secret, Date.now(), `msg_${crypto.randomUUID()}`);
+    signature = await signWebhook(body, hook.secret, Date.now(), deliveryId);
   } catch (error) {
     deps.warn(`production-room: não consegui assinar o aviso para "${bot}" (${(error as Error)?.name || 'erro'}); o bot vê na próxima consulta`);
     return { ok: false, reason: 'O segredo da rotina deste bot está errado no hub' };
   }
-  let last: { ok: false; reason: string; log: string; retry: boolean } | null = null;
+  let last: { ok: false; reason: string; log: string; retry: boolean; transient: boolean } | null = null;
   for (let attempt = 1; attempt <= WEBHOOK_ATTEMPTS; attempt++) {
     if (attempt > 1) await (deps.sleep ?? sleep)(WEBHOOK_RETRY_DELAYS_MS[attempt - 2]);
     const result = await postOnce(deps, hook.url, body, signature);
@@ -1214,7 +1217,7 @@ export async function notifyBotWhy(deps: RoomDeps, bot: string, payload: AnyBotP
   }
   const tries = last!.retry ? ` (${WEBHOOK_ATTEMPTS} tentativas)` : '';
   deps.warn(`production-room: ${last!.log.replace('{bot}', `"${bot}"`)}${tries}; o bot vê na próxima consulta`);
-  return { ok: false, reason: last!.reason };
+  return { ok: false, reason: last!.reason, transient: last!.transient };
 }
 
 /** Erro passageiro do OpenBot (fora do ar, sobrecarregado): vale tentar de novo. */
@@ -1247,6 +1250,7 @@ async function postOnce(deps: RoomDeps, url: string, body: string, signature: Re
     return {
       ok: false as const,
       retry: RETRY_STATUS(res.status),
+      transient: RETRY_STATUS(res.status),
       log: `a rotina de {bot} respondeu HTTP ${res.status}${detail}`,
       reason: `HTTP ${res.status}${detail}`.slice(0, 300),
     };
@@ -1257,6 +1261,8 @@ async function postOnce(deps: RoomDeps, url: string, body: string, signature: Re
     return {
       ok: false as const,
       retry: !aborted,
+      // Sem resposta: só vale repetir mais tarde com o mesmo número de aviso.
+      transient: true,
       log: aborted ? `o aviso para {bot} passou de ${WEBHOOK_TIMEOUT_MS / 1000} s` : `o aviso para {bot} falhou (${name})`,
       reason: aborted ? `O bot não respondeu em ${WEBHOOK_TIMEOUT_MS / 1000} s` : `Falha de rede (${name})`,
     };
@@ -1364,6 +1370,8 @@ export type RoomDeps = {
   newIdeas?: NewIdeaDeps;
   /** Agendamento pelo hub direto no Zernio: publications.ts. */
   publications?: PublicationDeps;
+  /** Agendar o vídeo longo do Repositórios da Semana: videoSchedule.ts. */
+  videos?: VideoDeps;
   /** Cliente e contas do Zernio; sem a chave, o agendamento responde 503. */
   zernio?: Pick<PublicationContext, 'zernio' | 'accounts'>;
   /** Link de upload assinado no bucket, para o navegador fazer o PUT do vídeo direto. */
@@ -1518,7 +1526,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
   const item = await deps.getItem(id);
   if (!item || !item.origin_bot) return fail(404, 'Conteúdo não encontrado', 'not_found');
 
-  const [versions, reviews, progress, children, parent, requests, resets, notes, material, materialEvents, automation, ruleCheck, autopilot, approval] = await Promise.all([
+  const [versions, reviews, progress, children, parent, requests, resets, notes, material, materialEvents, automation, ruleCheck, autopilot, approval, videoSchedule] = await Promise.all([
     deps.getVersions(id),
     deps.getReviews(id),
     deps.getProgress([id]),
@@ -1535,6 +1543,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
     item.content_kind === RECORDING_KIND && deps.getRuleCheck ? deps.getRuleCheck(id) : Promise.resolve(null),
     item.content_kind === RECORDING_KIND && deps.dmBuilder ? deps.dmBuilder.autopilot() : Promise.resolve(null),
     item.content_kind === RECORDING_KIND && deps.dmBuilder ? deps.dmBuilder.getApproval(id) : Promise.resolve(null),
+    isReposVideo(item) && deps.videos ? deps.videos.get(id) : Promise.resolve(null),
   ]);
 
   const paths = new Set<string>();
@@ -1575,6 +1584,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
         conversations_opened: typeof item.conversations_opened === 'number' ? item.conversations_opened : null,
         attachments: withSignedUrls(item.attachments, signed),
         progress: currentProgress(item, progress, reviews),
+        ...(isReposVideo(item) && deps.videos ? { video_schedule: videoSchedule } : {}),
         ...(item.content_kind === RECORDING_KIND ? {
           material,
           automation,
@@ -1811,6 +1821,10 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
     // Carrossel e post tweet também: o Victor agenda pelo hub.
     events.push([SCHEDULING_BOT, approvedPayload(saved, input)]);
   }
+  // Vídeo do Repositórios da Semana: o bot também sabe na hora do ajuste e da reprovação.
+  if (isReposVideo(saved) && input.decision !== 'approve') {
+    events.push([REPOS_BOT, videoEvent(input.decision === 'adjust' ? 'ajuste_pedido' : 'reprovado', saved, { comment: input.comment ?? null }) as unknown as BotEvent]);
+  }
   const results = await Promise.all(events.map(([bot, payload]) => notifyBotWhy(deps, bot, payload)));
   const notified = Object.fromEntries(events.map(([bot], i) => [bot, results[i].ok]));
   const magnet = events.findIndex(([bot]) => bot === MATERIAL_BOT);
@@ -1900,6 +1914,11 @@ async function requestRecording(deps: RoomDeps, input: RecordingInput): Promise<
  * rotinas de webhook, ou o aviso da hora falhou). Entregue = existe filho do
  * roteiro com o mesmo code e o content_kind pedido, igual ao "Já criado" da tela.
  */
+function cronKeyOk(body: Obj, deps: RoomDeps): boolean {
+  const given = typeof body.cron_key === 'string' ? body.cron_key : '';
+  return Boolean(deps.cronKey && given && constantTimeEqual(given, deps.cronKey));
+}
+
 /** Pedidos parados avisados por rodada do cron. */
 export const NUDGE_LIMIT = 10;
 
@@ -1909,8 +1928,7 @@ export const NUDGE_LIMIT = 10;
  * Anota cada tentativa em content_request_nudges, para não insistir sem fim.
  */
 async function nudgeStuck(body: Obj, deps: RoomDeps): Promise<RoomResponse> {
-  const given = typeof body.cron_key === 'string' ? body.cron_key : '';
-  if (!deps.cronKey || !given || !constantTimeEqual(given, deps.cronKey)) return fail(401, 'Chave do cron inválida', 'unauthorized');
+  if (!cronKeyOk(body, deps)) return fail(401, 'Chave do cron inválida', 'unauthorized');
   if (!deps.stuckRequests || !deps.logNudge) return fail(501, 'O aviso de pedido parado ainda não está ligado');
   const ids = await deps.stuckRequests(NUDGE_LIMIT);
   const nudged: Array<{ request_id: string; bot: string; ok: boolean }> = [];
@@ -2079,6 +2097,15 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
         reviewers: REVIEWERS,
         notify: (bot, payload) => notifyBot(deps, bot, payload),
         warn: deps.warn,
+      });
+    }
+    // Vídeo longo do Repositórios da Semana: à parte, em videoSchedule.ts.
+    if (isObj(body) && isVideoAction(body.action)) {
+      return await handleVideo(body, deps.videos, {
+        reviewers: REVIEWERS,
+        notify: (bot, payload, deliveryId) => notifyBotWhy(deps, bot, payload as unknown as BotEvent, deliveryId),
+        cron: cronKeyOk(body, deps),
+        onError: reviewErrorToResponse,
       });
     }
     // Agendamento pelo hub no Zernio, sem bot: à parte, em publications.ts.

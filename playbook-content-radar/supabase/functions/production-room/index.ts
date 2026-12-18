@@ -43,6 +43,7 @@ import {
 import { IDEA_FEED_COLUMNS, type IdeaFeedRow, type SavedIdeaRequest } from '../_shared/ideaRequests.ts';
 import { REFERENCE_FEED_COLUMNS, type ReferenceFeedRow, type SavedReference } from '../_shared/contentReferences.ts';
 import { NEW_IDEA_FEED_COLUMNS, type NewIdeaFeedRow, type SavedNewIdea } from '../_shared/newIdeas.ts';
+import type { VideoNotice, VideoScheduleRow } from '../_shared/videoSchedule.ts';
 import { accountsFromEnv, PUBLICATION_COLUMNS, zernioClient, type PublicationRow, type PublishItem } from '../_shared/publications.ts';
 
 function respond(status: number, body: unknown) {
@@ -475,6 +476,39 @@ function deps(): RoomDeps {
       },
     },
     zernio,
+    // Vídeo longo do Repositórios da Semana: content_video_schedules, só por RPC.
+    videos: {
+      async get(itemId) {
+        const { data, error } = await client.from('content_video_schedules')
+          .select('scheduled_at, created_by, attempts, sent_at, failed_at, last_error').eq('item_id', itemId).maybeSingle();
+        if (error) throw error;
+        return data as VideoScheduleRow | null;
+      },
+      async schedule(itemId, by, when) {
+        const { data, error } = await client.rpc('schedule_video', { p_item_id: itemId, p_by: by, p_when: when }).single();
+        if (error) throw error;
+        return data as ItemRow;
+      },
+      async cancel(itemId, by) {
+        const { data, error } = await client.rpc('cancel_video_schedule', { p_item_id: itemId, p_by: by }).single();
+        if (error) throw error;
+        return data as ItemRow;
+      },
+      async claimDue() {
+        const { data, error } = await client.rpc('claim_due_videos', { p_limit: 5 });
+        if (error) throw error;
+        return (data ?? []) as VideoNotice[];
+      },
+      async retry(itemId, by) {
+        const { data, error } = await client.rpc('retry_video_notice', { p_item_id: itemId, p_by: by }).single();
+        if (error) throw error;
+        return data as VideoNotice;
+      },
+      async saveNotice(deliveryId, ok, reason, final) {
+        const { error } = await client.rpc('save_video_notice', { p_delivery_id: deliveryId, p_ok: ok, p_error: reason, p_final: final });
+        if (error) throw error;
+      },
+    },
     // Agendamento pelo hub: content_publications e as RPCs de
     // 20261214201708_agendamento_pelo_hub.sql; mídia baixada do bucket.
     publications: {
