@@ -6299,3 +6299,16 @@ a.rail-closest:hover {
 .calendar-platform-chip.active.platform-comunidade { background: #fff7ed; color: #c2410c; border-color: #fed7aa; }
 .cpp-comunidade .cpp-yt-title { padding: 10px 14px 0; }
 .cpp-comunidade .cpp-media { margin: 0 14px 14px; border-radius: 8px; overflow: hidden; }
+
+/* Post aberto: a coluna lateral ganha a largura do feed para a prévia não ficar espremida. */
+@media (min-width: 1024px) {
+  .calendar-view-container.has-detail { grid-template-columns: minmax(0, 1fr) minmax(420px, 560px); }
+}
+.has-detail .cal-detail-preview { margin: 4px 0 0; padding: 16px; }
+.has-detail .cpp { max-width: 555px; margin: 0 auto; }
+.has-detail .cpp-head:not(.is-compact) img { width: 48px; height: 48px; }
+.has-detail .cpp-head strong { font-size: 14px; }
+.has-detail .cpp-head span, .has-detail .cpp-head small { font-size: 12px; }
+.has-detail .cpp-text { font-size: 14px; }
+.has-detail .cpp-media img, .has-detail .cpp-media video { max-height: 560px; }
+.has-detail .cpp-bar span { font-size: 13px; }
