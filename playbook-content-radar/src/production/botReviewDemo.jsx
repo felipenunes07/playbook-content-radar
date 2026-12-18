@@ -390,6 +390,7 @@ export function createDemoRoomApi() {
   let conflictPending = true;
   // Vídeos que o Victor "subiu" no demo: path -> { size, mime, url local }.
   const uploaded = {};
+  const publications = [];
 
   const deps = {
     async listItems(filters) {
@@ -695,6 +696,28 @@ export function createDemoRoomApi() {
     news: (since) => call({ action: 'news', since }),
     edit: (payload) => call({ action: 'edit', ...payload }),
     setResult: (payload) => call({ action: 'set_result', ...payload }),
+    // Agendar pelo hub, de mentira: guarda em memória o que a production-room
+    // mandaria ao Zernio (uma linha por rede, com a copy própria se mudou).
+    listPublications: async (itemId) => publications.filter((p) => p.item_id === itemId && p.status !== 'cancelado'),
+    schedulePublication: async ({ itemId, networks, date, time, reviewer, captions }) => {
+      await new Promise((r) => setTimeout(r, 250));
+      const results = networks.map((network) => {
+        const publication = {
+          id: `pub-${publications.length + 1}`, item_id: itemId, network, status: 'agendado', scheduled_for: `${date}T${time}:00-03:00`,
+          post_url: null, error: null, created_by: reviewer, published_at: null, caption: captions?.[network] ?? null,
+        };
+        publications.push(publication);
+        return { network, ok: true, publication };
+      });
+      const item = db.items.find((i) => i.id === itemId);
+      if (item) item.status = 'Agendado';
+      return { ok: true, results, partial: false };
+    },
+    cancelPublication: async ({ id }) => {
+      const row = publications.find((p) => p.id === id);
+      if (row) row.status = 'cancelado';
+      return { ok: true, publication: row };
+    },
   };
 }
 
