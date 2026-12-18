@@ -23,7 +23,8 @@ export function deliveryKind(targetKind: string): string {
 
 export const NEW_IDEA_EVENT = 'nova_ideia';
 // Rascunho (Victor, 14/12): anotar a ideia sem mandar e mandar depois, do mesmo lugar.
-export const NEW_IDEA_ACTIONS = ['send_new_idea', 'new_ideas', 'save_idea_draft', 'send_idea_draft', 'delete_idea_draft'] as const;
+// Arquivar (Felipe, 18/12): a ideia fica em Salvas até o Victor arquivar; arquivada some da tela e do bot.
+export const NEW_IDEA_ACTIONS = ['send_new_idea', 'new_ideas', 'save_idea_draft', 'send_idea_draft', 'delete_idea_draft', 'archive_idea'] as const;
 export const NEW_IDEAS_LIMIT = 100;
 const MAX_IDEA = 10_000;
 
@@ -37,6 +38,7 @@ const FIELDS: Record<string, string[]> = {
   save_idea_draft: ['id', 'target_kind', 'idea', 'reviewer'],
   send_idea_draft: ['id', 'idea', 'reviewer'],
   delete_idea_draft: ['id', 'reviewer'],
+  archive_idea: ['id', 'reviewer'],
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -74,7 +76,9 @@ export type NewIdeaDeps = {
   sendDraft(input: { id: string; idea: string; reviewer: string }): Promise<SavedNewIdea | null>;
   /** public.delete_new_idea_draft: true se apagou. */
   deleteDraft(id: string): Promise<boolean>;
-  /** Rascunhos de um destino, mais novos primeiro. */
+  /** public.archive_new_idea: true se arquivou (rascunho ou mandada); false se não existe ou já estava arquivada. */
+  archive(id: string): Promise<boolean>;
+  /** Rascunhos não arquivados de um destino, mais novos primeiro. */
   listDrafts(targetKind: NewIdeaKind, limit: number): Promise<SavedNewIdea[]>;
 };
 
@@ -125,7 +129,7 @@ type Parsed =
   | ({ action: 'send_new_idea' } & NewIdeaInput)
   | ({ action: 'save_idea_draft'; id: string | null } & NewIdeaInput)
   | { action: 'send_idea_draft'; id: string; idea: string; reviewer: string }
-  | { action: 'delete_idea_draft'; id: string; reviewer: string };
+  | { action: 'delete_idea_draft' | 'archive_idea'; id: string; reviewer: string };
 
 function ideaText(body: Obj): string {
   if (body.idea !== undefined && body.idea !== null && typeof body.idea !== 'string') throw new NewIdeaError('idea deve ser texto');
@@ -154,7 +158,7 @@ export function parseNewIdea(body: Obj, reviewers: readonly string[]): Parsed {
   const extra = Object.keys(body).filter((k) => k !== 'action' && !FIELDS[action].includes(k));
   if (extra.length) throw new NewIdeaError(`Campo não aceito em ${action}: ${extra.join(', ')}`);
   if (action === 'new_ideas') return { action, target_kind: targetKind(body.target_kind) };
-  if (action === 'delete_idea_draft') {
+  if (action === 'delete_idea_draft' || action === 'archive_idea') {
     const reviewer = reviewerOf(body, reviewers);
     return { action, id: draftId(body.id), reviewer };
   }
@@ -228,6 +232,10 @@ export async function handleNewIdea(body: Obj, deps: NewIdeaDeps | undefined, ct
   if (req.action === 'delete_idea_draft') {
     const deleted = await deps.deleteDraft(req.id);
     return deleted ? { status: 200, body: { ok: true } } : fail(409, 'Esse rascunho já foi mandado ou apagado', 'not_draft');
+  }
+  if (req.action === 'archive_idea') {
+    const archived = await deps.archive(req.id);
+    return archived ? { status: 200, body: { ok: true } } : fail(409, 'Essa ideia já foi arquivada ou não existe', 'not_found');
   }
   if (req.action === 'save_idea_draft') {
     const { action: _a, ...input } = req;

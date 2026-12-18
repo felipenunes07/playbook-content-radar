@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, FileText, Loader2, Mic, Pencil, Send, Square, Trash2 } from 'lucide-react';
+import { Archive, Check, FileText, Loader2, Mic, Pencil, Send, Square } from 'lucide-react';
 import { canReview } from './botReview.js';
 
 // Nova ideia (pedido do Felipe, 14/12/2026): o Victor escreve ou fala uma ideia
@@ -87,16 +87,16 @@ function IdeaState({ entry, bot, what, onOpenItem }) {
   return <span className="brq-idea-state is-working"><Loader2 size={13} className="brq-spin" /> {bot} fazendo {what}</span>;
 }
 
-/** Quantos rascunhos a página tem, para o contador da aba Salvas. O painel corrige com `set` quando salva ou apaga. */
-export function useIdeaDraftCount(api, kind) {
+/** Quantas ideias a aba Salvas tem (rascunhos e mandadas não arquivadas). O painel corrige com `set`. */
+export function useIdeaSavedCount(api, kind) {
   const [count, setCount] = useState(0);
   useEffect(() => {
     if (!api || !kind) return undefined;
     let alive = true;
     (async () => {
       try {
-        const { drafts } = await api.listNewIdeasAndDrafts(kind);
-        if (alive) setCount(drafts.length);
+        const { items, drafts } = await api.listNewIdeasAndDrafts(kind);
+        if (alive) setCount(items.length + drafts.length);
       } catch { /* sem contador: a aba abre e carrega de novo */ }
     })();
     return () => { alive = false; };
@@ -104,30 +104,37 @@ export function useIdeaDraftCount(api, kind) {
   return [count, setCount];
 }
 
+/** Rascunhos e mandadas numa lista só, mais novas primeiro. */
+export function savedEntries(items, drafts) {
+  return [...drafts.map((d) => ({ ...d, draft: true })), ...items]
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+}
+
 /**
- * Nova ideia: escrever ou falar a ideia, mandar ao bot e acompanhar até ficar pronto.
- * `view="drafts"` (aba Salvas, Felipe 18/12: o que o Victor salvou à vista para usar depois)
- * mostra só os rascunhos; Continuar pede `onView('new')` e abre o rascunho na caixa.
+ * Nova ideia: escrever ou falar a ideia e mandar ao bot, ou salvar para depois.
+ * `view="drafts"` é a aba Salvas (Felipe, 18/12): tudo o que o Victor escreveu,
+ * rascunho ou mandada, fica ali até ele arquivar. O bot só lê as mandadas.
+ * Continuar pede `onView('new')` e abre o rascunho na caixa; salvar ou mandar
+ * pede `onView('drafts')`, para ele ver a ideia guardada.
  */
-export default function NewIdeaPanel({ api, currentUser, target, onOpenItem, onSent, view = 'new', onView, onDraftsCount }) {
+export default function NewIdeaPanel({ api, currentUser, target, onOpenItem, onSent, view = 'new', onView, onSavedCount }) {
   const [idea, setIdea] = useState('');
   const [base, setBase] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   // Rascunho aberto na caixa (Victor, 14/12: anotar agora e mandar depois). null = ideia nova.
   const [draftId, setDraftId] = useState(null);
   const [list, setList] = useState({ items: [], drafts: [], loading: true, error: '' });
   const dictation = useDictation((spoken) => setIdea(joinSpoken(base, spoken)));
   // Em ref: a função do pai muda a cada render e não pode recarregar a lista.
-  const countRef = useRef(onDraftsCount);
-  countRef.current = onDraftsCount;
+  const countRef = useRef(onSavedCount);
+  countRef.current = onSavedCount;
 
   const load = useCallback(async () => {
     try {
       const { items, drafts } = await api.listNewIdeasAndDrafts(target.kind);
       setList({ items, drafts, loading: false, error: '' });
-      countRef.current?.(drafts.length);
+      countRef.current?.(items.length + drafts.length);
     } catch (err) {
       setList((l) => ({ ...l, loading: false, error: err?.message || 'Não consegui carregar.' }));
     }
@@ -154,18 +161,16 @@ export default function NewIdeaPanel({ api, currentUser, target, onOpenItem, onS
     setDraftId(null);
   };
 
-  /** Manda ao bot (`send`) ou só guarda como rascunho (`draft`). */
+  /** Manda ao bot (`send`) ou só guarda como rascunho (`draft`). Nos dois casos a ideia vai para Salvas. */
   const run = async (mode) => {
     if (!idea.trim() || sending) return;
     if (dictation.listening) dictation.stop();
     setSending(mode);
     setError('');
-    setNotice('');
     try {
       if (mode === 'draft') {
         await api.saveIdeaDraft({ id: draftId, targetKind: target.kind, idea, reviewer: currentUser });
         clearBox();
-        setNotice('Rascunho salvo. Fica aqui embaixo até você mandar.');
       } else {
         const result = draftId
           ? await api.sendIdeaDraft({ id: draftId, idea, reviewer: currentUser })
@@ -174,6 +179,7 @@ export default function NewIdeaPanel({ api, currentUser, target, onOpenItem, onS
         onSent?.(result.request, result.notified);
       }
       await load();
+      onView?.('drafts');
     } catch (err) {
       setError(`Não consegui ${mode === 'draft' ? 'salvar' : 'mandar'}. ${err?.message || 'Tente de novo.'}`);
     } finally {
@@ -191,55 +197,59 @@ export default function NewIdeaPanel({ api, currentUser, target, onOpenItem, onS
     setDraftId(draft.id);
     setIdea(draft.idea);
     setBase(draft.idea);
-    setNotice('');
     setError('');
     onView?.('new');
   };
 
-  const removeDraft = async (draft) => {
+  const archive = async (entry) => {
     setError('');
     try {
-      await api.deleteIdeaDraft({ id: draft.id, reviewer: currentUser });
-      if (draftId === draft.id) clearBox();
+      await api.archiveIdea({ id: entry.id, reviewer: currentUser });
+      if (draftId === entry.id) clearBox();
       await load();
     } catch (err) {
-      setError(`Não consegui apagar. ${err?.message || 'Tente de novo.'}`);
+      setError(`Não consegui arquivar. ${err?.message || 'Tente de novo.'}`);
     }
   };
 
-  const draftsTitle = view === 'drafts' ? 'Salvas para depois' : 'Rascunhos';
-  const drafts = (
-    <section className="brq-idea-list" aria-label={draftsTitle}>
-      <h3>{draftsTitle}</h3>
-      {view === 'drafts' && list.loading ? (
-        <p className="brq-idea-empty"><Loader2 size={14} className="brq-spin" /> Carregando…</p>
-      ) : list.drafts.length ? (
-        <ul>
-          {list.drafts.map((draft) => (
-            <li key={draft.id} className={draft.id === draftId ? 'is-open' : undefined}>
-              <p className="brq-idea-text">{draft.idea}</p>
-              <div className="brq-idea-meta">
-                <span>{draft.requested_by} · {formatWhen(draft.created_at)}</span>
-                <span className="brq-idea-draft-actions">
-                  <button type="button" onClick={() => openDraft(draft)}>Continuar</button>
-                  <button type="button" aria-label="Apagar" title="Apagar rascunho" onClick={() => removeDraft(draft)}><Trash2 size={13} /></button>
-                </span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="brq-idea-empty">Nada salvo ainda. Em Nova ideia, use Salvar rascunho para guardar uma ideia e mandar depois.</p>
-      )}
-    </section>
-  );
-
   if (view === 'drafts') {
+    const entries = savedEntries(list.items, list.drafts);
     return (
       <div className="brq-idea">
-        {error && <p className="brq-idea-error" role="alert">{error}</p>}
-        {list.error && <p className="brq-idea-error" role="alert">{list.error}</p>}
-        {drafts}
+        <section className="brq-idea-list" aria-label="Salvas">
+          <h3>Salvas</h3>
+          <p className="brq-idea-hint">Ficam aqui até você arquivar. O {target.bot} só lê as que você mandou.</p>
+          {error && <p className="brq-idea-error" role="alert">{error}</p>}
+          {list.loading ? (
+            <p className="brq-idea-empty"><Loader2 size={14} className="brq-spin" /> Carregando…</p>
+          ) : list.error ? (
+            <p className="brq-idea-error" role="alert">{list.error}</p>
+          ) : entries.length ? (
+            <ul>
+              {entries.map((entry) => (
+                <li key={entry.id} className={entry.id === draftId ? 'is-open' : undefined}>
+                  <p className="brq-idea-text">{entry.idea}</p>
+                  <div className="brq-idea-meta">
+                    <span>{entry.requested_by} · {formatWhen(entry.created_at)}</span>
+                    <span className="brq-idea-draft-actions">
+                      {entry.draft ? (
+                        <>
+                          <span className="brq-idea-state is-draft">Rascunho</span>
+                          <button type="button" onClick={() => openDraft(entry)}>Continuar</button>
+                        </>
+                      ) : (
+                        <IdeaState entry={entry} bot={target.bot} what={target.what} onOpenItem={onOpenItem} />
+                      )}
+                      <button type="button" aria-label="Arquivar" title="Arquivar" onClick={() => archive(entry)}><Archive size={13} /></button>
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="brq-idea-empty">Nada salvo ainda. Em Nova ideia, salve um rascunho ou mande ao bot: a ideia fica aqui até você arquivar.</p>
+          )}
+        </section>
       </div>
     );
   }
@@ -279,33 +289,12 @@ export default function NewIdeaPanel({ api, currentUser, target, onOpenItem, onS
           </button>
         </div>
         {(error || dictation.error) && <p className="brq-idea-error" role="alert">{error || dictation.error}</p>}
-        {notice && !error && <p className="brq-idea-notice" role="status">{notice}</p>}
       </form>
-
-      {list.drafts.length > 0 && drafts}
-
-      <section className="brq-idea-list" aria-label="Ideias mandadas">
-        <h3>Ideias mandadas</h3>
-        {list.loading ? (
-          <p className="brq-idea-empty"><Loader2 size={14} className="brq-spin" /> Carregando…</p>
-        ) : list.error ? (
-          <p className="brq-idea-error" role="alert">{list.error}</p>
-        ) : list.items.length ? (
-          <ul>
-            {list.items.map((entry) => (
-              <li key={entry.id}>
-                <p className="brq-idea-text">{entry.idea}</p>
-                <div className="brq-idea-meta">
-                  <span>{entry.requested_by} · {formatWhen(entry.created_at)}</span>
-                  <IdeaState entry={entry} bot={target.bot} what={target.what} onOpenItem={onOpenItem} />
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="brq-idea-empty">Nenhuma ideia mandada ainda. Quando o bot entregar, ela fica com “Pronto”.</p>
-        )}
-      </section>
+      {onView && (
+        <p className="brq-idea-hint">
+          Rascunhos e ideias mandadas ficam em <button type="button" className="brq-idea-link" onClick={() => onView('drafts')}>Salvas</button> até você arquivar.
+        </p>
+      )}
     </div>
   );
 }

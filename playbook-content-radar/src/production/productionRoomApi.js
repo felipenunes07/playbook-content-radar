@@ -115,6 +115,8 @@ export function createProductionRoomApi(client) {
     saveIdeaDraft: ({ id = null, targetKind, idea, reviewer }) => call({ action: 'save_idea_draft', id, target_kind: targetKind, idea, reviewer }),
     sendIdeaDraft: ({ id, idea, reviewer }) => call({ action: 'send_idea_draft', id, idea, reviewer }),
     deleteIdeaDraft: ({ id, reviewer }) => call({ action: 'delete_idea_draft', id, reviewer }),
+    /** Arquiva rascunho ou mandada: some de Salvas e o bot deixa de ver. */
+    archiveIdea: ({ id, reviewer }) => call({ action: 'archive_idea', id, reviewer }),
     /** Agenda no Zernio pelo hub. Devolve { results: [{ network, ok, publication|error }], partial }. */
     schedulePublication: ({ itemId, networks, date, time, reviewer }) => call({ action: 'schedule_publication', item_id: itemId, networks, date, time, reviewer }),
     publishNow: ({ itemId, networks, reviewer }) => call({ action: 'publish_now', item_id: itemId, networks, reviewer }),

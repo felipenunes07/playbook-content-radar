@@ -7,7 +7,7 @@ import {
   STAGES, boardStage, boardSummary, canArchive, cardStatus, priorityOf, stageOf,
 } from './leadMagnetBoard.js';
 import LeadMagnetPauta from './LeadMagnetPauta.jsx';
-import NewIdeaPanel, { NEW_IDEA_TARGETS, useIdeaDraftCount } from './NewIdeaPanel.jsx';
+import NewIdeaPanel, { NEW_IDEA_TARGETS, useIdeaSavedCount } from './NewIdeaPanel.jsx';
 import './ideaProduction.css';
 import './productionBoard.css';
 
@@ -77,7 +77,7 @@ export default function IdeaProductionWorkspace({ ideas, currentUser, updateStat
   const [ideaView, setIdeaView] = useState(null);
   const ideaOpen = ideaView !== null;
   const canNewIdea = Boolean(roomApi) && BOT_REVIEWERS.includes(currentUser);
-  const [draftCount, setDraftCount] = useIdeaDraftCount(canNewIdea ? roomApi : null, NEW_IDEA_TARGETS['lead-magnet'].kind);
+  const [savedCount, setSavedCount] = useIdeaSavedCount(canNewIdea ? roomApi : null, NEW_IDEA_TARGETS['lead-magnet'].kind);
   const [detailId, setDetailId] = useState(null);
   const [archived, setArchived] = useState(null);
   // Pedidos ao bot por id da ideia (com a entrega, quando houver).
@@ -213,12 +213,12 @@ export default function IdeaProductionWorkspace({ ideas, currentUser, updateStat
               <button type="button" className="pqb-back" onClick={() => setIdeaView(null)}><ArrowLeft size={14} /> Voltar ao quadro</button>
               <h1>{ideaView === 'drafts' ? 'Salvas para o Lead Magnet' : 'Nova ideia de Lead Magnet'}</h1>
               <p>{ideaView === 'drafts'
-                ? 'Ideias anotadas como rascunho. Clique em Continuar para revisar e mandar ao bot.'
+                ? 'Rascunhos e ideias mandadas ficam aqui até você arquivar. O bot só lê as mandadas.'
                 : 'Anote como rascunho e mande quando quiser. O Lead Magnet devolve um roteiro, que você revisa na aba Instagram.'}</p>
             </div>
           </header>
           <NewIdeaPanel api={roomApi} currentUser={currentUser} target={NEW_IDEA_TARGETS['lead-magnet']} onOpenItem={onOpenReview}
-            view={ideaView} onView={setIdeaView} onDraftsCount={setDraftCount} />
+            view={ideaView} onView={setIdeaView} onSavedCount={setSavedCount} />
         </>
       ) : detailIdea ? (
         <LeadMagnetPauta
@@ -252,7 +252,7 @@ export default function IdeaProductionWorkspace({ ideas, currentUser, updateStat
               {canNewIdea && (
                 <>
                   <button type="button" className="pqb-saved" onClick={() => setIdeaView('drafts')}>
-                    <FileText size={14} /> Salvas <strong className={draftCount ? '' : 'is-zero'}>{draftCount}</strong>
+                    <FileText size={14} /> Salvas <strong className={savedCount ? '' : 'is-zero'}>{savedCount}</strong>
                   </button>
                   <button type="button" className="pqb-new-idea" onClick={() => setIdeaView('new')}><Lightbulb size={14} /> Nova ideia</button>
                 </>
