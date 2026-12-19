@@ -9,6 +9,7 @@ import {
 } from './botReview.js';
 import { BOT_NAME, STAGE_BY_ID, hasMaterial, requestDay } from './leadMagnetBoard.js';
 import './leadMagnetPauta.css';
+import DownloadButton from './DownloadButton.jsx';
 
 // A pauta numa tela só (pedido do Felipe, 07/12/2026): a referência de um lado e,
 // do outro, o que foi feito com ela. Quando o bot Lead Magnet entrega, o post e o
@@ -187,14 +188,20 @@ function Media({ images, videos }) {
         </div>
       </header>
       {videos.map((video) => (
-        <video key={video.path || video.url} className="lmp-video" src={mediaSrc(video)} controls preload="metadata" />
+        <div key={video.path || video.url} className="lmp-video-wrap">
+          <video className="lmp-video" src={mediaSrc(video)} controls preload="metadata" />
+          <DownloadButton file={video} />
+        </div>
       ))}
       {images.length > 0 && (
         <div className="lmp-images">
           {images.map((image, index) => (
-            <a key={image.path || image.url} href={mediaSrc(image)} target="_blank" rel="noreferrer">
-              <img src={mediaSrc(image)} alt={`Imagem ${index + 1} da entrega`} loading="lazy" />
-            </a>
+            <span key={image.path || image.url} className="lmp-image-cell">
+              <a href={mediaSrc(image)} target="_blank" rel="noreferrer">
+                <img src={mediaSrc(image)} alt={`Imagem ${index + 1} da entrega`} loading="lazy" />
+              </a>
+              <DownloadButton file={image} compact className="dlb-over" label={`Baixar a imagem ${index + 1}`} />
+            </span>
           ))}
         </div>
       )}
@@ -613,7 +620,7 @@ function BotPanel({ request, roomApi, currentUser, canAskBot, asking, onAskBot, 
     return (
       <section className="lmp-card" aria-labelledby="lmp-bot-title">
         <h2 id="lmp-bot-title" className="lmp-card-title"><Bot size={16} /> Bot {BOT_NAME}</h2>
-        <p className="lmp-muted">O bot entregou {request.delivered.title || 'o material'}. Abra a Revisão dos bots para ver.</p>
+        <p className="lmp-muted">O bot entregou {request.delivered.title || 'o material'}. Abra Aprovar › Instagram para ver.</p>
         <RequestNote request={request} />
       </section>
     );

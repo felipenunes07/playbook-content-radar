@@ -23,17 +23,25 @@ function Sidebar({ view = 'vote', onNavigate = () => {} }) {
 const outline = (sections) => sections.map((section) => [section.title, section.items.map((item) => item.label)]);
 
 describe('menu em blocos', () => {
-  it('curador vê o Content Studio no topo, começando pela votação, e depois Comercial e Time', () => {
+  // Pelo caminho do trabalho (Felipe, 14/12/2026): de onde vem a ideia, o que o
+  // Victor aprova dos bots, o que está em produção e o resultado.
+  it('curador vê o caminho do conteúdo (Ideias, Aprovar, Produção, Resultado) e depois Comercial e Time', () => {
     expect(outline(navSectionsFor(VICTOR))).toEqual([
-      ['Content Studio', ['Votar ideias', 'Minhas Curadorias', 'Desenvolvimento', 'Lead Magnet', 'Transacional', 'Radar Conteúdo YouTube', 'Revisão dos bots', 'Calendário Editorial', 'Métricas', 'Metas', 'Referências']],
+      ['Ideias', ['Votar ideias', 'Minhas Curadorias', 'Radar Conteúdo YouTube']],
+      ['Aprovar', ['Instagram', 'Transacional', 'Fundo de funil', 'Cheat sheet', 'Repositórios da Semana', 'Segundo Cérebro']],
+      ['Produção', ['Lead Magnet', 'Mídia', 'Desenvolvimento', 'Calendário Editorial']],
+      ['Resultado', ['Métricas', 'Metas']],
       ['Comercial', ['Prospecção', 'Leads ICP', 'Kanban']],
       ['Time', ['Tarefas & Notas']],
     ]);
   });
 
-  it('admin vê as telas dele no mesmo bloco e não vê a votação', () => {
+  it('admin vê as telas dele no bloco Ideias e não vê a votação', () => {
     expect(outline(navSectionsFor(FELIPE))).toEqual([
-      ['Content Studio', ['Dashboard', 'Nova ideia', 'Listagem de Ideias', 'Desenvolvimento', 'Lead Magnet', 'Transacional', 'Radar Conteúdo YouTube', 'Revisão dos bots', 'Calendário Editorial', 'Métricas', 'Metas', 'Referências']],
+      ['Ideias', ['Dashboard', 'Nova ideia', 'Listagem de Ideias', 'Radar Conteúdo YouTube']],
+      ['Aprovar', ['Instagram', 'Transacional', 'Fundo de funil', 'Cheat sheet', 'Repositórios da Semana', 'Segundo Cérebro']],
+      ['Produção', ['Lead Magnet', 'Mídia', 'Desenvolvimento', 'Calendário Editorial']],
+      ['Resultado', ['Métricas', 'Metas']],
       ['Comercial', ['Prospecção', 'Leads ICP', 'Kanban']],
       ['Time', ['Tarefas & Notas', 'Dados / Exportar']],
     ]);
@@ -45,7 +53,7 @@ describe('menu em blocos', () => {
     expect(labels).not.toContain('Minhas Curadorias');
     expect(labels).not.toContain('Dashboard');
     expect(labels).not.toContain('Dados / Exportar');
-    expect(labels[0]).toBe('Desenvolvimento');
+    expect(labels[0]).toBe('Radar Conteúdo YouTube');
   });
 
   it('item marcado como escondido sai do menu, e bloco sem item some', () => {
@@ -70,9 +78,9 @@ describe('menu lateral', () => {
     const onNavigate = vi.fn();
     render(<Sidebar view="production" onNavigate={onNavigate} />);
 
-    const studio = screen.getByRole('group', { name: 'Content Studio' });
+    const studio = screen.getByRole('group', { name: 'Aprovar' });
     const commercial = screen.getByRole('group', { name: 'Comercial' });
-    expect(within(studio).getByRole('button', { name: 'Revisão dos bots' })).toBeInTheDocument();
+    expect(within(studio).getByRole('button', { name: 'Instagram' })).toBeInTheDocument();
     expect(within(commercial).getByRole('button', { name: 'Kanban' })).toBeInTheDocument();
     expect(within(studio).queryByRole('button', { name: 'Kanban' })).not.toBeInTheDocument();
 
@@ -102,11 +110,11 @@ describe('blocos recolhíveis', () => {
 
   it('lembra o que ficou recolhido depois de recarregar a página', () => {
     const { unmount } = render(<Sidebar />);
-    fireEvent.click(screen.getByRole('button', { name: 'Content Studio' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Produção' }));
     unmount();
 
     render(<Sidebar />);
-    expect(screen.getByRole('button', { name: 'Content Studio' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Produção' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('button', { name: 'Lead Magnet' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Kanban' })).toBeInTheDocument();
   });
@@ -119,13 +127,16 @@ describe('barra de baixo do celular', () => {
 
     const buttons = screen.getAllByRole('button');
     expect(buttons.map((button) => button.textContent)).toEqual([
-      'Votar', 'Curadorias', 'Dev', 'Lead Magnet', 'Transacional', 'YouTube', 'Revisão bots', 'Agenda', 'Métricas', 'Metas', 'Referências',
+      'Votar', 'Curadorias', 'YouTube',
+      'Instagram', 'Transacional', 'Fundo funil', 'Cheat sheet', 'Repositórios', '2º Cérebro',
+      'Lead Magnet', 'Mídia', 'Dev', 'Agenda',
+      'Métricas', 'Metas',
       'Prospecção', 'Leads', 'Kanban',
       'Tarefas',
       'Trocar',
     ]);
     const groupStarts = buttons.filter((button) => button.classList.contains('starts-group')).map((button) => button.textContent);
-    expect(groupStarts).toEqual(['Prospecção', 'Tarefas', 'Trocar']);
+    expect(groupStarts).toEqual(['Instagram', 'Lead Magnet', 'Métricas', 'Prospecção', 'Tarefas', 'Trocar']);
     expect(screen.getByRole('button', { name: 'Votar' })).toHaveAttribute('aria-current', 'page');
 
     fireEvent.click(screen.getByRole('button', { name: 'Trocar' }));

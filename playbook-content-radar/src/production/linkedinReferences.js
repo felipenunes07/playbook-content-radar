@@ -49,7 +49,8 @@ export function referenceInitials(ref) {
 const COLUMNS = 'id, url, tipo, nome, observacao, ativo, adicionado_por, created_at, foto_url';
 const blank = (value) => (String(value ?? '').trim() || null);
 
-export function createLinkedinReferencesApi(client) {
+/** pagina: 'transacional' (Post LinkedIn) ou 'fundo' (LinkedIn Fundo de Funil); cada bot lê as da sua página. */
+export function createLinkedinReferencesApi(client, pagina = 'transacional') {
   const table = () => client.from('linkedin_references');
   const one = async (query) => {
     const { data, error } = await query.select(COLUMNS).single();
@@ -59,14 +60,14 @@ export function createLinkedinReferencesApi(client) {
   };
   return {
     list: async () => {
-      const { data, error } = await table().select(COLUMNS);
+      const { data, error } = await table().select(COLUMNS).eq('pagina', pagina);
       if (error) throw error;
       return sortReferences(data || []);
     },
     add: async ({ link, nome, observacao, adicionadoPor }) => {
       const parsed = parseLinkedinLink(link);
       if (!parsed) throw new Error('Cole o link do LinkedIn de um perfil (linkedin.com/in/…), de uma empresa ou de um post.');
-      return one(table().insert({ ...parsed, nome: blank(nome), observacao: blank(observacao), adicionado_por: adicionadoPor || null }));
+      return one(table().insert({ ...parsed, nome: blank(nome), observacao: blank(observacao), adicionado_por: adicionadoPor || null, pagina }));
     },
     update: (id, patch) => one(table().update(patch).eq('id', id)),
     /** Pede à função linkedin-ref-photos as fotos que faltam. Devolve { saved }. */

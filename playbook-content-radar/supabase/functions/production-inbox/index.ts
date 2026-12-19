@@ -23,13 +23,15 @@ import {
   type MaterialLink,
 } from '../_shared/productionInbox.ts';
 import { IDEA_BUCKET, parsePublicPost } from '../_shared/ideaInbox.ts';
-import type { IdeaVoteRow, LessonDecisionRow, RewriteRow } from '../_shared/botLessons.ts';
+import type { IdeaVoteRow, LessonDecisionRow, MediaFeedbackRow, RewriteRow } from '../_shared/botLessons.ts';
+import type { MediaFeedRow, MediaRequestRow } from '../_shared/mediaStudio.ts';
 import { botWebhooksFromEnv, notifyBot, REVIEWERS, type RoomDeps, SCHEDULING_BOT } from '../_shared/productionRoom.ts';
 import { IDEA_FEED_COLUMNS, type IdeaFeedRow } from '../_shared/ideaRequests.ts';
 import { REFERENCE_FEED_COLUMNS, type ReferenceFeedRow } from '../_shared/contentReferences.ts';
+import { NEW_IDEA_FEED_COLUMNS, type NewIdeaFeedRow } from '../_shared/newIdeas.ts';
 import type { YoutubeVoteRow } from '../_shared/youtubeInbox.ts';
 
-const ITEM_COLUMNS = 'id, code, content_kind, origin_bot, version, status, updated_at, title, parent_id, attachments';
+const ITEM_COLUMNS = 'id, code, content_kind, origin_bot, version, status, updated_at, title, parent_id, attachments, edited_by, script, caption';
 
 function respond(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -51,8 +53,24 @@ function deps(keys: Array<[string, string]>): InboxDeps {
       if (error) throw error;
       return data as InboxItem | null;
     },
+    async pastTexts(itemId) {
+      const { data, error } = await client.from('content_item_versions').select('snapshot').eq('item_id', itemId);
+      if (error) throw error;
+      return (data ?? []).map((r: { snapshot: Record<string, string | null> | null }) => ({
+        script: r.snapshot?.script ?? null,
+        caption: r.snapshot?.caption ?? null,
+      }));
+    },
     async setCaptionOptions(bot, code, kind, options) {
       const { error } = await client.rpc('inbox_set_caption_options', { p_bot: bot, p_code: code, p_kind: kind, p_options: options });
+      if (error) throw error;
+    },
+    async setFunnelStage(bot, code, kind, stage) {
+      const { error } = await client.rpc('inbox_set_funnel_stage', { p_bot: bot, p_code: code, p_kind: kind, p_stage: stage });
+      if (error) throw error;
+    },
+    async setMeta(bot, code, kind, meta) {
+      const { error } = await client.rpc('inbox_set_meta', { p_bot: bot, p_code: code, p_kind: kind, p_meta: meta });
       if (error) throw error;
     },
     async upsertItem(bot, item) {
@@ -161,10 +179,57 @@ function deps(keys: Array<[string, string]>): InboxDeps {
       if (error) throw error;
       return (data ?? []) as unknown as ReferenceFeedRow[];
     },
+    async newIdeaRequests(since, targetBot, limit) {
+      const { data, error } = await client
+        .from('v_new_idea_feed')
+        .select(NEW_IDEA_FEED_COLUMNS)
+        .eq('target_bot', targetBot)
+        .gt('created_at', since)
+        .order('created_at', { ascending: true })
+        .order('request_id', { ascending: true })
+        .limit(limit);
+      if (error) throw error;
+      return (data ?? []) as unknown as NewIdeaFeedRow[];
+    },
+    async mediaRequests(since, targetBot, limit) {
+      const { data, error } = await client
+        .from('v_media_request_feed')
+        .select('request_id, created_at, target_bot, note, requested_by, delivered, item_id, code, content_kind, origin_bot, title, caption, script, attachments, cover_path')
+        .eq('target_bot', targetBot)
+        .gt('created_at', since)
+        .order('created_at', { ascending: true })
+        .order('request_id', { ascending: true })
+        .limit(limit);
+      if (error) throw error;
+      return (data ?? []) as unknown as MediaFeedRow[];
+    },
+    media: {
+      async getRequest(id) {
+        const { data, error } = await client.from('content_media_requests').select('id, target_bot').eq('id', id).maybeSingle();
+        if (error) throw error;
+        return data;
+      },
+      async createSignedUploadUrl(path) {
+        const { data, error } = await storage.createSignedUploadUrl(path);
+        if (error || !data) throw new Error(`Não foi possível criar o link de upload: ${error?.message ?? 'sem resposta'}`);
+        return { signedUrl: data.signedUrl, token: data.token };
+      },
+      async statObject(path) {
+        const { data, error } = await storage.info(path);
+        if (error || !data) return null;
+        return { size: Number(data.size ?? 0), mime: data.contentType ?? null };
+      },
+      async deliver(bot, requestId, files, note) {
+        const { data, error } = await client.rpc('inbox_deliver_media', { p_bot: bot, p_request_id: requestId, p_files: files, p_note: note }).single();
+        if (error) throw error;
+        return data as MediaRequestRow;
+      },
+      uuid: () => crypto.randomUUID(),
+    },
     async listApproved(limit) {
       const { data, error } = await client
         .from('content_production_items')
-        .select('id, code, content_kind, origin_bot, title, platform, caption, publish_date, version, attachments, cover_path')
+        .select('id, code, content_kind, origin_bot, title, platform, caption, publish_date, publish_time, version, attachments, cover_path')
         .eq('status', 'Aprovado')
         .not('code', 'is', null)
         .neq('content_kind', 'roteiro')
@@ -241,6 +306,18 @@ function deps(keys: Array<[string, string]>): InboxDeps {
       },
     },
     lessons: {
+      async mediaFeedback(makerBot, since, limit) {
+        let query = client.from('content_media_feedback')
+          .select('path, maker_bot, verdict, comment, reviewer, updated_at, item:content_production_items(code, content_kind, title)')
+          .gt('updated_at', since).order('updated_at', { ascending: false }).limit(limit);
+        if (makerBot) query = query.eq('maker_bot', makerBot);
+        const { data, error } = await query;
+        if (error) throw error;
+        return (data ?? []).map((r) => {
+          const item = (Array.isArray(r.item) ? r.item[0] : r.item) as { code?: string; content_kind?: string; title?: string } | null;
+          return { ...r, code: item?.code ?? null, content_kind: item?.content_kind ?? null, title: item?.title ?? null };
+        }) as MediaFeedbackRow[];
+      },
       async decisions(since, originBot, limit) {
         let query = client
           .from('v_content_review_feed')

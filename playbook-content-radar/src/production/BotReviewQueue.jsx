@@ -5,24 +5,29 @@
 // precisa estar em BOT_REVIEWERS (src/teamConfig.js).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, AlignLeft, ArrowRightCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock3,
+  AlertTriangle, AlignLeft, ArrowRightCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, ClipboardList, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  Bell, BellRing, Bookmark, Bot, Copy, Download, Globe2, MessageSquare, Repeat2, ThumbsUp, Gift, Hand, Lightbulb, Maximize2, MapPin, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, User, X, XCircle,
+  Bell, BellRing, Bookmark, Bot, Copy, Download, Globe2, MessageSquare, Repeat2, ThumbsUp, Gift, Hand, Maximize2, Plus, MapPin, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, User, X, XCircle,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
 import {
-  DECIDABLE_STATUSES, DECISION_LABELS, EDIT_QUEUE, MATERIAL_QUEUE, NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MIMES, formatVideoTime, materialTrack, phaseHint, wordDiff, parseVideoTime, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
+  airLabel, airSlot, monthGrid, DECIDABLE_STATUSES, DECISION_LABELS, EDIT_QUEUE, MATERIAL_QUEUE, NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MIMES, formatVideoTime, materialTrack, phaseHint, wordDiff, parseVideoTime, RECORDING_QUEUE, suggestApproveAfterEdit, KIND_LABELS, QUEUE_STATUS, REVIEW_STATUSES, STATUS_TONE,
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
-  isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, versionDiff, versionMedia, waitingNotice,
+  isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, tabLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
-  returnedLabel, revisionNotice, LINKEDIN_KIND, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment,
+  returnedLabel, RETURNED_QUEUE, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, onePagerFiles, REPOS_BOT, SECOND_BRAIN_BOT, FUNNEL_STAGES, stageLabel, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, MEDIA_MAKERS, askImagesComment, askGifComment, gifComment,
 } from './botReview.js';
+import DownloadButton from './DownloadButton.jsx';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
-import ReferenceForm from '../references/ReferenceForm.jsx';
 import LinkedinIcon from '../LinkedinIcon.jsx';
 import LinkedinReferences from './LinkedinReferences.jsx';
+import NewIdeaPanel, { NEW_IDEA_TARGETS, useIdeaSavedCount } from './NewIdeaPanel.jsx';
+import PublishScheduler, { publishableKind } from './PublishScheduler.jsx';
+import MarkPublished, { canMarkPublished } from './MarkPublished.jsx';
+import { MediaRequests } from './MediaStudio.jsx';
+import VideoSchedule, { schedulesVideo } from './VideoSchedule.jsx';
 import victorPhoto from '../assets/victor.png';
 
 const KIND_ICON = {
@@ -33,6 +38,8 @@ const KIND_ICON = {
   post_tweet: FileText,
   video_longo: PlayCircle,
   post_linkedin: LinkedinIcon,
+  post_linkedin_fundo: LinkedinIcon,
+  cheat_sheet: ClipboardList,
 };
 
 const STATUS_ICON = {
@@ -59,13 +66,24 @@ function mediaHint(card) {
 }
 
 // Andamento que o bot marcou na versão atual. Bloqueado chama atenção.
-function ProgressBadge({ progress }) {
-  if (!progress) return null;
+function ProgressBadge({ progress, status }) {
+  // Com o bot e sem andamento marcado: o pedido está na fila dele.
+  if (!progress) return status === 'Ajustar' ? <span className="brq-progress is-fila">Na fila do bot</span> : null;
+  const blocked = progress.status === 'bloqueado';
+  // Agendado ou publicado: andamento antigo não diz mais nada. Só trava aparece.
+  if (!blocked && ['Agendado', 'Published'].includes(status)) return null;
   return (
     <span className={`brq-progress is-${progress.status}`} title={progress.message || undefined}>
-      {progress.status === 'bloqueado' && <AlertTriangle size={11} />} {PROGRESS_LABELS[progress.status] || progress.status}
+      {blocked && <AlertTriangle size={11} />} {blocked && progress.bot ? `${progress.bot} travou` : PROGRESS_LABELS[progress.status] || progress.status}
+      {blocked && progress.message ? <span className="brq-progress-why">: {progress.message}</span> : null}
     </span>
   );
+}
+
+// Agendado: quando vai ao ar, no lugar do "sem data".
+function AirLine({ card }) {
+  const when = card.status === 'Agendado' ? airLabel(card) : null;
+  return when ? <span className="brq-air"><CalendarDays size={12} /> Vai ao ar {when}</span> : null;
 }
 
 // Roteiro e vídeo editado são um conteúdo só: a faixa mostra a etapa
@@ -157,6 +175,12 @@ function ScriptCover({ card }) {
   );
 }
 
+// Etapa do funil que o bot marcou (página Segundo Cérebro). Sem etapa, nada.
+function StageTag({ stage }) {
+  const label = stageLabel(stage);
+  return label ? <span className={`brq-stage-tag is-${stage}`}>{label} de funil</span> : null;
+}
+
 // showStatus: só na aba Todos; numa aba de status todos os itens teriam o mesmo rótulo.
 function BotCard({ card, selected, onOpen, showStatus }) {
   const Icon = KIND_ICON[card.content_kind] || FileText;
@@ -167,10 +191,10 @@ function BotCard({ card, selected, onOpen, showStatus }) {
           : botAvatar(card.origin_bot) ? <img className="is-bot" src={botAvatar(card.origin_bot)} alt="" /> : <Icon size={18} />}
       </span>
       <span className="ipw-work-copy">
-        <span className="ipw-work-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)}</span><CreatorChip creator={card.creator} />{showStatus && <StatusText status={card.status} />}</span>
+        <span className="ipw-work-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)}</span><CreatorChip creator={card.creator} /><StageTag stage={card.funnel_stage} />{showStatus && <StatusText status={card.status} />}</span>
         <strong>{card.title}</strong>
         <Journey journey={card.journey} status={card.status} materialReady={card.material_ready} />
-        {card.content_kind === LINKEDIN_KIND ? (
+        {isLinkedinKind(card.content_kind) ? (
           <small className="brq-card-hook">{(card.excerpt || '').split('\n')[0] || `v${card.version}`}</small>
         ) : (
         <small>
@@ -178,8 +202,9 @@ function BotCard({ card, selected, onOpen, showStatus }) {
           {card.review_count > 0 && ` · ${card.review_count} ${card.review_count === 1 ? 'revisão' : 'revisões'}`}
         </small>
         )}
+        <AirLine card={card} />
         <ReturnedBadge card={card} />
-        <ProgressBadge progress={card.progress} />
+        <ProgressBadge progress={card.progress} status={card.status} />
       </span>
       <ChevronRight size={16} className="ipw-chevron" />
     </button>
@@ -194,22 +219,75 @@ function GridCard({ card, onOpen }) {
   return (
     <li>
       <button type="button" className="brq-grid-card" onClick={() => onOpen(card.id)}>
-        <span className={`brq-grid-cover ${card.cover_url ? 'has-image' : card.excerpt ? 'has-text' : ''}`}>
+        <span className={`brq-grid-cover ${card.cover_url ? 'has-image' : card.excerpt ? 'has-text' : ''}${card.content_kind === 'video_longo' ? ' is-wide' : ''}`}>
           {card.cover_url ? <img src={card.cover_url} alt={`Capa de ${card.title}`} loading="lazy" />
             : card.excerpt ? <ScriptCover card={card} />
               : <Icon size={26} />}
           {hasMedia && <span className="brq-grid-badge">{mediaHint(card)}</span>}
         </span>
         <span className="brq-grid-body">
-          <span className="brq-grid-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)} · v{card.version}</span><CreatorChip creator={card.creator} /></span>
+          <span className="brq-grid-meta"><span>{card.code ? `${card.code} · ` : ''}{kindLabel(card.content_kind)} · v{card.version}</span><CreatorChip creator={card.creator} /><StageTag stage={card.funnel_stage} /></span>
           <strong>{card.title}</strong>
           <Journey journey={card.journey} status={card.status} materialReady={card.material_ready} />
           <span className="brq-grid-foot"><span className="brq-grid-bot"><BotAvatar name={card.origin_bot} size={18} /><span>{card.origin_bot}</span></span><StatusText status={card.status} /></span>
+          <AirLine card={card} />
           <ReturnedBadge card={card} />
-          <ProgressBadge progress={card.progress} />
+          <ProgressBadge progress={card.progress} status={card.status} />
         </span>
       </button>
     </li>
+  );
+}
+
+// Agendado em calendário: cada post no dia em que vai ao ar (Brasília).
+const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const WEEKDAYS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
+
+function ScheduleCalendar({ items, onOpen }) {
+  const placed = items.map((c) => ({ card: c, slot: airSlot(c) }));
+  const byDay = {};
+  for (const p of placed) if (p.slot) (byDay[p.slot.day] ||= []).push(p);
+  for (const list of Object.values(byDay)) list.sort((a, b) => (a.slot.time || '').localeCompare(b.slot.time || ''));
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  const first = Object.keys(byDay).filter((d) => d >= today).sort()[0] || today;
+  const [month, setMonth] = useState(() => ({ y: Number(first.slice(0, 4)), m: Number(first.slice(5, 7)) - 1 }));
+  const move = (delta) => setMonth(({ y, m }) => ({ y: m + delta < 0 ? y - 1 : m + delta > 11 ? y + 1 : y, m: (m + delta + 12) % 12 }));
+  const title = `${MONTHS[month.m]} de ${month.y}`;
+  const heading = title[0].toUpperCase() + title.slice(1);
+  const undated = placed.filter((p) => !p.slot);
+  return (
+    <div className="brq-cal">
+      <div className="brq-cal-head">
+        <button type="button" className="brq-cal-nav" onClick={() => move(-1)} aria-label="Mês anterior"><ChevronLeft size={16} /></button>
+        <strong>{heading}</strong>
+        <button type="button" className="brq-cal-nav" onClick={() => move(1)} aria-label="Próximo mês"><ChevronRight size={16} /></button>
+      </div>
+      <div className="brq-cal-grid" role="grid" aria-label={`Calendário de ${title}`}>
+        <div className="brq-cal-week is-head" role="row">
+          {WEEKDAYS.map((w) => <span key={w} role="columnheader">{w}</span>)}
+        </div>
+        {monthGrid(month.y, month.m).map((week, i) => (
+          <div className="brq-cal-week" role="row" key={i}>
+            {week.map((day, j) => (day ? (
+              <div key={day} role="gridcell" aria-label={`${Number(day.slice(8))} de ${MONTHS[month.m]}`}
+                className={`brq-cal-day${day === today ? ' is-today' : ''}${day < today ? ' is-past' : ''}`}>
+                <span className="brq-cal-num">{Number(day.slice(8))}</span>
+                {(byDay[day] || []).map(({ card, slot }) => (
+                  <button type="button" key={card.id} className="brq-cal-post" onClick={() => onOpen(card.id)}
+                    aria-label={`${card.code || ''} ${card.title} ${slot.time || ''}`.trim()} title={card.title}>
+                    {card.cover_url ? <img src={card.cover_url} alt="" /> : <span className="brq-cal-post-ph" />}
+                    <span className="brq-cal-post-text"><strong>{slot.time || 'sem hora'}</strong><small>{card.code} · {card.title}</small></span>
+                  </button>
+                ))}
+              </div>
+            ) : <div key={`v${j}`} role="gridcell" aria-label="" className="brq-cal-day is-out" />))}
+          </div>
+        ))}
+      </div>
+      {undated.length > 0 && (
+        <p className="brq-cal-undated">Sem dia: {undated.map((p) => <button type="button" key={p.card.id} className="brq-mat-link-btn" onClick={() => onOpen(p.card.id)}>{p.card.code || p.card.title}</button>)}</p>
+      )}
+    </div>
   );
 }
 
@@ -259,6 +337,7 @@ function Lightbox({ images, start, onClose }) {
     <div className="brq-lightbox" role="dialog" aria-modal="true" aria-label={label}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <button type="button" className="brq-lightbox-close" onClick={onClose} aria-label="Fechar imagem"><X size={20} /></button>
+      <span className="brq-lightbox-download"><DownloadButton file={img} /></span>
       {total > 1 && <button type="button" className="brq-lightbox-nav is-prev" onClick={() => setIndex(index - 1)} disabled={index === 0} aria-label="Imagem anterior"><ChevronLeft size={24} /></button>}
       <figure>
         {src ? <img src={src} alt={label} /> : <Missing />}
@@ -304,6 +383,7 @@ export function Carousel({ images }) {
                   <span className="brq-slide-zoom-hint" aria-hidden="true"><Maximize2 size={14} /></span>
                 </button>
               ) : <Missing />}
+              {src && <DownloadButton file={img} compact className="dlb-over" label={`Baixar a imagem ${i + 1}`} />}
               {img.role === 'cover' && <span className="brq-slide-tag" data-testid="cover-tag"><Check size={12} /> Capa</span>}
               {img.role === 'cover_suggestion' && <span className="brq-slide-tag is-suggestion" data-testid="cover-tag">Sugestão · escolha a capa embaixo</span>}
             </figure>
@@ -327,10 +407,12 @@ export function Carousel({ images }) {
 function VideoPlayer({ attachment, compact = false, poster = null }) {
   const src = mediaSrc(attachment);
   if (!src) return <Missing />;
-  return (
+  const video = (
     <video className={`brq-video ${compact ? 'is-compact' : ''}`} src={src} controls playsInline preload={compact ? 'none' : 'metadata'}
       poster={poster || undefined} data-testid="bot-video" />
   );
+  if (compact) return video;
+  return <div className="brq-video-wrap">{video}<DownloadButton file={attachment} /></div>;
 }
 
 function LinkEmbed({ attachment, kind, title }) {
@@ -362,6 +444,44 @@ function DocumentPreview({ documents }) {
               {src && <a href={src} target="_blank" rel="noreferrer noopener"><ExternalLink size={13} /> Abrir o PDF</a>}
             </div>
           </div>
+        );
+      })}
+    </section>
+  );
+}
+
+// Cheat sheet: o one-pager inteiro (PDF na altura de uma página A4, imagem sem
+// corte), cada arquivo com Baixar. É o que o Victor imprime e rabisca.
+function OnePagerPreview({ attachments, code }) {
+  const files = onePagerFiles(attachments, code);
+  if (!files.length) return <Notice tone="warn">O bot ainda não enviou o arquivo.</Notice>;
+  const count = (type) => files.filter((f) => f.type === type).length;
+  const nth = (f) => (count(f.type) > 1 ? ` ${files.filter((g) => g.type === f.type).indexOf(f) + 1}` : '');
+  return (
+    <section className="csh-preview" aria-label="One-pager">
+      {files.map((f, i) => {
+        if (f.type === 'link') {
+          return (
+            <a key={f.src} className="csh-link" href={f.src} target="_blank" rel="noreferrer noopener">
+              <Link2 size={14} /> Abrir o arquivo em {f.label} <ExternalLink size={12} />
+            </a>
+          );
+        }
+        const size = fileSizeLabel(f.a.size);
+        const name = f.type === 'pdf' ? `o PDF${nth(f)}` : `a imagem${nth(f)}`;
+        return (
+          <figure key={f.a.path || f.src || i} className={`csh-file is-${f.type}`}>
+            {f.type === 'pdf'
+              ? <iframe src={`${f.src}#view=FitH&navpanes=0`} title={`PDF do one-pager${nth(f)}`} loading="lazy" />
+              : <img src={f.src} alt={`Imagem do one-pager${nth(f)}`} loading="lazy" />}
+            <figcaption className="csh-file-bar">
+              <span className="csh-pill">{f.type === 'pdf' ? <FileText size={12} /> : <ImageIcon size={12} />} {f.label}{nth(f)}{size && <small>{size}</small>}</span>
+              <span className="csh-file-actions">
+                <a href={f.src} target="_blank" rel="noreferrer noopener"><ExternalLink size={13} /> Abrir</a>
+                {f.href && <a className="lft-btn is-primary" href={f.href} download target="_blank" rel="noreferrer"><Download size={14} /> Baixar {name}</a>}
+              </span>
+            </figcaption>
+          </figure>
         );
       })}
     </section>
@@ -572,7 +692,8 @@ function CoverCompare({ options, chosen, onPick, onClose, what = 'capa' }) {
             const src = mediaSrc(opt);
             const isOn = i === chosen;
             return (
-              <button type="button" key={opt.path || i} className={`brq-compare-card ${isOn ? 'is-selected' : ''}`}
+              <span key={opt.path || i} className="brq-dl-cell">
+              <button type="button" className={`brq-compare-card ${isOn ? 'is-selected' : ''}`}
                 onClick={() => onPick(opt.path)} aria-label={`Usar a opção ${i + 1} como ${what}`} aria-pressed={isOn}>
                 <span className="brq-compare-img">{src ? <img src={src} alt="" /> : <Missing label="Imagem indisponível" />}</span>
                 <span className="brq-compare-foot">
@@ -580,6 +701,8 @@ function CoverCompare({ options, chosen, onPick, onClose, what = 'capa' }) {
                   <span className="brq-compare-cta">{isOn ? <><Check size={14} /> Escolhida</> : 'Usar esta'}</span>
                 </span>
               </button>
+              {src && <DownloadButton file={opt} compact className="dlb-over" label={`Baixar a opção ${i + 1} grande`} />}
+              </span>
             );
           })}
         </div>
@@ -591,20 +714,22 @@ function CoverCompare({ options, chosen, onPick, onClose, what = 'capa' }) {
 // Capa: miniaturas embaixo da prévia (pedido do Felipe em 07/12: o conteúdo
 // vem primeiro). Um clique escolhe; a escolhida vira o card 1 do carrossel ou a
 // imagem do Reels antes do play. "Ver todas" abre as opções grandes lado a lado.
-export function CoverPicker({ options, selected, onSelect, disabled, what = 'capa', children = null }) {
+export function CoverPicker({ options, selected, onSelect, disabled, what = 'capa', children = null, tools = null }) {
   const [comparing, setComparing] = useState(false);
   const closeCompare = useCallback(() => setComparing(false), []);
   if (!options.length) return null;
   const chosen = options.findIndex((o) => o.path === selected);
   const total = options.length;
+  const name = what === 'capa' ? 'Capa' : what === 'imagem' ? 'Imagem' : 'Estilo';
   return (
-    <section className={`brq-cover${what === 'capa' ? '' : ' is-style'}`} aria-label={what === 'capa' ? 'Capa do post' : 'Estilo do post'}>
+    <section className={`brq-cover${what === 'capa' ? '' : ' is-style'}`} aria-label={`${name} do post`}>
       <div className="brq-cover-head">
         <div className="brq-cover-title">
-          <strong><ImageIcon size={14} /> {what === 'capa' ? 'Capa' : 'Estilo'}</strong>
+          <strong><ImageIcon size={14} /> {name}</strong>
           <span className={chosen >= 0 ? 'is-chosen' : 'is-pending'}>{chosen >= 0 ? `Opção ${chosen + 1} de ${total}` : `Escolha uma das ${total} opções`}</span>
         </div>
         <div className="brq-cover-tools">
+          {tools}
           {chosen >= 0 && <button type="button" className="brq-cover-link" onClick={() => onSelect(null)} disabled={disabled}>Desfazer escolha</button>}
           <button type="button" className="brq-cover-link" onClick={() => setComparing(true)} disabled={disabled}><LayoutGrid size={14} /> Ver todas</button>
         </div>
@@ -614,11 +739,14 @@ export function CoverPicker({ options, selected, onSelect, disabled, what = 'cap
           const src = mediaSrc(o);
           const on = i === chosen;
           return (
-            <button type="button" key={o.path || i} className={`brq-cover-thumb ${on ? 'is-chosen' : ''}`} aria-pressed={on}
-              aria-label={`Usar a opção ${i + 1} como ${what}`} onClick={() => onSelect(o.path)} disabled={disabled}>
-              {src ? <img src={src} alt="" loading="lazy" /> : <Missing label="Sem imagem" />}
-              <span className="brq-cover-num" aria-hidden="true">{on ? <Check size={12} /> : i + 1}</span>
-            </button>
+            <span key={o.path || i} className="brq-dl-cell">
+              <button type="button" className={`brq-cover-thumb ${on ? 'is-chosen' : ''}`} aria-pressed={on}
+                aria-label={`Usar a opção ${i + 1} como ${what}`} onClick={() => onSelect(o.path)} disabled={disabled}>
+                {src ? <img src={src} alt="" loading="lazy" /> : <Missing label="Sem imagem" />}
+                <span className="brq-cover-num" aria-hidden="true">{on ? <Check size={12} /> : i + 1}</span>
+              </button>
+              {src && <DownloadButton file={o} compact className="dlb-over" label={`Baixar a opção ${i + 1}`} />}
+            </span>
           );
         })}
       </div>
@@ -1089,12 +1217,12 @@ function LinkList({ title, items, render }) {
 }
 
 // Carrossel e post tweet não têm roteiro, só legenda.
-const NO_SCRIPT_KINDS = ['carrossel', 'post_tweet', LINKEDIN_KIND];
+const NO_SCRIPT_KINDS = ['carrossel', 'post_tweet', LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND];
 
 // Post do LinkedIn: a prévia como o post aparece no feed (foto, nome, a copy
 // cortada no "…mais" do LinkedIn e o GIF), para o Victor julgar o gancho como
 // quem rola o feed.
-function LinkedinFeedPost({ text, media, expanded = false, label = 'Como fica no LinkedIn', pins = [], onPin = null }) {
+function LinkedinFeedPost({ text, media, expanded = false, label = 'Como fica no LinkedIn', pins = [], onPin = null, mediaName = 'GIF' }) {
   const [open, setOpen] = useState(expanded);
   const { head, folded } = feedFold(text);
   const image = media.find((a) => a.kind === 'image');
@@ -1118,9 +1246,9 @@ function LinkedinFeedPost({ text, media, expanded = false, label = 'Como fica no
         </p>
       ) : <p className="lfp-text is-empty">O bot não mandou a copy.</p>}
       {image && (
-        <button type="button" className={`lfp-media${onPin ? ' is-pinning' : ''}`} aria-label={onPin ? 'Marcar um ponto na imagem' : 'Ver o GIF grande'}
+        <button type="button" className={`lfp-media${onPin ? ' is-pinning' : ''}`} aria-label={onPin ? 'Marcar um ponto na imagem' : `Ver ${mediaName === 'GIF' ? 'o GIF' : `a ${mediaName}`} grande`}
           onClick={(e) => (onPin ? onPin(pinPoint(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY)) : setZoom(true))}>
-          <img src={mediaSrc(image)} alt="GIF do post" />
+          <img src={mediaSrc(image)} alt={`${mediaName === 'GIF' ? 'GIF' : 'Imagem'} do post`} />
           {onPin && <span className="lfp-pin-hint" aria-hidden="true">Clique onde você quer mudar</span>}
           {pins.map((p, i) => <span key={i} className="lfp-pin" style={{ left: `${p.x}%`, top: `${p.y}%` }} aria-hidden="true">{i + 1}</span>)}
         </button>
@@ -1135,6 +1263,7 @@ function LinkedinFeedPost({ text, media, expanded = false, label = 'Como fica no
       {zoom && image && (
         <GridModal title="GIF do post" onClose={() => setZoom(false)}>
           <img className="lfp-zoom" src={mediaSrc(image)} alt="GIF do post em tamanho grande" />
+          <div className="lfp-zoom-actions"><DownloadButton file={image} /></div>
         </GridModal>
       )}
     </section>
@@ -1237,6 +1366,157 @@ function LinkedinTools({ item, media, canEdit, onEdit }) {
   );
 }
 
+// ─── fundo de funil ─────────────────────────────────────────────────────────
+// Post de fundo de funil: a copy vem primeiro (o bot manda de 2 a 4 variações),
+// a referência é um post de LinkedIn e o que conta depois é quantas conversas abriu.
+
+const RESULT_STATUSES = ['Aprovado', 'Agendado', 'Published'];
+const MAX_CONVERSATIONS = 10_000;
+const funnelOptions = (item) => (Array.isArray(item?.caption_options) ? item.caption_options : [])
+  .filter((t) => typeof t === 'string' && t.trim());
+
+// Ângulo, modelo de copy e tipo de pedido, como o bot mandou em `meta`.
+export function FunnelChips({ meta }) {
+  const m = meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : {};
+  const chips = [['Ângulo', m.angulo], ['Modelo de copy', m.modelo], ['Pedido', m.pedido]]
+    .filter(([, v]) => typeof v === 'string' && v.trim());
+  if (!chips.length) return null;
+  return (
+    <ul className="fnl-chips" aria-label="Sobre o post">
+      {chips.map(([k, v]) => <li key={k}><span>{k}</span><strong>{v}</strong></li>)}
+    </ul>
+  );
+}
+
+// As variações de copy em abas. "Escolher esta" vira a copy do post (versão nova).
+export function FunnelCopyOptions({ options, caption, canChoose, saving, onChoose, onEdit }) {
+  const current = options.findIndex((t) => t.trim() === String(caption ?? '').trim());
+  const [shown, setShown] = useState(current >= 0 ? current : 0);
+  useEffect(() => { if (current >= 0) setShown(current); }, [current]);
+  if (options.length < 2) return null;
+  const at = Math.min(shown, options.length - 1);
+  const isCurrent = at === current;
+  return (
+    <section className="fnl-copy" aria-label="Variações de copy">
+      <header className="fnl-copy-head">
+        <strong>Copy · {options.length} variações</strong>
+        <span>{current >= 0 ? `No post: opção ${current + 1}` : 'Nenhuma escolhida: a copy foi editada'}</span>
+      </header>
+      <div className="fnl-copy-tabs" role="tablist" aria-label="Variações">
+        {options.map((_, i) => (
+          <button type="button" role="tab" key={i} aria-selected={i === at} className={i === at ? 'is-on' : ''} onClick={() => setShown(i)}>
+            Opção {i + 1}{i === current && <span className="fnl-copy-mark"><Check size={11} aria-hidden="true" /> no post</span>}
+          </button>
+        ))}
+      </div>
+      <div className="fnl-copy-text" role="tabpanel" aria-label={`Opção ${at + 1}`}>{options[at]}</div>
+      <footer className="fnl-copy-actions">
+        <small>{options[at].length.toLocaleString('pt-BR')} caracteres · {feedFold(options[at]).folded ? 'corta no …mais' : 'aparece inteira no feed'}</small>
+        {canChoose && (isCurrent ? (
+          <button type="button" className="lft-btn" onClick={onEdit} disabled={saving}><PenLine size={14} /> Editar esta</button>
+        ) : (
+          <button type="button" className="lft-btn is-primary" onClick={() => onChoose(options[at], at + 1)} disabled={saving}>
+            {saving ? <Loader2 size={14} className="brq-spin" /> : <Check size={14} />} Escolher esta
+          </button>
+        ))}
+      </footer>
+    </section>
+  );
+}
+
+// A referência do post: outro post de LinkedIn (autor, data, modelo e trecho).
+export function FunnelReference({ items }) {
+  const list = (Array.isArray(items) ? items : []).filter((l) => safeHref(l?.url));
+  if (!list.length) return null;
+  return (
+    <section className="fnl-ref" aria-label="Referência">
+      <h3><LinkedinIcon size={13} /> Referência · Post de LinkedIn</h3>
+      {list.map((l, i) => <FunnelReferenceItem key={safeHref(l.url) + i} link={l} />)}
+    </section>
+  );
+}
+
+function FunnelReferenceItem({ link }) {
+  const [open, setOpen] = useState(false);
+  const href = safeHref(link.url);
+  const handle = typeof link.creator === 'string' && link.creator.trim() ? `@${link.creator.trim().replace(/^@/, '')}` : null;
+  const who = (typeof link.author === 'string' && link.author.trim()) || link.creator_nome || handle || 'Autor não informado';
+  const excerpt = typeof link.excerpt === 'string' ? link.excerpt.trim() : '';
+  const { head, folded } = feedFold(excerpt);
+  return (
+    <article className="fnl-ref-card">
+      <header>
+        <strong>{who}</strong>
+        <small>{[who !== handle && handle, link.posted_at ? `postado em ${formatDay(link.posted_at)}` : 'data não informada'].filter(Boolean).join(' · ')}</small>
+      </header>
+      {link.model && <span className="fnl-ref-model">Modelo: {link.model}</span>}
+      {excerpt && (
+        <p className="fnl-ref-text">
+          {open || !folded ? excerpt : head}
+          {folded && <>{' '}<button type="button" onClick={() => setOpen((o) => !o)}>{open ? 'ver menos' : '…mais'}</button></>}
+        </p>
+      )}
+      <a className="brq-ref-link" href={href} target="_blank" rel="noreferrer noopener"><ExternalLink size={12} /> Abrir o post no LinkedIn</a>
+    </article>
+  );
+}
+
+// Depois de aprovado: quantas conversas (DM, reunião, diagnóstico) o post abriu e o link publicado.
+export function FunnelResult({ item, currentUser, api, onSaved }) {
+  const [count, setCount] = useState(item.conversations_opened ?? '');
+  const [url, setUrl] = useState(item.published_url ?? '');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  useEffect(() => { setCount(item.conversations_opened ?? ''); setUrl(item.published_url ?? ''); }, [item.id, item.conversations_opened, item.published_url]);
+  if (!RESULT_STATUSES.includes(item.status)) return null;
+  const canEdit = Boolean(api?.setResult) && canReview(currentUser);
+  const save = async (e) => {
+    e.preventDefault();
+    const text = String(count).trim();
+    const n = text === '' ? null : Number(text);
+    if (n !== null && (!Number.isInteger(n) || n < 0 || n > MAX_CONVERSATIONS)) {
+      setMsg({ tone: 'error', text: `Conversas: um número inteiro de 0 a ${MAX_CONVERSATIONS.toLocaleString('pt-BR')}.` });
+      return;
+    }
+    const link = url.trim();
+    if (link && !/^https:\/\/\S+$/.test(link)) { setMsg({ tone: 'error', text: 'O link precisa começar com https://.' }); return; }
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api.setResult({ id: item.id, reviewer: currentUser, conversations_opened: n, published_url: link || null });
+      setMsg({ tone: 'ok', text: 'Resultado salvo.' });
+      onSaved?.();
+    } catch (err) {
+      setMsg({ tone: 'error', text: err?.message || 'Não consegui salvar o resultado. Tente de novo.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const published = safeHref(item.published_url);
+  return (
+    <section className="lft fnl-result" aria-label="Resultado">
+      <h3>Resultado</h3>
+      {canEdit ? (
+        <form onSubmit={save} className="fnl-result-form" noValidate>
+          <label>Conversas abertas<small>DMs, reuniões ou diagnósticos que vieram do post</small>
+            <input type="number" min="0" max={MAX_CONVERSATIONS} step="1" inputMode="numeric" value={count} onChange={(e) => setCount(e.target.value)} placeholder="0" />
+          </label>
+          <label>Link do post publicado
+            <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.linkedin.com/feed/update/…" />
+          </label>
+          <button type="submit" className="lft-btn is-primary" disabled={busy}>{busy ? <Loader2 size={14} className="brq-spin" /> : <Save size={14} />} Salvar resultado</button>
+        </form>
+      ) : (
+        <ul className="lft-facts">
+          <li><span>Conversas abertas</span><strong>{item.conversations_opened ?? 'ainda não informado'}</strong></li>
+        </ul>
+      )}
+      {published && !canEdit && <a className="brq-ref-link" href={published} target="_blank" rel="noreferrer noopener"><ExternalLink size={12} /> Ver o post publicado</a>}
+      {msg && <p className={`fnl-result-msg is-${msg.tone}`} role={msg.tone === 'error' ? 'alert' : 'status'}>{msg.text}</p>}
+    </section>
+  );
+}
+
 // Post do LinkedIn: o Victor baixa o GIF (ou a imagem) para postar.
 function DownloadMedia({ media, code }) {
   const files = media.filter((a) => a.kind === 'image' || a.kind === 'video').map((a) => ({ a, href: downloadHref(a, code) })).filter((f) => f.href);
@@ -1329,9 +1609,11 @@ function TextBlocks({ item, currentUser, draft, setDraft, saving, notice, onStar
   const noScript = captionOnly || (NO_SCRIPT_KINDS.includes(item.content_kind) && !item.script);
   const all = [
     { key: 'script', label: 'Roteiro', icon: FileText, empty: 'Sem roteiro.' },
-    item.content_kind === LINKEDIN_KIND
+    isLinkedinKind(item.content_kind)
       ? { key: 'caption', label: 'Copy do post', icon: AlignLeft, empty: 'O bot não mandou a copy.' }
-      : { key: 'caption', label: 'Legenda', icon: AlignLeft, empty: 'Sem legenda ainda.' },
+      : item.content_kind === CHEAT_SHEET_KIND
+        ? { key: 'caption', label: 'Texto do post', icon: AlignLeft, empty: 'Sem texto ainda.' }
+        : { key: 'caption', label: 'Legenda', icon: AlignLeft, empty: 'Sem legenda ainda.' },
   ].filter((f) => !(f.key === 'script' && noScript));
   const shown = all.filter((f) => item[f.key] || (!blocked && (f.key === 'caption' ? item.content_kind !== 'roteiro' : true)));
   const editing = all.filter((f) => f.key !== 'caption' || item.content_kind !== 'roteiro' || item.caption || draft?.caption);
@@ -1344,7 +1626,7 @@ function TextBlocks({ item, currentUser, draft, setDraft, saving, notice, onStar
           <section key={f.key} className="ipw-angle-block brq-text-block">
             <div className="brq-text-head">
               <span><f.icon size={12} /> {f.label}</span>
-              {text && f.key === 'caption' && item.content_kind === LINKEDIN_KIND && <CopyTextButton text={text} />}
+              {text && f.key === 'caption' && isLinkedinKind(item.content_kind) && <CopyTextButton text={text} />}
               {!blocked && (
                 <button type="button" className="brq-edit-start" onClick={() => onStart(f.key)}
                   aria-label={`${text ? 'Editar' : 'Adicionar'} ${f.label.toLowerCase()}`}>
@@ -1380,7 +1662,7 @@ function DecisionPanel({ item, currentUser, comment, setComment, busy, editing, 
       <div className="brq-decision-label">
         <label htmlFor="brq-comment">Comentário para o bot</label>
         <small>{editing ? 'Salve ou cancele a edição do texto antes de decidir' : <>Decidindo como <strong>{currentUser}</strong> · versão {item.version}</>}</small>
-        {needsCover && <p className="brq-cover-hint" data-testid="cover-hint"><ImageIcon size={13} /> {item.content_kind === LINKEDIN_KIND ? 'Escolha o estilo para aprovar. Para o bot fazer o GIF num deles, escolha e peça o ajuste.' : 'Escolha a capa para aprovar.'}</p>}
+        {needsCover && <p className="brq-cover-hint" data-testid="cover-hint"><ImageIcon size={13} /> {item.content_kind === LINKEDIN_FUNNEL_KIND ? 'Escolha a imagem para aprovar.' : isLinkedinKind(item.content_kind) ? 'Escolha o estilo para aprovar. Para o bot fazer o GIF num deles, escolha e peça o ajuste.' : 'Escolha a capa para aprovar.'}</p>}
       </div>
       <textarea id="brq-comment" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={5000}
         placeholder={notes ? 'Comentário para reprovar ou aprovar. Os ajustes vão na lista de ajustes da edição.' : 'O que o bot precisa mudar? Obrigatório para pedir ajuste ou reprovar.'} />
@@ -1475,8 +1757,12 @@ function materialHistory(events, progress, scheduleProgress = []) {
       if (e.kind === 'pedido') return { at: e.created_at, who: e.actor, text: 'pediu o material', extra: e.notified === false ? notReached(e) : null };
       if (e.kind === 'ajuste') return { at: e.created_at, who: e.actor, text: 'pediu correção', quote: e.comment, extra: e.notified === false ? notReached(e) : null };
       if (e.kind === 'entregue') return { at: e.created_at, who: e.actor, text: 'entregou', keyword: e.keyword, url: e.notion_url };
-      if (e.kind === 'agendar') return { at: e.created_at, who: e.actor, text: 'mandou o Social Media agendar', extra: e.notified === false ? notReached(e) : null };
-      if (e.kind === 'automacao') return { at: e.created_at, who: e.actor, text: `montou a DM no Gaio (${AUTOMATION_STATUS[e.comment] || e.comment || 'sem status'})`, keyword: e.keyword };
+      if (e.kind === 'agendar') {
+        const slot = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/.exec(e.comment || '');
+        const text = slot ? `marcou o Reels para ${formatDay(slot[1])} às ${slot[2]}` : e.comment === 'cancelado' ? 'cancelou o agendamento' : 'mandou o Social Media agendar';
+        return { at: e.created_at, who: e.actor, text, extra: e.notified === false ? notReached(e) : null };
+      }
+      if (e.kind === 'automacao') return { at: e.created_at, who: e.actor, text: e.actor === 'Hub' ? 'ligou a DM no Gaio' : `montou a DM no Gaio (${AUTOMATION_STATUS[e.comment] || e.comment || 'sem status'})`, keyword: e.keyword, extra: e.notified === false ? notReached(e) : null };
       if (e.kind === 'dm_aprovada') return { at: e.created_at, who: e.actor, text: e.comment ? 'aprovou a DM com o texto editado' : 'aprovou a DM', quote: e.comment, extra: e.notified === false ? notReached(e) : null };
       if (e.kind === 'dm_ajuste') return { at: e.created_at, who: e.actor, text: 'pediu mudança na DM', quote: e.comment, extra: e.notified === false ? notReached(e) : null };
       return { at: e.created_at, who: e.actor, text: 'editou o link e a palavra-chave', keyword: e.keyword, url: e.notion_url };
@@ -1547,6 +1833,69 @@ function DmPreview({ rule }) {
   );
 }
 
+// Dia e hora do Reels: quem revisa escolhe aqui; só então o Social Media age.
+const SLOT_DEFAULT_TIME = '11:00';
+// Horários de 30 em 30 min: uma lista curta é mais fácil que o relógio do navegador.
+const SLOT_TIMES = Array.from({ length: 36 }, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
+function PublishSlot({ item, currentUser, api, run, busy, delivered, needed }) {
+  const scheduled = item.status === 'Agendado';
+  // Agendado sem dia no hub (o bot agendou antes do campo existir): o dia vem do agendamento, em Brasília.
+  const at = scheduled && item.scheduled_at ? new Date(item.scheduled_at) : null;
+  const savedDate = item.publish_date || (at ? at.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) : '');
+  const savedTime = item.publish_time || (at ? at.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }) : SLOT_DEFAULT_TIME);
+  const [editing, setEditing] = useState(false);
+  const [canceling, setCanceling] = useState(false);
+  const [date, setDate] = useState(savedDate);
+  const [time, setTime] = useState(savedTime.slice(0, 5));
+  const times = SLOT_TIMES.includes(time) ? SLOT_TIMES : [...SLOT_TIMES, time].sort();
+  const open = !savedDate || editing;
+  const cancel = () => run(() => api.cancelPublishSlot({ id: item.id, reviewer: currentUser }),
+    scheduled ? `Agendamento cancelado. O Social Media apaga o post do Zernio (avisado às ${clock(new Date())}).` : 'Dia apagado. O Reels fica aqui até você escolher outro.',
+    'Agendamento cancelado no hub, mas o Social Media não respondeu agora. Use "Cobrar o Social Media".',
+    () => { setCanceling(false); setDate(''); setTime(SLOT_DEFAULT_TIME); });
+  const today = new Date().toLocaleDateString('en-CA');
+  const save = () => run(() => api.setPublishSlot({ id: item.id, reviewer: currentUser, publish_date: date, publish_time: time }),
+    scheduled ? `Dia trocado. O Social Media tira o agendamento antigo do Zernio e agenda no dia novo (avisado às ${clock(new Date())}).`
+      : delivered ? `Dia salvo. Social Media avisado às ${clock(new Date())}.` : 'Dia salvo. O Social Media começa quando o material chegar.',
+    'Dia salvo, mas o Social Media não respondeu agora. Use "Cobrar o Social Media".',
+    () => setEditing(false));
+  return (
+    <fieldset className={`brq-mat-slot${needed ? ' is-now' : ''}`} aria-label="Dia e hora do Reels">
+      <span className="brq-mat-panel-label"><CalendarDays size={13} /> Dia e hora do Reels</span>
+      {open ? (
+        <div className="brq-mat-slot-form">
+          <label><span>Dia</span><input type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)} aria-label="Dia" /></label>
+          <label><span>Hora</span>
+            <select value={time} onChange={(e) => setTime(e.target.value)} aria-label="Hora">
+              {times.map((t) => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </label>
+          <button type="button" className="ipw-primary-action" disabled={busy || !date || !time} onClick={save}>
+            {busy ? <Loader2 size={14} className="brq-spin" /> : <Check size={14} />} Agendar
+          </button>
+          {editing && <button type="button" className="ipw-secondary-action" disabled={busy} onClick={() => setEditing(false)}>Voltar</button>}
+        </div>
+      ) : (
+        <div className="brq-mat-slot-saved">
+          <strong>{scheduled ? 'Agendado para ' : ''}{airLabel({ publish_date: savedDate, publish_time: savedTime })}</strong>
+          {!canceling && <button type="button" className="brq-mat-link-btn" onClick={() => setEditing(true)}>Trocar</button>}
+          {!canceling && api.cancelPublishSlot && <button type="button" className="brq-mat-link-btn is-danger" onClick={() => setCanceling(true)}>Cancelar agendamento</button>}
+        </div>
+      )}
+      {canceling && !open && (
+        <div className="brq-mat-slot-confirm" role="alert">
+          <span>{scheduled ? 'O Social Media apaga o post do Zernio e o Reels volta a esperar um dia.' : 'O dia escolhido é apagado e o Reels volta a esperar um dia.'}</span>
+          <button type="button" className="ipw-secondary-action is-danger" disabled={busy} onClick={cancel}>
+            {busy ? <Loader2 size={14} className="brq-spin" /> : null} Sim, cancelar
+          </button>
+          <button type="button" className="brq-mat-link-btn" disabled={busy} onClick={() => setCanceling(false)}>Não</button>
+        </div>
+      )}
+      <small className="brq-mat-hint">O Social Media só age depois do dia escolhido. Se achar problema, o Reels fica aqui, travado, com o motivo; se não, vai para Agendado.</small>
+    </fieldset>
+  );
+}
+
 function DmSection({ item, rule, track, canAsk, api, run, busy }) {
   const [fix, setFix] = useState('');
   const [asking, setAsking] = useState(false);
@@ -1556,30 +1905,37 @@ function DmSection({ item, rule, track, canAsk, api, run, busy }) {
   // Editando: a prévia e os avisos seguem o texto que está sendo escrito.
   const shown = draft ? { ...rule, dm_text: draft.dm_text, comment_reply: draft.comment_reply.trim() || null } : rule;
   const warnings = [];
-  if (shown.scope === 'qualquer_post') warnings.push('A regra responde a palavra em qualquer post. Depois que o Reels sair, o Social Media precisa limitar a regra a este post.');
+  const live = rule.status === 'ligado';
+  const pilot = item.dm_autopilot || null;
+  const hubOwns = Boolean(item.dm_hub) || Boolean(pilot?.enabled && !track.dmApproved && !live);
+  if (shown.scope === 'qualquer_post') warnings.push(`A regra responde a palavra em qualquer post. Depois que o Reels sair, ${hubOwns ? 'o hub limita a regra a este post sozinho' : 'o Social Media precisa limitar a regra a este post'}.`);
   if (m?.notion_url && shown.button_url !== m.notion_url) warnings.push('O link do botão não é o mesmo link do material deste vídeo.');
   if (m?.keyword && shown.keyword !== m.keyword) warnings.push(`A palavra da regra (${shown.keyword}) não é a palavra do material (${m.keyword}).`);
   if (!new RegExp(NAME_VARS.source, 'i').test(shown.dm_text)) warnings.push('A DM não chama a pessoa pelo nome. Use {{first_name}} onde vai o nome.');
-  const live = rule.status === 'ligado';
   const canApprove = canAsk && api.approveDm && !track.dmApproved;
   const approve = () => run(() => api.approveDm({ id: item.id, reviewer: item.__reviewer }),
-    `DM aprovada às ${clock(new Date())}.`,
+    (res) => `DM aprovada às ${clock(new Date())}.${res?.hub_liga_regra ? ' O hub está ligando no Gaio.' : ''}`,
     'O Social Media não respondeu agora. A aprovação ficou no histórico; mande de novo daqui a pouco.');
   const saveDraft = () => run(() => api.approveDm({ id: item.id, reviewer: item.__reviewer, dm_text: draft.dm_text.trim(), comment_reply: draft.comment_reply.trim() || null }),
-    `Texto salvo às ${clock(new Date())}. O Social Media troca no Gaio e ${live ? 'mantém ligada' : 'liga'}.`,
+    (res) => `Texto salvo às ${clock(new Date())}. O ${res?.hub_liga_regra ? 'hub' : 'Social Media'} troca no Gaio e ${live ? 'mantém ligada' : 'liga'}.`,
     'O Social Media não respondeu agora. O texto ficou no histórico; mande de novo daqui a pouco.',
     () => setDraft(null));
   const askFix = () => run(() => api.adjustDm({ id: item.id, reviewer: item.__reviewer, comment: fix.trim() }),
     `Pedido mandado às ${clock(new Date())}. Quando o Social Media mudar, a prévia nova aparece aqui.`,
     'O Social Media não respondeu agora. O pedido ficou no histórico; mande de novo daqui a pouco.',
     () => { setFix(''); setAsking(false); });
+  const switchPilot = () => run(() => api.setDmAutopilot({ enabled: !pilot.enabled, reviewer: item.__reviewer }),
+    (res) => (res?.dm_autopilot?.enabled
+      ? 'Ligado: nas próximas aprovações, o hub liga a regra no Gaio sozinho.'
+      : `Desligado: quem liga a regra volta a ser o Social Media.${res?.returned?.length ? ` Devolvido a ele: ${res.returned.join(', ')}.` : ''}`),
+    'Desligado, mas o Social Media não respondeu. Avise ele para ligar as DMs já aprovadas.');
 
   return (
     <section className="brq-dm" aria-label="Resposta automática no Gaio">
       <div className="brq-dm-head">
         <span className="brq-mat-panel-label">Resposta automática no Gaio</span>
-        <span className={`brq-mat-pill is-${live ? 'done' : track.dmApproved ? 'busy' : 'action'}`}>
-          {live ? 'Ligada' : rule.status === 'desligado' ? 'Desligada' : track.dmApproved ? 'Aprovada, ligando' : 'Rascunho'}
+        <span className={`brq-mat-pill is-${track.dmProblem ? 'blocked' : live ? 'done' : track.dmApproved ? 'busy' : 'action'}`}>
+          {track.dmProblem ? 'Com problema' : live && track.hubPending ? 'Ligada, trocando o texto' : live ? 'Ligada' : rule.status === 'desligado' ? 'Desligada' : track.dmApproved ? 'Aprovada, ligando' : 'Rascunho'}
         </span>
       </div>
       <div className="brq-dm-body">
@@ -1656,6 +2012,16 @@ function DmSection({ item, rule, track, canAsk, api, run, busy }) {
               Pedir mudança ao bot
             </button>
           ))}
+          {pilot && (
+            <p className="brq-mat-hint brq-dm-pilot">
+              {pilot.enabled ? 'Depois de aprovada, o hub liga a regra no Gaio sozinho.' : 'Depois de aprovada, o Social Media liga a regra no Gaio.'}
+              {canAsk && api.setDmAutopilot && (
+                <button type="button" className="brq-mat-link-btn" disabled={busy} onClick={switchPilot}>
+                  {pilot.enabled ? 'Desligar em todos os vídeos' : 'Deixar o hub ligar sozinho'}
+                </button>
+              )}
+            </p>
+          )}
         </div>
       </div>
     </section>
@@ -1679,6 +2045,27 @@ function NotionLogo() {
 }
 const hostOf = (url) => { try { return new URL(url).host.replace(/^www\./, ''); } catch { return url; } };
 
+// Última olhada antes de postar: o que já está pronto e o que falta, sem ordem fixa.
+function checklistRows(item, track, rule) {
+  const step = (key) => track.steps.find((st) => st.key === key);
+  const prep = step('preparando');
+  const material = track.delivered ? 'done' : prep.state === 'blocked' ? 'blocked' : track.preparing ? 'now' : 'todo';
+  const slot = airLabel(item.status === 'Agendado' ? item : { publish_date: item.publish_date, publish_time: item.publish_time || SLOT_DEFAULT_TIME });
+  const dm = step('dm').state;
+  const sched = step('agendado').state;
+  const blockedWhy = track.headline.tone === 'blocked' ? track.headline.text.replace(/^Social Media travou: /, '') : null;
+  return [
+    { key: 'material', label: 'Material no Notion', state: material,
+      detail: { done: `Entregue ${formatDateTime(item.material?.delivered_at)}`, now: 'O Instagram Magnet está montando', blocked: 'O Instagram Magnet travou', todo: 'Ainda não pedido' }[material] },
+    { key: 'dia', label: 'Dia e hora', state: slot ? 'done' : track.needsSlot ? 'now' : 'todo',
+      detail: slot || (track.needsSlot ? 'Você escolhe acima' : 'Depois do material') },
+    { key: 'dm', label: 'DM no Gaio', state: dm === 'todo' && rule?.status === 'ligado' ? 'done' : dm,
+      detail: track.dmProblem ? 'Com problema, veja acima' : rule?.status === 'ligado' && item.rule_check ? `Ligada · palavra ${rule.keyword} · conferida no Gaio ${formatDateTime(item.rule_check.checked_at)}` : rule?.status === 'ligado' ? `Ligada · palavra ${rule.keyword}` : rule && !track.dmApproved ? 'Confira e aprove abaixo' : rule ? `O ${track.hubPending ? 'hub' : 'Social Media'} está ligando` : dm === 'todo' ? 'Depois do dia escolhido' : 'O Social Media está montando' },
+    { key: 'agendado', label: 'Agendado no Zernio', state: sched,
+      detail: sched === 'done' ? `Vai ao ar ${slot || ''}`.trim() : sched === 'blocked' ? blockedWhy : sched === 'now' ? 'O Social Media está agendando' : rule?.status === 'ligado' ? 'Depois do dia escolhido' : 'Depois do dia e da DM' },
+  ];
+}
+
 function MaterialBlock({ item, currentUser, api, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null);
@@ -1691,31 +2078,33 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
   const progress = item.material_progress || [];
   const scheduleProgress = item.schedule_progress || [];
   const rule = item.automation || null;
-  const track = materialTrack({ status: item.status, scheduled_at: item.scheduled_at, material: m, events, progress, automation: rule, scheduleProgress });
+  const track = materialTrack({ status: item.status, scheduled_at: item.scheduled_at, publishDate: item.publish_date, material: m, events, progress, automation: rule, ruleCheck: item.rule_check || null, hubDm: item.dm_hub || null, scheduleProgress });
   const history = materialHistory(events, progress, scheduleProgress);
   const canAsk = canReview(currentUser);
   const scheduled = track.steps.find((st) => st.key === 'agendado').state === 'done';
   const { waitingSocial } = track;
   const next = track.headline;
-  const pill = scheduled ? 'Agendado' : STATUS_PILL[next.tone];
+  const allSet = scheduled && !track.dmProblem;
+  const pill = allSet ? 'Agendado' : STATUS_PILL[next.tone];
 
   // Chegou a entrega: o aviso do pedido já não vale.
   const deliveredAt = track.delivered ? m.delivered_at : null;
   useEffect(() => { if (deliveredAt) setNote((n) => (n?.tone === 'error' ? null : n)); }, [deliveredAt]);
   // Enquanto o bot prepara, a tela confere sozinha a cada 15 s se já chegou.
   useEffect(() => {
-    if (!(track.preparing || waitingSocial) || !onChanged) return undefined;
+    if (!(track.preparing || waitingSocial || track.hubPending) || !onChanged) return undefined;
     const timer = setInterval(() => { onChanged(); }, MATERIAL_POLL_MS);
     return () => clearInterval(timer);
-  }, [track.preparing, waitingSocial, onChanged]);
+  }, [track.preparing, waitingSocial, track.hubPending, onChanged]);
 
   const run = async (call, ok, fail, after) => {
     setBusy(true);
     try {
       const res = await call();
-      setNote(res?.notified === false
+      // Com o hub ligando a regra, a DM aprovada não depende do aviso ao bot.
+      setNote(res?.notified === false && !res.hub_liga_regra
         ? { tone: 'error', text: res.notify_error ? `${fail} Motivo: ${res.notify_error}` : fail }
-        : { tone: 'ok', text: ok });
+        : { tone: 'ok', text: typeof ok === 'function' ? ok(res) : ok });
       after?.();
       await onChanged?.();
     } catch (err) {
@@ -1771,10 +2160,10 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
           <span className="brq-mat-eyebrow">Material do Reels</span>
           <small>Quem comenta a palavra no Reels recebe a página do Notion por DM, pelo Gaio.</small>
         </div>
-        <span className={`brq-mat-pill is-${scheduled ? 'done' : next.tone}`}>{pill}</span>
+        <span className={`brq-mat-pill is-${allSet ? 'done' : next.tone}`}>{pill}</span>
       </header>
 
-      <section className={`brq-mat-next is-${scheduled ? 'done' : next.tone}`} aria-label="Próximo passo">
+      <section className={`brq-mat-next is-${allSet ? 'done' : next.tone}`} aria-label="Próximo passo">
         <span className="brq-mat-next-who-avatar">
           {next.who === 'Victor' ? <span className="brq-mat-you"><Hand size={18} /></span>
             : next.who ? <BotAvatar name={next.who} size={40} />
@@ -1790,17 +2179,21 @@ function MaterialBlock({ item, currentUser, api, onChanged }) {
         {note && <p className={`brq-material-note is-${note.tone}`} role={note.tone === 'ok' ? 'status' : 'alert'}>{note.text}</p>}
       </section>
 
-      <ol className="brq-mat-steps" aria-label="Andamento do material">
-        {track.steps.map((st) => (
-          <li key={st.key} data-state={st.state} aria-current={st.state === 'now' || st.state === 'blocked' ? 'step' : undefined}>
+      {canAsk && api.setPublishSlot && ['Aprovado', 'Agendado'].includes(item.status) && (
+        <PublishSlot item={item} currentUser={currentUser} api={api} run={run} busy={busy} delivered={track.delivered} needed={track.needsSlot} />
+      )}
+
+      <ul className="brq-mat-check" aria-label="Antes de postar">
+        {checklistRows(item, track, rule).map((row) => (
+          <li key={row.key} data-state={row.state} aria-current={row.state === 'now' || row.state === 'blocked' ? 'step' : undefined}>
             <span className="brq-mat-dot" aria-hidden="true">
-              {st.state === 'done' ? <Check size={14} /> : st.state === 'blocked' ? <AlertTriangle size={14} /> : null}
+              {row.state === 'done' ? <Check size={13} /> : row.state === 'blocked' ? <AlertTriangle size={13} /> : null}
             </span>
-            <strong>{st.label}</strong>
-            <small>{st.at ? formatDateTime(st.at) : st.state === 'now' ? 'agora' : ''}</small>
+            <strong>{row.label}</strong>
+            <small>{row.detail}</small>
           </li>
         ))}
-      </ol>
+      </ul>
 
       {m && (
         <div className="brq-mat-row">
@@ -1918,7 +2311,10 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const [shownVersion, setShownVersion] = useState(null);
   const [pins, setPins] = useState([]);
   const [pinning, setPinning] = useState(false);
-  useEffect(() => { setPins([]); setPinning(false); }, [id, cover]);
+  // Post com GIF e opções de estilo: abre no GIF; clicar numa opção mostra a opção.
+  const [viewStyle, setViewStyle] = useState(false);
+  useEffect(() => { setViewStyle(false); }, [id]);
+  useEffect(() => { setPins([]); setPinning(false); }, [id, cover, viewStyle]);
   const [comparing, setComparing] = useState(false);
   useEffect(() => { setShownVersion(null); setComparing(false); }, [id]);
   const [requesting, setRequesting] = useState(null);
@@ -1961,6 +2357,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     load();
   }, [load]);
 
+  const [maker, setMaker] = useState(MEDIA_MAKERS[0].key);
   const decide = async (decision, over = {}) => {
     if (!data?.item || busy) return;
     setBusy(decision);
@@ -2195,6 +2592,30 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     }
   };
 
+  // Fundo de funil: a variação escolhida vira a copy do post (mesma regra do editar).
+  const chooseCaption = async (text, n) => {
+    if (!data?.item || saving) return;
+    setSaving(true);
+    setNotice(null);
+    try {
+      await api.edit(editPayload(data.item, { script: data.item.script ?? '', caption: text }, currentUser));
+      setDraft(null);
+      await load();
+      setNotice({ tone: 'ok', text: `Opção ${n} escolhida: agora é a copy do post (versão nova).` });
+      onChanged();
+    } catch (err) {
+      if (err?.code === 'version_conflict') {
+        const fresh = await load();
+        setNotice({ tone: 'warn', text: `O bot mandou a versão ${fresh?.item?.version ?? '?'} agora. Confira as opções e escolha de novo.` });
+        onChanged();
+      } else {
+        setNotice({ tone: 'error', text: err?.message || 'Não consegui trocar a copy. Tente de novo.' });
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const item = data?.item;
   const diff = useMemo(() => (data ? versionDiff(data.item, data.versions, data.reviews) : null), [data]);
   const revision = useMemo(() => (data ? revisionNotice(data.item, diff, data.reviews, data.timeline) : null), [data, diff]);
@@ -2208,17 +2629,30 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const recordedRow = item?.content_kind === 'roteiro' ? data?.derivatives?.find((d) => d.target_kind === RECORDING_KIND && d.recording) : null;
   const editNotesOn = Boolean(item && item.content_kind === RECORDING_KIND && api.addEditNote && (item.status === 'Aguardando Victor' || data?.edit_notes?.length));
   const notesMode = editNotesOn && api.sendEditNotes ? { count: data?.edit_notes?.length || 0, onSend: () => sendNotes() } : null;
-  const isLinkedin = item?.content_kind === LINKEDIN_KIND;
+  const isLinkedin = isLinkedinKind(item?.content_kind);
+  const isFunnel = item?.content_kind === LINKEDIN_FUNNEL_KIND;
+  const isCheatSheet = item?.content_kind === CHEAT_SHEET_KIND;
+  // Agendar pelo hub no Zernio (sem bot) depois de aprovado.
+  const scheduler = item && api.schedulePublication && publishableKind(item.content_kind) && ['Aprovado', 'Agendado', 'Published'].includes(item.status)
+    ? <PublishScheduler key={`${item.id}-${item.status}`} item={item} api={api} currentUser={currentUser} onChanged={() => { load(); onChanged(); }} />
+    : api.scheduleVideo && schedulesVideo(item)
+      ? <VideoSchedule key={`${item.id}-${item.status}-${item.scheduled_at}`} item={item} api={api} currentUser={currentUser} onChanged={() => { load(); onChanged(); }} />
+      : null;
+  // Já publiquei: postou por fora do hub, cola o link e vai para Publicado.
+  const markPublished = canMarkPublished(item, api, currentUser)
+    ? <MarkPublished key={`pub-${item.id}-${item.status}`} item={item} api={api} currentUser={currentUser} onChanged={() => { load(); onChanged(); }} />
+    : null;
+  // Página Mídia: o que foi pedido a outros bots para este post, e pedir dali.
+  const mediaBlock = item && api.listMediaRequests && item.content_kind !== 'roteiro'
+    ? <MediaRequests key={`media-${item.id}`} item={item} api={api} currentUser={currentUser} onChanged={() => { load(); onChanged(); }} />
+    : null;
   const options = item ? coverOptions(item.attachments) : [];
   const styleNumber = options.findIndex((o) => o.path === cover) + 1;
   const hasGif = Boolean(item?.attachments?.some((a) => !isCoverOption(a)));
-  // Com GIF, clicar num estilo diferente do salvo mostra esse estilo na prévia
-  // (para o Victor poder trocar e pedir o GIF de novo nele).
-  const styleOverGif = Boolean(isLinkedin && hasGif && cover && cover !== chosenCover(item));
-  const showingGif = hasGif && !styleOverGif;
-  const pinnedText = pinsComment(pins, showingGif ? 'no GIF' : styleNumber ? `no estilo ${styleNumber}` : 'no estilo 1');
+  const showsGif = hasGif && !(viewStyle && styleNumber);
+  const pinnedText = pinsComment(pins, showsGif ? 'no GIF' : styleNumber ? `no estilo ${styleNumber}` : 'no estilo 1');
   const canDecide = Boolean(item) && canReview(currentUser) && DECIDABLE_STATUSES.includes(item.status);
-  const media = !item ? [] : isLinkedin ? linkedinMedia(item.attachments, cover, styleOverGif) : postMedia(item.attachments, cover, options[0]?.path);
+  const media = !item ? [] : isLinkedin ? linkedinMedia(item.attachments, cover, viewStyle) : postMedia(item.attachments, cover, options[0]?.path);
   const waiting = useMemo(() => (data ? waitingNotice(data.item, data.reviews) : null), [data]);
   const byVersion = useMemo(() => (data ? versionMedia(data.item, data.versions) : []), [data]);
   const shownOld = byVersion.find((v) => !v.current && v.version === shownVersion) || null;
@@ -2324,27 +2758,66 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
       {error && <Notice tone="error" onRetry={load}>{error}</Notice>}
       {loading && !item && <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando prévia…</strong></div>}
 
-      {item && isLinkedin && (
-        <div className="lfp-grid">
+      {item && isFunnel && (
+        <div className="lfp-grid is-funnel">
           <div className="lfp-col">
-            {versionTabs}
-            <LinkedinFeedPost key={shownOld ? shownOld.version : 'atual'} text={shownCaption} media={shownOld ? shownOld.attachments : media}
-              pins={shownOld ? [] : pins} onPin={!shownOld && pinning ? (point) => setPins((list) => [...list, { ...point, text: '' }]) : null} />
-            {!hasMedia && <Notice tone="warn">O bot ainda não enviou o GIF.</Notice>}
+            <FunnelCopyOptions options={funnelOptions(item)} caption={item.caption} canChoose={!editBlock(item, currentUser) && !shownOld}
+              saving={saving} onChoose={chooseCaption} onEdit={() => startEdit('caption')} />
+            <div className={`fnl-pair${item.inspiration?.length ? '' : ' is-single'}`}>
+              <div className="fnl-pair-post">
+                {versionTabs}
+                <LinkedinFeedPost key={shownOld ? shownOld.version : 'atual'} text={shownCaption} media={shownOld ? shownOld.attachments : media} mediaName="imagem"
+                  pins={shownOld ? [] : pins}
+                  onPin={!shownOld && pinning ? (point) => setPins((list) => [...list, { ...point, text: '' }]) : null} />
+              </div>
+              <FunnelReference items={item.inspiration} />
+            </div>
             {!shownOld && <PinList pins={pins} onText={(i, text) => setPins((list) => list.map((p, n) => (n === i ? { ...p, text } : p)))} onRemove={(i) => setPins((list) => list.filter((_, n) => n !== i))} />}
-            {!shownOld && (() => {
-              const actions = canDecide ? (
-                <StyleActions styleNumber={styleNumber} busy={Boolean(busy)} pinning={pinning}
-                  canMakeGif={options.length > 0 && !showingGif} remakeGif={hasGif} canPin={media.some((a) => a.kind === 'image')} canVary={options.length > 0}
-                  onMakeGif={() => decide('adjust', { comment: joinComment(gifComment(styleNumber), comment, pinnedText) })}
-                  onTogglePin={() => setPinning((v) => !v)}
-                  onVary={() => decide('adjust', { cover: null, comment: joinComment(VARIATIONS_COMMENT, comment) })} />
-              ) : null;
-              if (options.length) return <CoverPicker options={options} selected={cover} onSelect={setCover} disabled={Boolean(busy)} what="estilo">{actions}</CoverPicker>;
-              return actions && <section className="brq-cover is-style is-bare" aria-label="Ajuste na imagem">{actions}</section>;
-            })()}
+            {!shownOld && canDecide && !hasMedia && (
+              <section className="brq-cover is-style brq-ask-media" aria-label="Pedir imagem">
+                <div className="brq-cover-title">
+                  <strong><ImageIcon size={14} /> Imagem</strong>
+                  <span className="is-pending">Este post foi só texto. Quer imagem ou GIF?</span>
+                </div>
+                <div className="brq-ask-makers" role="group" aria-label="Quem faz">
+                  <span>Quem faz</span>
+                  {MEDIA_MAKERS.map((m) => (
+                    <button type="button" key={m.key} aria-pressed={maker === m.key} className={maker === m.key ? 'is-on' : undefined}
+                      disabled={Boolean(busy)} onClick={() => setMaker(m.key)}>{m.label}</button>
+                  ))}
+                </div>
+                <div className="brq-ask-media-actions">
+                  <button type="button" className="lsa-pill" disabled={Boolean(busy)}
+                    onClick={() => decide('adjust', { comment: joinComment(askImagesComment(maker), comment) })}>
+                    <ImageIcon size={14} /> Pedir imagens
+                  </button>
+                  <button type="button" className="lsa-pill" disabled={Boolean(busy)}
+                    onClick={() => decide('adjust', { comment: joinComment(askGifComment(maker), comment) })}>
+                    <Sparkles size={14} /> Pedir GIF
+                  </button>
+                </div>
+              </section>
+            )}
+            {!shownOld && options.length > 0 && (
+              // GIF da imagem escolhida (Felipe, 18/12): o mesmo pedido do Transacional; o bot já sabe fazer.
+              <CoverPicker options={options} selected={cover} onSelect={(path) => { setCover(path); setViewStyle(Boolean(path)); }} disabled={Boolean(busy)} what="imagem"
+                tools={hasGif && !showsGif ? <button type="button" className="brq-cover-link" onClick={() => setViewStyle(false)}>Ver o GIF</button> : null}>
+                {canDecide && (
+                  <StyleActions styleNumber={styleNumber} busy={Boolean(busy)} pinning={pinning} canMakeGif={!showsGif} remakeGif={hasGif}
+                    canPin={media.some((a) => a.kind === 'image')} canVary
+                    onMakeGif={() => decide('adjust', { comment: joinComment(gifComment(styleNumber), comment, pinnedText) })}
+                    onTogglePin={() => setPinning((v) => !v)}
+                    onVary={() => decide('adjust', { cover: null, comment: joinComment('Quero outras opções de imagem.', comment) })} />
+                )}
+              </CoverPicker>
+            )}
           </div>
           <div className="lfp-side">
+            {scheduler}
+            {markPublished}
+            {mediaBlock}
+            <FunnelChips meta={item.meta} />
+            <FunnelResult item={item} currentUser={currentUser} api={api} onSaved={() => { load(); onChanged(); }} />
             <LinkedinTools item={item} media={media} canEdit={!editBlock(item, currentUser)} onEdit={() => startEdit('caption')} />
             {posts.length > 1 && (
               <button type="button" className="lft-btn lft-compare-btn" onClick={() => setComparing(true)}>
@@ -2359,7 +2832,71 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
           </div>
         </div>
       )}
-      {item && !isLinkedin && (
+      {item && isLinkedin && !isFunnel && (
+        <div className="lfp-grid">
+          <div className="lfp-col">
+            {versionTabs}
+            <LinkedinFeedPost key={shownOld ? shownOld.version : 'atual'} text={shownCaption} media={shownOld ? shownOld.attachments : media}
+              pins={shownOld ? [] : pins} onPin={!shownOld && pinning ? (point) => setPins((list) => [...list, { ...point, text: '' }]) : null} />
+            {!hasMedia && <Notice tone="warn">O bot ainda não enviou o GIF.</Notice>}
+            {!shownOld && <PinList pins={pins} onText={(i, text) => setPins((list) => list.map((p, n) => (n === i ? { ...p, text } : p)))} onRemove={(i) => setPins((list) => list.filter((_, n) => n !== i))} />}
+            {!shownOld && (() => {
+              const actions = canDecide ? (
+                <StyleActions styleNumber={styleNumber} busy={Boolean(busy)} pinning={pinning}
+                  canMakeGif={options.length > 0 && !showsGif} remakeGif={hasGif} canPin={media.some((a) => a.kind === 'image')} canVary={options.length > 0}
+                  onMakeGif={() => decide('adjust', { comment: joinComment(gifComment(styleNumber), comment, pinnedText) })}
+                  onTogglePin={() => setPinning((v) => !v)}
+                  onVary={() => decide('adjust', { cover: null, comment: joinComment(VARIATIONS_COMMENT, comment) })} />
+              ) : null;
+              if (options.length) {
+                return (
+                  <CoverPicker options={options} selected={cover} onSelect={(path) => { setCover(path); setViewStyle(Boolean(path)); }} disabled={Boolean(busy)} what="estilo"
+                    tools={hasGif && !showsGif ? <button type="button" className="brq-cover-link" onClick={() => setViewStyle(false)}>Ver o GIF</button> : null}>
+                    {actions}
+                  </CoverPicker>
+                );
+              }
+              return actions && <section className="brq-cover is-style is-bare" aria-label="Ajuste na imagem">{actions}</section>;
+            })()}
+          </div>
+          <div className="lfp-side">
+            {scheduler}
+            {markPublished}
+            {mediaBlock}
+            <LinkedinTools item={item} media={media} canEdit={!editBlock(item, currentUser)} onEdit={() => startEdit('caption')} />
+            {posts.length > 1 && (
+              <button type="button" className="lft-btn lft-compare-btn" onClick={() => setComparing(true)}>
+                <GitCompare size={14} /> Lado a lado: {posts.map((v) => `V${v.version}`).join(' e ')}
+              </button>
+            )}
+            {comparing && posts.length > 1 && <LinkedinCompare posts={posts} onClose={() => setComparing(false)} />}
+            <WhatChanged diff={diff} sectionRef={diffRef} />
+            <Timeline events={data.timeline} item={item} />
+            <TextBlocks item={item} currentUser={currentUser} draft={draft} setDraft={setDraft} saving={saving}
+              notice={draft ? notice : null} onStart={startEdit} onCancel={cancelEdit} onSave={saveText} editorOnly />
+          </div>
+        </div>
+      )}
+      {item && isCheatSheet && (
+        <div className="lfp-grid is-cheat">
+          <div className="lfp-col">
+            {versionTabs}
+            <OnePagerPreview key={shownOld ? shownOld.version : 'atual'} attachments={shownOld ? shownOld.attachments : item.attachments} code={item.code} />
+          </div>
+          <div className="lfp-side">
+            <WhatChanged diff={diff} sectionRef={diffRef} />
+            <TextBlocks item={item} currentUser={currentUser} draft={draft} setDraft={setDraft} saving={saving}
+              notice={draft ? notice : null} onStart={startEdit} onCancel={cancelEdit} onSave={saveText} />
+            <ReferenceVideos items={item.inspiration} />
+            <LinkList title="Fontes" items={item.source_links} render={(l, i) => {
+              const href = safeHref(l?.url);
+              return <li key={i}>{href ? <a className="ipw-inline-link" href={href} target="_blank" rel="noreferrer noopener">{l.label || hostLabel(href)} <ExternalLink size={12} /></a> : <span>{l?.label || 'link inválido'}</span>}<small>{href && hostLabel(href)}</small></li>;
+            }} />
+            <Timeline events={data.timeline} item={item} />
+          </div>
+        </div>
+      )}
+      {item && !isLinkedin && !isCheatSheet && (
         <div className={`ipw-editorial-grid ${hasMedia ? '' : 'is-text-only'}`}>
           {hasMedia && (
             <section className="ipw-original-pane" aria-label="Prévia">
@@ -2378,6 +2915,9 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
           <section className="ipw-playbook-pane">
             {hasMedia && <div className="ipw-pane-label"><span>02</span><div><strong>Conteúdo</strong><small>Texto, fontes e histórico</small></div></div>}
             {!hasMedia && item.content_kind !== 'roteiro' && <Notice tone="warn">O bot ainda não enviou a mídia.</Notice>}
+            {scheduler}
+            {markPublished}
+            {mediaBlock}
             {!materialPhase && <WhatChanged diff={diff} sectionRef={diffRef} />}
             {editNotesOn && !materialPhase && (
               <EditNotes item={item} notes={data.edit_notes || []} currentUser={currentUser} api={api} onChanged={load} />
@@ -2506,13 +3046,40 @@ function NewsBell({ api, currentUser, onOpenItem, refreshKey }) {
 // Página Transacional (menu lateral): a mesma revisão, presa ao post do LinkedIn
 // que o bot faz a partir dos temas do Felipe. Sem Gravação, Edição e Material
 // (isso é do Reels) e sem filtros: é um bot, um tipo, uma plataforma.
-const LINKEDIN_PAGE = 'linkedin';
+// Fundo de funil: a mesma tela, para o post que chama partner para uma reunião.
+// Repositórios da Semana: o vídeo longo semanal, fora da fila dos Reels.
+// Cheat sheet: one-pager de vendas (PDF ou imagem) para baixar; sem agendar, então sem Agendado e Publicado.
+const LINKEDIN_POST = { eyebrow: 'LinkedIn do Victor', one: 'post aguarda', many: 'posts aguardam', emptyTitle: 'Nenhum post aqui', empty: 'Quando o bot entregar um post do LinkedIn, aparece aqui.' };
+// Segundo Cérebro: o bot do curso faz topo, meio e fundo de funil em três
+// formatos. Filtro só de etapa; roteiro aprovado vai para a Gravação.
+const PAGES = {
+  linkedin: { ...LINKEDIN_POST, linkedin: true, scope: { content_kind: LINKEDIN_KIND }, title: 'Transacional', lead: 'O aprovado você agenda no LinkedIn ou no Instagram aqui mesmo.' },
+  'linkedin-fundo': { ...LINKEDIN_POST, linkedin: true, scope: { content_kind: LINKEDIN_FUNNEL_KIND }, title: 'Fundo de funil', lead: 'Post para trazer partner e marcar reunião. O aprovado você agenda no LinkedIn ou no Instagram aqui mesmo.' },
+  'cheat-sheet': {
+    linkedin: false, reviewOnly: true, scope: { content_kind: CHEAT_SHEET_KIND }, eyebrow: 'Vendas e gestão comercial', title: 'Cheat sheet',
+    one: 'cheat sheet aguarda', many: 'cheat sheets aguardam', lead: 'One-pager para imprimir e rabiscar. O aprovado você baixa aqui mesmo.',
+    emptyTitle: 'Nenhum cheat sheet aqui', empty: 'Quando o bot entregar um one-pager, aparece aqui.',
+  },
+  repositorios: {
+    linkedin: false, wide: true, scope: { origin_bot: REPOS_BOT }, eyebrow: 'Comunidade', title: 'Repositórios da Semana',
+    one: 'vídeo aguarda', many: 'vídeos aguardam', lead: 'O bot publica na comunidade toda sexta.',
+    emptyTitle: 'Nenhum vídeo aqui', empty: 'Quando o bot entregar o vídeo da semana, aparece aqui.',
+  },
+  'segundo-cerebro': {
+    linkedin: false, stages: true, scope: { origin_bot: SECOND_BRAIN_BOT }, eyebrow: 'Curso Segundo Cérebro', title: 'Segundo Cérebro',
+    one: 'conteúdo aguarda', many: 'conteúdos aguardam', lead: 'Post e carrossel aprovados você agenda aqui mesmo. Roteiro aprovado vai para a Gravação, no Instagram.',
+    emptyTitle: 'Nenhum conteúdo aqui', empty: 'Quando o bot entregar um conteúdo do curso, aparece aqui.',
+  },
+};
 
-export default function BotReviewQueue({ api, currentUser, referenceApi = null, focusId = null, page = null, linkedinRefsApi = null }) {
-  const linkedin = page === LINKEDIN_PAGE;
+export default function BotReviewQueue({ api, currentUser, focusId = null, page = null, linkedinRefsApi = null, renderReferences = null }) {
+  const ownPage = PAGES[page] || null;
+  const linkedin = Boolean(ownPage?.linkedin);
+  const pageScope = ownPage?.scope;
   // focusId: atalho da página Referências para o roteiro que o bot entregou; abre em Todos.
   const [status, setStatus] = useState(focusId ? '' : QUEUE_STATUS);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [stage, setStage] = useState('');
   const [data, setData] = useState({ items: [], facets: null, key: null });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -2520,9 +3087,18 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   const [toast, setToast] = useState('');
   const [newsKey, setNewsKey] = useState(0);
   const [layout, setLayoutState] = useState(readLayout);
+  const [calendar, setCalendar] = useState(false);
   const [modalId, setModalId] = useState(() => (focusId && readLayout() === 'grade' ? focusId : null));
-  const [referenceOpen, setReferenceOpen] = useState(false);
   const [linkedinRefsOpen, setLinkedinRefsOpen] = useState(false);
+  // Nova ideia ('new'): o Victor escreve ou fala a ideia e manda ao bot da página.
+  // Salvas ('drafts'): o que ele escreveu, rascunho ou mandada, até arquivar.
+  const [ideaView, setIdeaView] = useState(null);
+  const ideaOpen = ideaView !== null;
+  const setIdeaOpen = (open) => setIdeaView(open ? 'new' : null);
+  const ideaTarget = canReview(currentUser) ? NEW_IDEA_TARGETS[page || 'revisao'] || null : null;
+  const [savedCount, setSavedCount] = useIdeaSavedCount(ideaTarget ? api : null, ideaTarget?.kind);
+  // Aba que não é fila de conteúdo (Referências ou Nova ideia): some o seletor de lista/grade.
+  const panelOpen = linkedinRefsOpen || ideaOpen;
   const latest = useRef(0);
   const focusRef = useRef(null);
 
@@ -2532,17 +3108,24 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
     try { localStorage.setItem(LAYOUT_KEY, next); } catch { /* sem storage: vale só nesta aba */ }
   };
   const closeModal = useCallback(() => setModalId(null), []);
-  const closeReference = useCallback(() => setReferenceOpen(false), []);
-  const onReferenceSent = (reference, notified) => {
-    setReferenceOpen(false);
-    setToast(`${reference.code} mandada ao Showrunner${notified ? '' : ' (ele vê na próxima rodada)'}. O roteiro chega aqui em Aguardando Victor.`);
+  const onIdeaSent = (request, notified) => {
+    const bot = ideaTarget?.bot || 'bot';
+    setToast(`Ideia mandada ao ${bot}${notified ? '' : ' (ele vê na próxima rodada)'}. Ela fica em Salvas e vira “Pronto” quando ele entregar.`);
+  };
+  // "Pronto · abrir" numa ideia: mostra o que o bot entregou, em Todos.
+  const openDelivered = (id) => {
+    setIdeaOpen(false);
+    setLinkedinRefsOpen(false);
+    setStatus('');
+    if (readLayout() === 'grade') setModalId(id);
+    else setSelectedId(id);
   };
 
   const query = useMemo(() => {
-    const base = [RECORDING_QUEUE, EDIT_QUEUE, MATERIAL_QUEUE].includes(status) ? { queue: status } : { status };
-    const scope = linkedin ? { content_kind: LINKEDIN_KIND } : filters;
+    const base = [RECORDING_QUEUE, EDIT_QUEUE, MATERIAL_QUEUE, RETURNED_QUEUE].includes(status) ? { queue: status } : { status };
+    const scope = pageScope ? { ...pageScope, funnel_stage: ownPage?.stages ? stage : '' } : filters;
     return Object.fromEntries(Object.entries({ ...base, ...scope }).filter(([, v]) => v));
-  }, [status, filters, linkedin]);
+  }, [status, filters, pageScope, stage, ownPage]);
   const queryKey = JSON.stringify(query);
 
   const load = useCallback(async () => {
@@ -2568,7 +3151,8 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   }, [data, queryKey, selectedId]);
 
   const counts = data.facets?.counts || {};
-  const waiting = counts[QUEUE_STATUS] || 0;
+  // Espera o Victor: o novo (Aguardando Victor) e o que voltou do ajuste (aba Ajuste feito).
+  const waiting = (counts[QUEUE_STATUS] || 0) + (data.facets?.returned ?? 0);
   const setFilter = (key) => (e) => { setSelectedId(null); setFilters((f) => ({ ...f, [key]: e.target.value })); };
   const anyFilter = Object.values(filters).some(Boolean);
 
@@ -2600,17 +3184,24 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   };
 
   const recordingTab = { key: RECORDING_QUEUE, label: 'Gravação', icon: Clapperboard, count: data.facets?.to_record ?? 0 };
-  const statusTabs = REVIEW_STATUSES.map((s) => ({ key: s, label: statusLabel(s), icon: STATUS_ICON[s], count: counts[s] || 0 }));
+  // Ajuste feito: o que o bot refez depois do ajuste, logo depois de Com o bot (Felipe, 18/12/2026).
+  const returnedTab = { key: RETURNED_QUEUE, label: 'Ajuste feito', icon: GitCompare, count: data.facets?.returned ?? 0 };
+  const statusTabs = REVIEW_STATUSES.flatMap((s) => {
+    const tab = { key: s, label: tabLabel(s), icon: STATUS_ICON[s], count: counts[s] || 0 };
+    return s === 'Ajustar' ? [tab, returnedTab] : [tab];
+  });
   const editTab = { key: EDIT_QUEUE, label: 'Edição', icon: Scissors, count: data.facets?.in_edit ?? 0 };
   const materialTab = { key: MATERIAL_QUEUE, label: 'Material', icon: Gift, count: data.facets?.in_material ?? 0 };
   const rest = statusTabs.slice(1);
   const afterApproved = rest.findIndex((t) => t.key === 'Aprovado') + 1;
   const allTab = { key: '', label: 'Todos', icon: Layers, count: data.facets?.total ?? 0 };
-  const tabs = linkedin ? [...statusTabs.filter((t) => !['Agendado', 'Published'].includes(t.key)), allTab]
+  // LinkedIn agenda pelo hub, então tem Agendado e Publicado; só o que não agenda (Cheat sheet) fica sem.
+  const tabs = ownPage?.reviewOnly ? [...statusTabs.filter((t) => !['Agendado', 'Published'].includes(t.key)), allTab]
+    : linkedin || ownPage ? [...statusTabs, allTab]
     : [statusTabs[0], recordingTab, editTab, ...rest.slice(0, afterApproved), materialTab, ...rest.slice(afterApproved), allTab];
   const recording = status === RECORDING_QUEUE;
   const editing = status === EDIT_QUEUE;
-  const activeLabel = recording ? 'Gravação' : editing ? 'Edição' : status === MATERIAL_QUEUE ? 'Material' : status ? statusLabel(status) : 'Todos os conteúdos';
+  const activeLabel = recording ? 'Gravação' : editing ? 'Edição' : status === MATERIAL_QUEUE ? 'Material' : status === RETURNED_QUEUE ? 'Ajuste feito' : status ? tabLabel(status) : 'Todos os conteúdos';
   const emptyList = !error && (recording ? (
     <div className="ipw-list-empty"><Clapperboard size={20} /><strong>Nada para gravar agora</strong><span>Roteiro aprovado aparece aqui até você enviar o vídeo gravado.</span></div>
   ) : status === MATERIAL_QUEUE ? (
@@ -2618,9 +3209,17 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
   ) : editing ? (
     <div className="ipw-list-empty"><Scissors size={20} /><strong>Nada em edição agora</strong><span>Vídeo gravado fica aqui com o Reels Editor e volta aqui editado para os ajustes.</span></div>
   ) : (
-    <div className="ipw-list-empty"><CheckCircle2 size={20} /><strong>{status === QUEUE_STATUS ? 'Nada esperando o Victor agora' : linkedin ? 'Nenhum post aqui' : 'Nada com esses filtros'}</strong><span>{linkedin ? 'Quando o bot entregar um post do LinkedIn, aparece aqui.' : 'Quando um bot entregar, aparece aqui.'}</span></div>
+    <div className="ipw-list-empty"><CheckCircle2 size={20} /><strong>{status === QUEUE_STATUS ? 'Nada esperando o Victor agora' : ownPage ? ownPage.emptyTitle : 'Nada com esses filtros'}</strong><span>{ownPage ? ownPage.empty : 'Quando um bot entregar, aparece aqui.'}</span></div>
   ));
-  const filtersBar = linkedin ? null : (
+  const stageBar = ownPage?.stages ? (
+    <div className="brq-layout-toggle brq-stage-filter" role="group" aria-label="Etapa do funil">
+      {[{ key: '', label: 'Todas' }, ...FUNNEL_STAGES].map(({ key, label }) => (
+        <button type="button" key={key || 'todas'} aria-pressed={stage === key} className={stage === key ? 'active' : ''}
+          onClick={() => { setStage(key); setSelectedId(null); }}>{label}</button>
+      ))}
+    </div>
+  ) : null;
+  const filtersBar = ownPage ? stageBar : (
     <div className="brq-filters">
       <label className="ipw-search"><span>Tipo</span>
         <select value={filters.content_kind} onChange={setFilter('content_kind')}>
@@ -2644,17 +3243,18 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
     </div>
   );
   const modalCard = modalId ? data.items.find((c) => c.id === modalId) : null;
+  const calendarOn = calendar && status === 'Agendado' && !panelOpen;
 
   return (
     <section className="idea-production-workspace brq" aria-labelledby="brq-title">
       <header className="ipw-command-header">
         <div>
-          <span className="ipw-eyebrow">{linkedin ? 'LinkedIn do Victor' : 'Sala de produção'}</span>
-          <h1 id="brq-title">{linkedin ? 'Transacional' : 'Revisão dos bots'}</h1>
-          {linkedin ? (
+          <span className="ipw-eyebrow">{ownPage ? ownPage.eyebrow : 'Sala de produção'}</span>
+          <h1 id="brq-title">{ownPage ? ownPage.title : 'Instagram'}</h1>
+          {ownPage ? (
             <p>
-              <strong data-testid="queue-count">{waiting}</strong> {waiting === 1 ? 'post aguarda' : 'posts aguardam'} o Victor.
-              {' '}O aprovado fica pronto para copiar e postar.
+              <strong data-testid="queue-count">{waiting}</strong> {waiting === 1 ? ownPage.one : ownPage.many} o Victor.
+              {' '}{ownPage.lead}
             </p>
           ) : (
             <p>
@@ -2664,16 +3264,19 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
           )}
         </div>
         <div className="brq-header-side">
-          {!linkedin && referenceApi && canReview(currentUser) && (
-            <button type="button" className="brq-reference-btn" onClick={() => setReferenceOpen(true)}>
-              <Lightbulb size={15} /> Mandar referência
+          {ideaTarget && (
+            <button type="button" className="brq-new-idea-btn" aria-pressed={ideaView === 'new'} onClick={() => { setIdeaOpen(true); setLinkedinRefsOpen(false); }}>
+              <Plus size={15} /> Nova ideia
             </button>
           )}
-          {!linkedin && <NewsBell api={api} currentUser={currentUser} onOpenItem={openFromNews} refreshKey={newsKey} />}
-{!linkedinRefsOpen && (
+          {!ownPage && <NewsBell api={api} currentUser={currentUser} onOpenItem={openFromNews} refreshKey={newsKey} />}
+{!panelOpen && (
                     <div className="brq-layout-toggle" role="group" aria-label="Visualização">
-            <button type="button" aria-pressed={layout === 'lista'} className={layout === 'lista' ? 'active' : ''} onClick={() => setLayout('lista')}><List size={15} /> Lista</button>
-            <button type="button" aria-pressed={layout === 'grade'} className={layout === 'grade' ? 'active' : ''} onClick={() => setLayout('grade')}><LayoutGrid size={15} /> Grade</button>
+            <button type="button" aria-pressed={layout === 'lista' && !calendarOn} className={layout === 'lista' && !calendarOn ? 'active' : ''} onClick={() => { setLayout('lista'); setCalendar(false); }}><List size={15} /> Lista</button>
+            <button type="button" aria-pressed={layout === 'grade' && !calendarOn} className={layout === 'grade' && !calendarOn ? 'active' : ''} onClick={() => { setLayout('grade'); setCalendar(false); }}><LayoutGrid size={15} /> Grade</button>
+            {status === 'Agendado' && (
+              <button type="button" aria-pressed={calendarOn} className={calendarOn ? 'active' : ''} onClick={() => { setCalendar(true); setModalId(null); }}><CalendarDays size={15} /> Calendário</button>
+            )}
           </div>
           )}
           <div className="ipw-user-mode"><span>{canReview(currentUser) ? 'Revisando como' : 'Vendo como'}</span><strong>{currentUser}</strong></div>
@@ -2682,13 +3285,18 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
 
       <nav className="ipw-stage-nav brq-stage-nav" aria-label="Status">
         {tabs.map(({ key, label, icon: Icon, count }) => (
-          <button type="button" key={key || 'todos'} aria-pressed={!linkedinRefsOpen && status === key} className={!linkedinRefsOpen && status === key ? 'active' : ''}
-            onClick={() => { setStatus(key); setSelectedId(null); setLinkedinRefsOpen(false); }}>
+          <button type="button" key={key || 'todos'} aria-pressed={!panelOpen && status === key} className={!panelOpen && status === key ? 'active' : ''}
+            onClick={() => { setStatus(key); setSelectedId(null); setLinkedinRefsOpen(false); setIdeaOpen(false); }}>
             <Icon size={15} /><span>{label}</span><strong className={count ? '' : 'is-zero'}>{count}</strong>
           </button>
         ))}
-        {linkedin && linkedinRefsApi && (
-          <button type="button" aria-pressed={linkedinRefsOpen} className={`brq-refs-tab${linkedinRefsOpen ? ' active' : ''}`} onClick={() => setLinkedinRefsOpen(true)}>
+        {ideaTarget && (
+          <button type="button" aria-pressed={ideaView === 'drafts'} className={`brq-saved-tab${ideaView === 'drafts' ? ' active' : ''}`} onClick={() => { setIdeaView('drafts'); setLinkedinRefsOpen(false); }}>
+            <FileText size={15} /><span>Salvas</span><strong className={savedCount ? '' : 'is-zero'}>{savedCount}</strong>
+          </button>
+        )}
+        {((linkedin && linkedinRefsApi) || (!ownPage && renderReferences)) && (
+          <button type="button" aria-pressed={linkedinRefsOpen} className={`brq-refs-tab${linkedinRefsOpen ? ' active' : ''}`} onClick={() => { setLinkedinRefsOpen(true); setIdeaOpen(false); }}>
             <Bookmark size={15} /><span>Referências</span>
           </button>
         )}
@@ -2703,18 +3311,29 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
       {error && <Notice tone="error" onRetry={load}>Não consegui carregar os conteúdos dos bots: {error}</Notice>}
 
 
-      {referenceOpen && (
-        <GridModal title="Mandar referência" onClose={closeReference}>
-          <div className="brq-reference-modal">
-            <h2>Mandar referência</h2>
-            <p>Cole um vídeo ou post de que você gostou. O Showrunner faz a nossa versão e o roteiro chega aqui em Aguardando Victor. Tudo que foi mandado fica em Referências.</p>
-            <ReferenceForm api={referenceApi} currentUser={currentUser} onSent={onReferenceSent} autoFocus />
+      {ideaOpen && ideaTarget ? (
+        <NewIdeaPanel api={api} currentUser={currentUser} target={ideaTarget} onOpenItem={openDelivered} onSent={onIdeaSent}
+          view={ideaView} onView={setIdeaView} onSavedCount={setSavedCount} />
+      ) : linkedinRefsOpen ? (
+        // Cada página com as suas: LinkedIn (Transacional, Fundo de funil) ou
+        // Instagram (conteúdos para o Showrunner e criadores que os bots leem).
+        linkedin ? <LinkedinReferences api={linkedinRefsApi} currentUser={currentUser} bot={NEW_IDEA_TARGETS[page]?.bot} /> : renderReferences(openDelivered)
+      ) : calendarOn ? (
+        <div className="brq-grid-view">
+          <div className="brq-grid-toolbar">
+            <div className="ipw-rail-header"><div><span>Fila</span><strong>{activeLabel}</strong></div><span>{data.items.length}</span></div>
+            {filtersBar}
           </div>
-        </GridModal>
-      )}
-
-      {linkedinRefsOpen ? (
-        <LinkedinReferences api={linkedinRefsApi} currentUser={currentUser} />
+          {loading && !data.items.length ? (
+            <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando…</strong></div>
+          ) : <ScheduleCalendar items={data.items} onOpen={setModalId} />}
+          {modalId && (
+            <GridModal title={modalCard?.title || 'Conteúdo'} onClose={closeModal}>
+              <BotReviewDetail key={modalId} id={modalId} api={api} currentUser={currentUser}
+                onDecided={onDecided} onChanged={load} onOpenItem={setModalId} onToast={setToast} />
+            </GridModal>
+          )}
+        </div>
       ) : layout === 'grade' ? (
         <div className="brq-grid-view">
           <div className="brq-grid-toolbar">
@@ -2724,7 +3343,7 @@ export default function BotReviewQueue({ api, currentUser, referenceApi = null, 
           {loading && !data.items.length ? (
             <div className="ipw-list-empty"><Loader2 size={20} className="brq-spin" /><strong>Carregando…</strong></div>
           ) : data.items.length ? (
-            <ul className="brq-grid" aria-label="Conteúdos em grade" aria-busy={loading}>
+            <ul className={`brq-grid${ownPage?.wide ? ' is-wide' : ''}`} aria-label="Conteúdos em grade" aria-busy={loading}>
               {data.items.map((c) => <GridCard key={c.id} card={c} onOpen={setModalId} />)}
             </ul>
           ) : emptyList}

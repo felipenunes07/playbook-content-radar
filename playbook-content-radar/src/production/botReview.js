@@ -10,16 +10,37 @@ export const KIND_LABELS = {
   post_tweet: 'Post tweet',
   video_longo: 'Vídeo longo',
   post_linkedin: 'Post LinkedIn',
+  post_linkedin_fundo: 'Post fundo de funil',
+  cheat_sheet: 'Cheat sheet',
 };
 
 /** Post transacional do LinkedIn: página própria (Transacional), decisão vai direto ao bot dono. */
 export const LINKEDIN_KIND = 'post_linkedin';
+/** Post de fundo de funil do LinkedIn: página própria (Fundo de funil), para trazer partner e marcar reunião. */
+export const LINKEDIN_FUNNEL_KIND = 'post_linkedin_fundo';
+/** Todo post de LinkedIn feito por bot: mesma tela de revisão, cada tipo na sua página. */
+/** Bot do vídeo longo semanal com repositórios: página própria (Repositórios da Semana), fora da Revisão dos bots. */
+export const REPOS_BOT = 'Repositórios da Semana';
+/** Bot do curso de segundo cérebro: topo, meio e fundo de funil em post do LinkedIn, carrossel e roteiro. Página própria (Segundo Cérebro). */
+export const SECOND_BRAIN_BOT = 'Segundo Cérebro';
+/** Etapas do funil, na ordem: a etiqueta do cartão e o filtro da página Segundo Cérebro. */
+export const FUNNEL_STAGES = [
+  { key: 'topo', label: 'Topo' },
+  { key: 'meio', label: 'Meio' },
+  { key: 'fundo', label: 'Fundo' },
+];
+export const stageLabel = (stage) => FUNNEL_STAGES.find((s) => s.key === stage)?.label ?? null;
+export const isLinkedinKind = (kind) => kind === LINKEDIN_KIND || kind === LINKEDIN_FUNNEL_KIND;
+/** Cheat sheet / one-pager de vendas (página Cheat sheet): PDF ou imagem para baixar e postar; decisão vai direto ao bot dono. */
+export const CHEAT_SHEET_KIND = 'cheat_sheet';
 
 export const kindLabel = (kind) => KIND_LABELS[kind] || kind || 'Conteúdo';
 
 // Ordem dos filtros de status na tela. A fila do Victor vem primeiro.
 export const REVIEW_STATUSES = ['Aguardando Victor', 'Ajustar', 'Aprovado', 'Reprovado', 'Agendado', 'Published'];
 export const QUEUE_STATUS = 'Aguardando Victor';
+/** Aba "Ajuste feito": o bot refez depois do ajuste e espera o Victor (igual a RETURNED_QUEUE da função). Não é status. */
+export const RETURNED_QUEUE = 'ajuste_feito';
 
 export const STATUS_TONE = {
   'Aguardando Victor': 'waiting',
@@ -31,6 +52,8 @@ export const STATUS_TONE = {
 };
 
 export const statusLabel = (status) => (status === 'Published' ? 'Publicado' : status);
+/** Nome da aba: "Ajustar" é onde fica o que está com o bot refazendo, então a aba diz isso (Victor, 14/12/2026: não achava o post que mandou). */
+export const tabLabel = (status) => (status === 'Ajustar' ? 'Com o bot' : statusLabel(status));
 
 export const DECISION_LABELS = {
   approve: 'Aprovou',
@@ -53,7 +76,7 @@ export function decisionBlock(item, decision, comment, user, cover = chosenCover
   if (!canReview(user)) return `Só ${BOT_REVIEWERS.join(' ou ')} decidem.`;
   if (!item || !DECIDABLE_STATUSES.includes(item.status)) return `Item ${statusLabel(item?.status)} não aceita decisão.`;
   if (decision === 'approve' && item.status === 'Aprovado') return 'Já está aprovado.';
-  if (decision === 'approve' && coverOptions(item.attachments).length && !cover) return `Escolha ${item.content_kind === LINKEDIN_KIND ? 'o estilo' : 'a capa'} antes de aprovar.`;
+  if (decision === 'approve' && coverOptions(item.attachments).length && !cover) return `Escolha ${item.content_kind === LINKEDIN_FUNNEL_KIND ? 'a imagem' : isLinkedinKind(item.content_kind) ? 'o estilo' : 'a capa'} antes de aprovar.`;
   if (decision !== 'approve' && !String(comment || '').trim()) return 'Escreva o comentário.';
   return null;
 }
@@ -347,10 +370,26 @@ export function feedFold(text, { lines = 3, chars = 210 } = {}) {
  */
 export function downloadHref(a, code = '') {
   const src = mediaSrc(a);
-  if (!src || !a?.signed_url || !src.includes('/storage/v1/object/sign/')) return src;
-  const file = String(a.path || '').split('/').pop() || 'arquivo';
+  if (!src || !src.includes('/storage/v1/object/sign/')) return src;
+  const file = String(a.path || src.split('?')[0]).split('/').pop() || 'arquivo';
   const name = code ? `${code}-${file}` : file;
   return `${src}${src.includes('?') ? '&' : '?'}download=${encodeURIComponent(name)}`;
+}
+
+/**
+ * Arquivos do one-pager (página Cheat sheet), na ordem: PDF e imagem com o
+ * link da prévia (`src`) e o de baixar (`href`), e link de fora (planilha no
+ * Google, por exemplo) só para abrir. Arquivo sem link fica de fora.
+ */
+export function onePagerFiles(list, code = '') {
+  return sortMedia(list).flatMap((a) => {
+    if (a.kind === 'document' || a.kind === 'image') {
+      const src = mediaSrc(a);
+      return src ? [{ a, type: a.kind === 'document' ? 'pdf' : 'image', label: a.kind === 'document' ? 'PDF' : 'Imagem', src, href: downloadHref(a, code) }] : [];
+    }
+    const href = a.kind === 'link' ? safeHref(a.url) : null;
+    return href ? [{ a, type: 'link', label: hostLabel(href), src: href, href }] : [];
+  });
 }
 
 // ─── "o que mudou" ──────────────────────────────────────────────────────────
@@ -440,19 +479,35 @@ export function pinsComment(pins, where) {
 /** Junta os pedaços de comentário que têm texto. */
 export const joinComment = (...parts) => parts.map((p) => String(p || '').trim()).filter(Boolean).join('\n\n');
 
+/**
+ * Post de fundo de funil que veio só texto: o Victor escolhe quem faz a imagem
+ * ou o GIF e pede (Felipe, 18/12). Tudo vai ao LinkedIn Fundo de Funil, que faz
+ * no estilo pedido ou pede ao bot certo e anexa no mesmo post.
+ */
+export const MEDIA_MAKERS = [
+  { key: 'fundo', label: 'Fundo de Funil', how: 'com as suas opções de sempre (estilo da referência, Jonas Castro, Impeccable e a do LinkedIn Transacional)' },
+  { key: 'transacional', label: 'Transacional', how: 'feita pelo LinkedIn Transacional (peça a ele como nas opções extras e anexe aqui)' },
+  { key: 'jonas', label: 'Jonas Castro', how: 'só no estilo Jonas Castro' },
+  { key: 'impeccable', label: 'Impeccable', how: 'só no estilo Impeccable' },
+  { key: 'segundo', label: 'Segundo Cérebro', how: 'no visual do Segundo Cérebro (Founders OS, com os mascotes e os quadros de C:\\Users\\Felipe\\Desktop\\founders-os-frontend\\sessoes\\instagram\\)' },
+];
+const makerHow = (key) => (MEDIA_MAKERS.find((m) => m.key === key) || MEDIA_MAKERS[0]).how;
+export const askImagesComment = (key) => `Quero imagem neste post, ${makerHow(key)}. Mande como opções de estilo, com a mesma copy e o mesmo code.`;
+export const askGifComment = (key) => `Quero este post com GIF animado, ${makerHow(key)}. Anime e mande o GIF (attach_file, order 0, sem role, replace true), com a mesma copy e o mesmo code.`;
 export const VARIATIONS_COMMENT = 'Não gostei de nenhum estilo. Faça outras variações para este mesmo post, diferentes das que você mandou, e mande de novo como opções de estilo.';
 export const gifComment = (n) => `Faça o GIF animado no estilo ${n}.`;
 
 /**
  * O que a prévia do post do LinkedIn mostra: o GIF (ou outra mídia) se o bot já
- * mandou; senão o estilo escolhido; senão o primeiro estilo. Com `preferStyle`
- * (o Victor clicou num estilo depois do GIF), mostra o estilo no lugar do GIF.
+ * mandou; senão o estilo escolhido; senão o primeiro estilo.
  */
-export function linkedinMedia(attachments, chosenPath, preferStyle = false) {
+export function linkedinMedia(attachments, chosenPath, viewStyle = false) {
   const cards = sortMedia(attachments).filter((a) => !isCoverOption(a));
-  if (cards.length && !(preferStyle && chosenPath)) return cards;
   const options = coverOptions(attachments);
-  const chosen = options.find((a) => a.path === chosenPath) ?? options[0];
+  const picked = options.find((a) => a.path === chosenPath);
+  // Post que já tem GIF e ainda traz as opções: clicar numa opção mostra a opção.
+  if (cards.length && !(viewStyle && picked)) return cards;
+  const chosen = picked ?? options[0];
   return chosen ? [chosen] : [];
 }
 
@@ -478,6 +533,43 @@ export function formatDay(value) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00:00`) : new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
   return date.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }).replace('.', '');
+}
+
+const SP = 'America/Sao_Paulo';
+
+/** Quando o post vai ao ar: o agendamento do Zernio (em Brasília) ou, sem ele, o dia e a hora do hub. */
+export function airSlot(card) {
+  if (card?.scheduled_at) {
+    const at = new Date(card.scheduled_at);
+    if (!Number.isNaN(at.getTime())) {
+      return {
+        day: at.toLocaleDateString('en-CA', { timeZone: SP }),
+        time: at.toLocaleTimeString('pt-BR', { timeZone: SP, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+      };
+    }
+  }
+  if (card?.publish_date) return { day: card.publish_date, time: card.publish_time ? card.publish_time.slice(0, 5) : null };
+  return null;
+}
+
+/** "qui, 11/12 às 11:00" */
+export function airLabel(card) {
+  const slot = airSlot(card);
+  if (!slot) return null;
+  const date = new Date(`${slot.day}T12:00:00`);
+  const week = date.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+  const dm = `${slot.day.slice(8, 10)}/${slot.day.slice(5, 7)}`;
+  return slot.time ? `${week}, ${dm} às ${slot.time}` : `${week}, ${dm}`;
+}
+
+/** Semanas do mês (segunda a domingo); fora do mês fica null. month: 0 a 11. */
+export function monthGrid(year, month) {
+  const days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const lead = (new Date(Date.UTC(year, month, 1)).getUTCDay() + 6) % 7;
+  const cells = [...Array(lead).fill(null)];
+  for (let d = 1; d <= days; d += 1) cells.push(`${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+  while (cells.length % 7) cells.push(null);
+  return Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
 }
 
 export function formatDateTime(value) {
@@ -546,7 +638,8 @@ export function nextStep(item) {
       if (progress?.status === 'recebido') return `${bot} recebeu; falta começar a v${item.version + 1}`;
       return `Esperando ${bot} ler o ajuste`;
     case 'Aprovado':
-      if (item.content_kind === LINKEDIN_KIND) return 'Pronto para postar no LinkedIn';
+      if (isLinkedinKind(item.content_kind)) return 'Pronto para agendar';
+      if (item.content_kind === CHEAT_SHEET_KIND) return 'Pronto para baixar e postar';
       return item.content_kind === 'roteiro' ? null : 'Esperando o Social Media agendar';
     case 'Agendado': return 'Esperando publicar';
     default: return null;
@@ -562,9 +655,23 @@ export function decisionToast(decision, item, when = new Date(), notified = null
   const bot = item.origin_bot || 'o bot';
   const at = hourOf(when);
   const now = (who) => notified?.[who] === true;
-  if (item.content_kind === LINKEDIN_KIND) {
-    if (decision === 'approve') return `${code}Aprovado às ${at}. Pronto para postar: copie a copy e baixe o GIF aqui mesmo.`;
-    if (decision === 'adjust' && now(bot)) return `${code}Ajuste enviado às ${at}. O ${bot} foi avisado agora e vai refazer; a versão nova aparece aqui.`;
+  // Bot que recebe a decisão direto, sem passar pelo Showrunner.
+  if (isLinkedinKind(item.content_kind) || item.content_kind === CHEAT_SHEET_KIND || bot === SECOND_BRAIN_BOT) {
+    if (decision === 'approve' && item.content_kind === 'roteiro') {
+      return `${code}Roteiro aprovado às ${at}. Saiu desta página e foi para a Gravação, na página Instagram.`;
+    }
+    if (decision === 'approve') {
+      return item.content_kind === CHEAT_SHEET_KIND
+        ? `${code}Aprovado às ${at}. Baixe o arquivo aqui mesmo para postar ou mandar como lead magnet.`
+        : `${code}Aprovado às ${at}. Agende em Publicação, ao lado do post: escolha a rede, o dia e a hora.`;
+    }
+    if (decision === 'adjust' && now(bot)) return `${code}Ajuste enviado às ${at}. O ${bot} foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, vai para a aba Ajuste feito.`;
+    if (decision === 'reject' && now(bot)) return `${code}Reprovado às ${at}. O ${bot} foi avisado agora e guarda o motivo para os próximos.`;
+  }
+  // O vídeo longo do Repositórios da Semana: o dia é escolhido no hub e o bot também é avisado.
+  if (bot === REPOS_BOT && item.content_kind === 'video_longo') {
+    if (decision === 'approve') return `${code}Aprovado às ${at}. Agora escolha o dia e a hora em Publicação na comunidade, logo abaixo do vídeo.`;
+    if (decision === 'adjust' && now(bot)) return `${code}Ajuste enviado às ${at}. O ${bot} foi avisado agora; quando ele entregar, volta para Aguardando Victor.`;
     if (decision === 'reject' && now(bot)) return `${code}Reprovado às ${at}. O ${bot} foi avisado agora e guarda o motivo para os próximos.`;
   }
   if (decision === 'adjust' && now('Showrunner')) {
@@ -685,7 +792,7 @@ export const SOCIAL_NUDGE_MS = 10 * 60_000;
 // Eventos que acordam o Social Media: depois de cada um ele tem que responder.
 const SOCIAL_WAKERS = ['agendar', 'dm_aprovada', 'dm_ajuste', 'editado'];
 
-export function materialTrack({ status, scheduled_at = null, material, events = [], progress = [], automation = null, scheduleProgress = [], now = Date.now() }) {
+export function materialTrack({ status, scheduled_at = null, publishDate = null, material, events = [], progress = [], automation = null, ruleCheck = null, hubDm = null, scheduleProgress = [], now = Date.now() }) {
   const time = (v) => new Date(v).getTime();
   const asks = events.filter((e) => e.kind === 'pedido' || e.kind === 'ajuste');
   const lastAsk = asks.at(-1) ?? null;
@@ -696,30 +803,41 @@ export function materialTrack({ status, scheduled_at = null, material, events = 
 
   // A DM no Gaio: o Social Media relata a regra; o Victor aprova; o bot liga.
   const dmLive = automation?.status === 'ligado';
+  // Já agendado e o Direct não sairia: vale o que o hub leu no Gaio; sem leitura, o que o bot relatou.
+  // O hub tentou ligar a DM aprovada e não conseguiu: avisa já, sem esperar agendar.
+  const hubPending = hubDm === 'pendente';
+  const dmProblem = hubPending && ruleCheck?.problem ? ruleCheck.problem : !(scheduled && material?.keyword) ? null
+    : ruleCheck ? ruleCheck.problem : dmLive ? null : 'A regra do Gaio ainda não foi ligada.';
   const lastDm = events.filter((e) => e.kind === 'dm_aprovada' || e.kind === 'dm_ajuste' || e.kind === 'automacao').at(-1) ?? null;
   const dmApproved = Boolean(automation) && !dmLive && lastDm?.kind === 'dm_aprovada';
-  const socialBlocked = delivered && !scheduled ? (scheduleProgress.at(-1)?.status === 'bloqueado' ? scheduleProgress.at(-1) : null) : null;
+  // O Social Media só age depois que o time escolhe o dia no hub.
+  const needsSlot = delivered && !scheduled && !publishDate;
+  const MAGNET = 'Instagram Magnet';
+  const SOCIAL = 'Social Media';
+  const lastWake = delivered ? events.filter((e) => (SOCIAL_WAKERS.includes(e.kind) || (e.kind === 'automacao' && e.actor === 'Hub')) && time(e.created_at) >= time(material.delivered_at)).at(-1) ?? null : null;
+  // Trava de antes do último aviso já foi resolvida por quem avisou: só a nova conta.
+  const lastSaid = scheduleProgress.at(-1);
+  const socialBlocked = delivered && !scheduled && lastSaid?.status === 'bloqueado'
+    && (!lastWake || time(lastSaid.created_at) >= time(lastWake.created_at)) ? lastSaid : null;
 
   const steps = [
     { key: 'pedido', label: lastAsk?.kind === 'ajuste' && preparing ? 'Ajuste pedido' : 'Pedido', state: lastAsk || material ? 'done' : 'todo', at: lastAsk?.created_at ?? null, by: lastAsk?.actor ?? null },
     { key: 'preparando', label: 'Preparando', state: delivered ? 'done' : preparing ? (prog?.status === 'bloqueado' ? 'blocked' : 'now') : 'todo', at: prog?.created_at ?? null },
     { key: 'entregue', label: 'Entregue', state: delivered ? 'done' : 'todo', at: delivered ? material.delivered_at : null },
+    { key: 'dia', label: 'Dia', state: !delivered ? 'todo' : needsSlot ? 'now' : 'done', at: null },
     {
       key: 'dm', label: 'DM no Gaio',
-      state: !delivered ? 'todo' : dmLive || scheduled ? 'done' : socialBlocked ? 'blocked' : 'now',
+      state: dmProblem ? 'blocked' : !delivered ? 'todo' : dmLive || scheduled ? 'done' : needsSlot ? 'todo' : socialBlocked ? 'blocked' : 'now',
       at: dmLive ? automation.updated_at : null,
     },
-    { key: 'agendado', label: 'Agendado', state: scheduled && delivered ? 'done' : delivered && dmLive ? (socialBlocked ? 'blocked' : 'now') : 'todo', at: scheduled ? scheduled_at : null },
+    { key: 'agendado', label: 'Agendado', state: scheduled && delivered ? 'done' : delivered && dmLive && !needsSlot ? (socialBlocked ? 'blocked' : 'now') : 'todo', at: scheduled ? scheduled_at : null },
   ];
 
   // A vez do Social Media começa na entrega ou no último aviso a ele. Se ele não
   // disser nada (andamento ou DM relatada) em 10 min, o hub pede para cobrar.
-  const MAGNET = 'Instagram Magnet';
-  const SOCIAL = 'Social Media';
-  const lastWake = delivered ? events.filter((e) => SOCIAL_WAKERS.includes(e.kind) && time(e.created_at) >= time(material.delivered_at)).at(-1) ?? null : null;
   const socialSince = delivered ? Math.max(time(material.delivered_at), lastWake ? time(lastWake.created_at) : 0) : 0;
   const socialSaid = scheduleProgress.filter((p) => time(p.created_at) >= socialSince).at(-1) ?? null;
-  const socialHeard = Boolean(socialSaid) || (automation && time(automation.updated_at) >= socialSince);
+  const socialHeard = Boolean(socialSaid) || (automation && automation.reported_by !== 'Hub' && time(automation.updated_at) >= socialSince);
   const wakeFailed = lastWake?.notified === false;
   const socialStale = !socialHeard && now - socialSince >= SOCIAL_NUDGE_MS;
   const social = (text) => {
@@ -734,7 +852,13 @@ export function materialTrack({ status, scheduled_at = null, material, events = 
   else if (preparing && prog?.status === 'recebido') headline = { tone: 'busy', who: MAGNET, text: 'O Instagram Magnet recebeu o pedido.' };
   else if (preparing && lastAsk.notified === false) headline = { tone: 'warn', who: MAGNET, text: 'O Instagram Magnet não respondeu ao pedido. Mande de novo.' };
   else if (preparing) headline = { tone: 'busy', who: MAGNET, text: 'Esperando o Instagram Magnet pegar o pedido.' };
-  else if (delivered && scheduled) headline = { tone: 'done', who: null, text: 'Material entregue e post agendado.' };
+  else if (dmProblem) headline = { tone: 'blocked', who: SOCIAL, text: `Quem comentar ${material.keyword} pode ficar sem o Direct. ${dmProblem}` };
+  else if (delivered && scheduled) {
+    const when = airLabel({ scheduled_at });
+    headline = { tone: 'done', who: null, text: when ? `Agendado no Zernio: vai ao ar ${when}.` : 'Agendado no Zernio.' };
+  }
+  else if (needsSlot) headline = { tone: 'action', who: 'Victor', text: 'Sua vez: escolha o dia e a hora do Reels.' };
+  else if (hubPending) headline = { tone: 'busy', who: 'Hub', text: 'DM aprovada. O hub está ligando a regra no Gaio; depois o Social Media agenda.' };
   else if (socialBlocked) headline = { tone: 'blocked', who: SOCIAL, text: `Social Media travou: ${socialBlocked.message || 'o bot não disse o motivo'}`, nudge: true };
   else if (delivered && dmLive) headline = social('DM ligada no Gaio. Falta o Social Media agendar.');
   else if (delivered && dmApproved) headline = social('DM aprovada. O Social Media liga a regra no Gaio e agenda.');
@@ -742,7 +866,7 @@ export function materialTrack({ status, scheduled_at = null, material, events = 
   else if (delivered && automation) headline = { tone: 'action', who: 'Victor', text: 'Sua vez: confira a DM do Gaio e aprove.' };
   else if (delivered) headline = social('O Social Media está montando a DM no Gaio.');
   else headline = { tone: 'idle', who: 'Victor', text: 'Ainda não foi pedido ao Instagram Magnet.' };
-  return { steps, headline, delivered, preparing, dmApproved, waitingSocial: headline.who === SOCIAL && headline.tone !== 'blocked' };
+  return { steps, headline, delivered, preparing, dmApproved, dmProblem, hubPending, needsSlot, waitingSocial: headline.who === SOCIAL && headline.tone !== 'blocked' };
 }
 
 // Alinha duas listas (LCS), sem varrer o começo e o fim que já são iguais.
@@ -850,7 +974,7 @@ export function phaseHint(item) {
   if (journey === 'edicao') return 'O Reels Editor está editando o vídeo gravado. Quando ele entregar, o vídeo aparece aqui para você aprovar.';
   if (journey === 'video') {
     if (status === 'Ajustar') return 'O Reels Editor está refazendo com os seus ajustes. Volta para você quando ele mandar a versão nova.';
-    if (status === 'Aprovado') return 'No Material: o Instagram Magnet monta a página do Notion e o Social Media monta a DM no Gaio e agenda. Sai daqui quando for para Agendado.';
+    if (status === 'Aprovado') return 'No Material: o Instagram Magnet monta a página do Notion, você escolhe o dia e o Social Media monta a DM no Gaio e agenda. Sai daqui quando for para Agendado.';
     if (status === 'Agendado') return 'Agendado. Sai daqui quando for publicado.';
     if (status === 'Aguardando Victor') return 'Aprovar leva para o Material. Pedir ajuste manda de volta ao Reels Editor. Voltar para Gravação descarta este vídeo e pede uma gravação nova.';
   }

@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Archive, ArrowLeft, Bot, CalendarDays, Eye, Search, X,
+  Archive, ArrowLeft, Bot, CalendarDays, Eye, FileText, Lightbulb, Search, X,
 } from 'lucide-react';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import {
   STAGES, boardStage, boardSummary, canArchive, cardStatus, priorityOf, stageOf,
 } from './leadMagnetBoard.js';
 import LeadMagnetPauta from './LeadMagnetPauta.jsx';
+import NewIdeaPanel, { NEW_IDEA_TARGETS, useIdeaSavedCount } from './NewIdeaPanel.jsx';
 import './ideaProduction.css';
 import './productionBoard.css';
 
@@ -69,8 +70,14 @@ function BoardCard({ idea, status, primary, archivable, onOpen, onArchive }) {
   );
 }
 
-export default function IdeaProductionWorkspace({ ideas, currentUser, updateState, onSchedule, ideaApi = null, roomApi = null }) {
+export default function IdeaProductionWorkspace({ ideas, currentUser, updateState, onSchedule, ideaApi = null, roomApi = null, onOpenReview = null }) {
   const [query, setQuery] = useState('');
+  // Nova ideia do zero para o bot Lead Magnet (Victor, 14/12/2026), com rascunho.
+  // 'new' (Nova ideia), 'drafts' (Salvas: os rascunhos à vista) ou null (quadro).
+  const [ideaView, setIdeaView] = useState(null);
+  const ideaOpen = ideaView !== null;
+  const canNewIdea = Boolean(roomApi) && BOT_REVIEWERS.includes(currentUser);
+  const [savedCount, setSavedCount] = useIdeaSavedCount(canNewIdea ? roomApi : null, NEW_IDEA_TARGETS['lead-magnet'].kind);
   const [detailId, setDetailId] = useState(null);
   const [archived, setArchived] = useState(null);
   // Pedidos ao bot por id da ideia (com a entrega, quando houver).
@@ -191,7 +198,7 @@ export default function IdeaProductionWorkspace({ ideas, currentUser, updateStat
   const counts = Object.fromEntries(STAGES.map((stage) => [stage.id, likedIdeas.filter((idea) => stageById[idea.id] === stage.id).length]));
 
   return (
-    <section className="idea-production-workspace pqb-workspace">
+    <section className={`idea-production-workspace pqb-workspace${ideaOpen ? ' brq' : ''}`}>
       {requestError && (
         <p className="pqb-error" role="alert">
           {requestError}
@@ -199,7 +206,21 @@ export default function IdeaProductionWorkspace({ ideas, currentUser, updateStat
         </p>
       )}
 
-      {detailIdea ? (
+      {ideaOpen && canNewIdea ? (
+        <>
+          <header className="pqb-head">
+            <div className="pqb-head-title">
+              <button type="button" className="pqb-back" onClick={() => setIdeaView(null)}><ArrowLeft size={14} /> Voltar ao quadro</button>
+              <h1>{ideaView === 'drafts' ? 'Salvas para o Lead Magnet' : 'Nova ideia de Lead Magnet'}</h1>
+              <p>{ideaView === 'drafts'
+                ? 'Rascunhos e ideias mandadas ficam aqui até você arquivar. O bot só lê as mandadas.'
+                : 'Anote como rascunho e mande quando quiser. O Lead Magnet devolve um roteiro, que você revisa na aba Instagram.'}</p>
+            </div>
+          </header>
+          <NewIdeaPanel api={roomApi} currentUser={currentUser} target={NEW_IDEA_TARGETS['lead-magnet']} onOpenItem={onOpenReview}
+            view={ideaView} onView={setIdeaView} onSavedCount={setSavedCount} />
+        </>
+      ) : detailIdea ? (
         <LeadMagnetPauta
           key={detailIdea.id}
           idea={detailIdea}
@@ -228,6 +249,14 @@ export default function IdeaProductionWorkspace({ ideas, currentUser, updateStat
                 <Search size={14} />
                 <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar pauta, autor ou tema" />
               </label>
+              {canNewIdea && (
+                <>
+                  <button type="button" className="pqb-saved" onClick={() => setIdeaView('drafts')}>
+                    <FileText size={14} /> Salvas <strong className={savedCount ? '' : 'is-zero'}>{savedCount}</strong>
+                  </button>
+                  <button type="button" className="pqb-new-idea" onClick={() => setIdeaView('new')}><Lightbulb size={14} /> Nova ideia</button>
+                </>
+              )}
               <span className="pqb-who">{currentUser === 'Victor' ? 'Revisando como' : 'Produzindo como'} <strong>{currentUser}</strong></span>
             </div>
           </header>
