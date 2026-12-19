@@ -903,6 +903,20 @@ describe('handleRoom', () => {
     expect((await call({ action: 'set_result', id: ID, reviewer: 'Felipe', conversations_opened: 1 }, travado)).status).toBe(409);
   });
 
+  it('mark_published: o Victor postou fora do hub e marca como publicado com o link', async () => {
+    const markPublished = vi.fn(async () => row({ status: 'Published', published_url: 'https://www.linkedin.com/feed/update/x' }));
+    const res = await call({ action: 'mark_published', id: ID, reviewer: 'Victor', published_url: ' https://www.linkedin.com/feed/update/x ' }, fakeDeps({ markPublished }));
+    expect(res.status).toBe(200);
+    expect(markPublished).toHaveBeenCalledWith({ id: ID, reviewer: 'Victor', published_url: 'https://www.linkedin.com/feed/update/x' });
+    expect(res.body).toMatchObject({ ok: true, status: 'Published', published_url: 'https://www.linkedin.com/feed/update/x' });
+    for (const bad of [{}, { published_url: '' }, { published_url: 'http://x' }, { published_url: 3 }]) {
+      expect((await call({ action: 'mark_published', id: ID, reviewer: 'Victor', ...bad }, fakeDeps({ markPublished }))).status).toBe(400);
+    }
+    expect((await call({ action: 'mark_published', id: ID, reviewer: 'Bot', published_url: 'https://x.com/p' }, fakeDeps({ markPublished }))).status).toBe(403);
+    const reprovado = fakeDeps({ markPublished: vi.fn(async () => { throw Object.assign(new Error('o T01 está Reprovado'), { code: '55000' }); }) });
+    expect((await call({ action: 'mark_published', id: ID, reviewer: 'Victor', published_url: 'https://x.com/p' }, reprovado)).status).toBe(409);
+  });
+
   it('get: mídia que não assinou fica com signed_url null', async () => {
     const deps = fakeDeps({
       getItem: vi.fn(async () => row({ parent_id: null, attachments: [{ kind: 'image', provider: 'storage', path: 'sumiu.png' }] })),

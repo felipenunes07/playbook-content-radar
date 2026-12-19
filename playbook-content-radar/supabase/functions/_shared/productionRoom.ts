@@ -380,6 +380,7 @@ export type RoomRequest =
   | { action: 'set_publish_slot'; id: string; reviewer: string; publish_date: string; publish_time: string }
   | { action: 'cancel_publish_slot'; id: string; reviewer: string }
   | ({ action: 'set_result' } & ResultInput)
+  | ({ action: 'mark_published' } & MarkPublishedInput)
   | { action: 'edit_material'; id: string; reviewer: string; notion_url: string; keyword: string | null }
   | { action: 'add_edit_note'; item_id: string; version: number; at_seconds: number | null; comment: string; image_path: string | null; reviewer: string }
   | { action: 'edit_note_upload'; item_id: string; mime: string; size: number; reviewer: string }
@@ -388,7 +389,7 @@ export type RoomRequest =
   | { action: 'news'; since: string }
   | ({ action: 'edit' } & EditInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'cancel_publish_slot', 'approve_dm', 'adjust_dm', 'set_dm_autopilot', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit', 'set_result'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'cancel_publish_slot', 'approve_dm', 'adjust_dm', 'set_dm_autopilot', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit', 'set_result', 'mark_published'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue', 'funnel_stage'],
   get: ['id'],
@@ -416,10 +417,13 @@ const FIELDS: Record<string, string[]> = {
   news: ['since'],
   edit: ['id', 'version', 'script', 'caption', 'editor'],
   set_result: ['id', 'reviewer', 'conversations_opened', 'published_url'],
+  mark_published: ['id', 'reviewer', 'published_url'],
 };
 
 /** Resultado do post, anotado depois de publicar: conversas abertas e link. */
 export type ResultInput = { id: string; reviewer: string; conversations_opened: number | null; published_url: string | null };
+/** Já publiquei: o Victor postou fora do hub e cola o link (19/12/2026). */
+export type MarkPublishedInput = { id: string; reviewer: string; published_url: string };
 export const MAX_CONVERSATIONS = 10_000;
 
 type Obj = Record<string, unknown>;
@@ -610,6 +614,14 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     }
     if (raw && (!/^https:\/\/\S+$/.test(raw) || raw.length > 2000)) throw new RoomError('O link publicado precisa começar com https://');
     return { action, id: uuid(body.id), reviewer: reviewerOf(body), conversations_opened: (n as number | null | undefined) ?? null, published_url: raw || null };
+  }
+
+  // Já publiquei: postou direto no LinkedIn; o link é obrigatório.
+  if (action === 'mark_published') {
+    if (typeof body.published_url !== 'string') throw new RoomError('Cole o link do post publicado');
+    const url = body.published_url.trim();
+    if (!/^https:\/\/[^/\s?#]+\S*$/.test(url) || url.length > 2000) throw new RoomError('O link publicado precisa começar com https://');
+    return { action, id: uuid(body.id), reviewer: reviewerOf(body), published_url: url };
   }
 
   // Aprovar a DM, com o texto que o Victor editou no hub se veio.
@@ -1341,6 +1353,8 @@ export type RoomDeps = {
   setPublishSlot?(input: { id: string; reviewer: string; publish_date: string; publish_time: string }): Promise<ItemRow>;
   /** set_result: conversas abertas e link publicado (RPC set_content_result). */
   setResult?(input: ResultInput): Promise<ItemRow>;
+  /** mark_published: postou fora do hub, vai para Publicado (RPC mark_content_published). */
+  markPublished?(input: MarkPublishedInput): Promise<ItemRow>;
   /** cancel_publish_slot: apaga o dia e tira de Agendado (RPC clear_publish_slot). */
   clearPublishSlot?(input: { id: string; reviewer: string }): Promise<ItemRow>;
   /** reopen_edit: vídeo editado Aprovado volta para Aguardando Victor. */
@@ -2330,6 +2344,16 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
         return reviewErrorToResponse(error, 'Não consegui salvar o resultado');
       }
       return { status: 200, body: { ok: true, conversations_opened: item.conversations_opened ?? null, published_url: item.published_url ?? null } };
+    }
+    case 'mark_published': {
+      if (!deps.markPublished) return fail(501, 'Marcar como publicado pelo hub ainda não está ligado');
+      let item: ItemRow;
+      try {
+        item = await deps.markPublished({ id: req.id, reviewer: req.reviewer, published_url: req.published_url });
+      } catch (error) {
+        return reviewErrorToResponse(error, 'Não consegui marcar como publicado');
+      }
+      return { status: 200, body: { ok: true, status: item.status, published_url: item.published_url ?? null } };
     }
     case 'cancel_publish_slot': {
       if (!deps.clearPublishSlot) return fail(501, 'Cancelar o agendamento pelo hub ainda não está ligado');
