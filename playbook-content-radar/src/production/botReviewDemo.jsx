@@ -38,16 +38,19 @@ const layersArt = (() => {
 })();
 
 // One-pager do cheat sheet do demo: página A4 em pé, com blocos para imprimir e rabiscar.
-const onePagerArt = (title, rows) => {
+const onePagerArt = (title, rows, accent = '#0a66c2', paper = '#f6f8fa') => {
   const blocks = rows.map((r, i) => {
     const y = 330 + i * 330;
-    return `<rect x="90" y="${y}" width="1060" height="290" rx="18" fill="#fff" stroke="#d5dbe3" stroke-width="3"/><text x="130" y="${y + 70}" font-family="Arial" font-weight="bold" font-size="44" fill="#0a66c2">${i + 1}. ${r}</text>${[0, 1, 2].map((l) => `<line x1="130" x2="1110" y1="${y + 140 + l * 50}" y2="${y + 140 + l * 50}" stroke="#e3e7ec" stroke-width="3"/>`).join('')}`;
+    return `<rect x="90" y="${y}" width="1060" height="290" rx="18" fill="#fff" stroke="#d5dbe3" stroke-width="3"/><text x="130" y="${y + 70}" font-family="Arial" font-weight="bold" font-size="44" fill="${accent}">${i + 1}. ${r}</text>${[0, 1, 2].map((l) => `<line x1="130" x2="1110" y1="${y + 140 + l * 50}" y2="${y + 140 + l * 50}" stroke="#e3e7ec" stroke-width="3"/>`).join('')}`;
   }).join('');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1754" viewBox="0 0 1240 1754"><rect width="1240" height="1754" fill="#f6f8fa"/><text x="90" y="170" font-family="Arial" font-weight="bold" font-size="72" fill="#142033">${title}</text><text x="90" y="245" font-family="Arial" font-size="36" fill="#56687a">Imprima, rabisque e use na próxima reunião</text>${blocks}<text x="90" y="1700" font-family="Arial" font-size="30" fill="#8a97a6">@playbooklab · placeholder</text></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1754" viewBox="0 0 1240 1754"><rect width="1240" height="1754" fill="${paper}"/><text x="90" y="170" font-family="Arial" font-weight="bold" font-size="72" fill="#142033">${title}</text><text x="90" y="245" font-family="Arial" font-size="36" fill="#56687a">Imprima, rabisque e use na próxima reunião</text>${blocks}<text x="90" y="1700" font-family="Arial" font-size="30" fill="#8a97a6">@playbooklab · placeholder</text></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 };
 const oneOnOneArt = onePagerArt('One-on-one de vendas', ['Como foi a semana', 'Números do pipeline', 'Uma call para revisar', 'Próximo passo combinado']);
-const callReviewArt = onePagerArt('Monitoria de call', ['Abertura e agenda', 'Descoberta da dor', 'Próximo passo marcado', 'Nota e um ponto a treinar']);
+// CS02 como o CS03 de verdade: 5 opções de layout (PNG, order 0..4).
+const CALL_ROWS = ['Abertura e agenda', 'Descoberta da dor', 'Próximo passo marcado', 'Nota e um ponto a treinar'];
+const callReviewLayouts = [['#0a66c2', '#f6f8fa'], ['#0d8a5c', '#eef7f2'], ['#b25e00', '#fbf4ea'], ['#5b3aa8', '#f3effa'], ['#c8372b', '#fbefee']]
+  .map(([accent, paper], i) => onePagerArt(`Monitoria de call · ${String.fromCharCode(65 + i)}`, CALL_ROWS, accent, paper));
 
 const SLIDE_COLORS = ['#0a66c2', '#142033', '#0d8a5c', '#b25e00', '#5b3aa8', '#c8372b', '#0a66c2'];
 const SLIDE_TEXT = [
@@ -236,7 +239,7 @@ function seed() {
       status: 'Aguardando Victor', platform: 'LinkedIn', version: 1, publish_date: null, created_at: ago(3), updated_at: ago(3), parent_id: null,
       script: null, caption: 'A planilha de monitoria de call que o gestor preenche ouvindo a gravação.',
       source_links: [], inspiration: [],
-      attachments: [stored('items/cs02/v1/monitoria.png', callReviewArt, { kind: 'image', mime: 'image/png', order: 0, width: 1240, height: 1754 })],
+      attachments: callReviewLayouts.map((art, i) => stored(`items/cs02/v1/CS02-${String.fromCharCode(65 + i)}.png`, art, { kind: 'image', mime: 'image/png', order: i, width: 1240, height: 1754 })),
     },
     {
       id: ids.cheatOk, code: 'CS00', content_kind: 'cheat_sheet', origin_bot: 'Cheat Sheet', title: 'Checklist de qualificação BANT',

@@ -16,7 +16,7 @@ import {
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, tabLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
-  returnedLabel, RETURNED_QUEUE, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, onePagerFiles, REPOS_BOT, SECOND_BRAIN_BOT, FUNNEL_STAGES, stageLabel, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, MEDIA_MAKERS, askImagesComment, askGifComment, gifComment,
+  returnedLabel, RETURNED_QUEUE, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, onePagerFiles, optionLetter, sheetOptions, sheetPickComment, REPOS_BOT, SECOND_BRAIN_BOT, FUNNEL_STAGES, stageLabel, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, MEDIA_MAKERS, askImagesComment, askGifComment, gifComment,
 } from './botReview.js';
 import DownloadButton from './DownloadButton.jsx';
 import { BOT_REVIEWERS } from '../teamConfig.js';
@@ -318,7 +318,8 @@ function Missing({ label = 'Arquivo indisponível. Recarregue para gerar um link
 }
 
 // Imagem grande em tela cheia. Esc fecha só ela (não o modal da grade embaixo).
-function Lightbox({ images, start, onClose }) {
+// `caption(i)` troca a legenda e `action(i)` põe um botão embaixo da imagem.
+function Lightbox({ images, start, onClose, caption = null, action = null }) {
   const [index, setIndex] = useState(start);
   const total = images.length;
   useEffect(() => {
@@ -332,7 +333,7 @@ function Lightbox({ images, start, onClose }) {
   }, [onClose, total]);
   const img = images[index];
   const src = mediaSrc(img);
-  const label = `Imagem ${index + 1} de ${total}`;
+  const label = caption ? caption(index) : `Imagem ${index + 1} de ${total}`;
   return (
     <div className="brq-lightbox" role="dialog" aria-modal="true" aria-label={label}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -341,7 +342,8 @@ function Lightbox({ images, start, onClose }) {
       {total > 1 && <button type="button" className="brq-lightbox-nav is-prev" onClick={() => setIndex(index - 1)} disabled={index === 0} aria-label="Imagem anterior"><ChevronLeft size={24} /></button>}
       <figure>
         {src ? <img src={src} alt={label} /> : <Missing />}
-        <figcaption>{img?.role === 'cover' ? 'Capa · ' : ''}{index + 1}/{total}</figcaption>
+        <figcaption>{caption ? label : <>{img?.role === 'cover' ? 'Capa · ' : ''}{index + 1}/{total}</>}</figcaption>
+        {action?.(index)}
       </figure>
       {total > 1 && <button type="button" className="brq-lightbox-nav is-next" onClick={() => setIndex(index + 1)} disabled={index === total - 1} aria-label="Próxima imagem"><ChevronRight size={24} /></button>}
     </div>
@@ -452,14 +454,64 @@ function DocumentPreview({ documents }) {
 
 // Cheat sheet: o one-pager inteiro (PDF na altura de uma página A4, imagem sem
 // corte), cada arquivo com Baixar. É o que o Victor imprime e rabisca.
-function OnePagerPreview({ attachments, code }) {
-  const files = onePagerFiles(attachments, code);
-  if (!files.length) return <Notice tone="warn">O bot ainda não enviou o arquivo.</Notice>;
-  const count = (type) => files.filter((f) => f.type === type).length;
-  const nth = (f) => (count(f.type) > 1 ? ` ${files.filter((g) => g.type === f.type).indexOf(f) + 1}` : '');
+// Com várias imagens, cada uma é uma opção de layout (A, B, C… na ordem): ficam
+// lado a lado, um clique abre grande e dá para marcar a escolhida (pedido do
+// Felipe em 15/12). Com imagem, o PDF vira só link de baixar (era a mesma
+// opção repetida).
+function OnePagerPreview({ attachments, code, picked = null, onPick = null }) {
+  const [zoom, setZoom] = useState(null);
+  const closeZoom = useCallback(() => setZoom(null), []);
+  const all = onePagerFiles(attachments, code);
+  if (!all.length) return <Notice tone="warn">O bot ainda não enviou o arquivo.</Notice>;
+  const images = all.filter((f) => f.type === 'image');
+  const pdfLinks = images.length > 0;
+  const files = pdfLinks ? all.filter((f) => f.type !== 'pdf') : all;
+  const pdfs = pdfLinks ? all.filter((f) => f.type === 'pdf') : [];
+  const count = (type) => all.filter((f) => f.type === type).length;
+  const nth = (f) => (count(f.type) > 1 ? ` ${all.filter((g) => g.type === f.type).indexOf(f) + 1}` : '');
+  const many = images.length > 1;
+  const pickButton = (f, i, big = false) => {
+    if (!onPick) return null;
+    const on = picked === f.a.path;
+    return (
+      <button type="button" className={`lft-btn${on ? ' is-primary' : ''}${big ? ' csh-pick-big' : ''}`} aria-pressed={on}
+        onClick={() => onPick(on ? null : f.a.path)} aria-label={on ? `Desmarcar a opção ${optionLetter(i)}` : `Escolher a opção ${optionLetter(i)}`}>
+        {on ? <><Check size={14} /> Escolhida</> : 'Escolher'}
+      </button>
+    );
+  };
   return (
     <section className="csh-preview" aria-label="One-pager">
-      {files.map((f, i) => {
+      {many && (
+        <p className="csh-grid-hint">
+          <strong>{images.length} opções de layout</strong> · clique numa para ver grande{onPick ? ' e marque a escolhida' : ''}
+        </p>
+      )}
+      {many && (
+        <div className="csh-grid" role="list" aria-label="Opções de layout">
+          {images.map((f, i) => {
+            const on = picked === f.a.path;
+            return (
+              <figure key={f.a.path || f.src} role="listitem" className={`csh-option${on ? ' is-selected' : ''}`}>
+                <button type="button" className="csh-thumb" onClick={() => setZoom(i)} aria-label={`Ver a opção ${optionLetter(i)} grande`}>
+                  <img src={f.src} alt={`Opção ${optionLetter(i)}`} loading="lazy" />
+                  <span className="csh-letter" aria-hidden="true">{optionLetter(i)}</span>
+                </button>
+                <figcaption className="csh-option-bar">
+                  {pickButton(f, i)}
+                  {f.href && <a href={f.href} download target="_blank" rel="noreferrer" aria-label={`Baixar a opção ${optionLetter(i)}`} title="Baixar"><Download size={14} /></a>}
+                </figcaption>
+              </figure>
+            );
+          })}
+        </div>
+      )}
+      {many && zoom !== null && (
+        <Lightbox images={images.map((f) => f.a)} start={zoom} onClose={closeZoom}
+          caption={(i) => `Opção ${optionLetter(i)} de ${images.length}${picked === images[i].a.path ? ' · escolhida' : ''}`}
+          action={(i) => pickButton(images[i], i, true)} />
+      )}
+      {files.filter((f) => !(many && f.type === 'image')).map((f, i) => {
         if (f.type === 'link') {
           return (
             <a key={f.src} className="csh-link" href={f.src} target="_blank" rel="noreferrer noopener">
@@ -484,6 +536,13 @@ function OnePagerPreview({ attachments, code }) {
           </figure>
         );
       })}
+      {pdfs.map((f) => (
+        f.href && (
+          <a key={f.a.path || f.src} className="csh-link" href={f.href} download target="_blank" rel="noreferrer">
+            <FileText size={14} /> Baixar o PDF{nth(f)}{fileSizeLabel(f.a.size) && <small>{fileSizeLabel(f.a.size)}</small>} <Download size={12} />
+          </a>
+        )
+      ))}
     </section>
   );
 }
@@ -1646,15 +1705,20 @@ function TextBlocks({ item, currentUser, draft, setDraft, saving, notice, onStar
   );
 }
 
-function DecisionPanel({ item, currentUser, comment, setComment, busy, editing, onDecide, cover, notes = null, pinned = '' }) {
+function DecisionPanel({ item, currentUser, comment, setComment, busy, editing, onDecide, cover, notes = null, pinned = '', sheetPick = null }) {
   if (!canReview(currentUser)) {
     return <div className="brq-decision-note">Só {BOT_REVIEWERS.join(' ou ')} decidem. Você está como {currentUser || 'visitante'}.</div>;
   }
   if (!DECIDABLE_STATUSES.includes(item.status)) {
     return <div className="brq-decision-note">Este conteúdo está <strong>{statusLabel(item.status)}</strong> e não aceita mais decisão.</div>;
   }
-  const blocked = (d) => Boolean(busy) || editing || Boolean(decisionBlock(item, d, comment || pinned, currentUser, cover));
-  const hint = (d) => decisionBlock(item, d, comment || pinned, currentUser, cover) || undefined;
+  // Cheat sheet com várias opções de layout: aprovar pede a opção marcada.
+  const pickText = sheetPickComment(item.attachments, sheetPick);
+  const needsPick = item.content_kind === CHEAT_SHEET_KIND && sheetOptions(item.attachments).length > 1 && !pickText;
+  const PICK_HINT = 'Marque a opção de layout para aprovar.';
+  const block = (d) => decisionBlock(item, d, comment || pinned, currentUser, cover) || (d === 'approve' && needsPick ? PICK_HINT : null);
+  const blocked = (d) => Boolean(busy) || editing || Boolean(block(d));
+  const hint = (d) => block(d) || undefined;
   const icon = (d, Icon) => (busy === d ? <Loader2 size={15} className="brq-spin" /> : <Icon size={15} />);
   const needsCover = coverOptions(item.attachments).length > 0 && !cover;
   return (
@@ -1663,6 +1727,8 @@ function DecisionPanel({ item, currentUser, comment, setComment, busy, editing, 
         <label htmlFor="brq-comment">Comentário para o bot</label>
         <small>{editing ? 'Salve ou cancele a edição do texto antes de decidir' : <>Decidindo como <strong>{currentUser}</strong> · versão {item.version}</>}</small>
         {needsCover && <p className="brq-cover-hint" data-testid="cover-hint"><ImageIcon size={13} /> {item.content_kind === LINKEDIN_FUNNEL_KIND ? 'Escolha a imagem para aprovar.' : isLinkedinKind(item.content_kind) ? 'Escolha o estilo para aprovar. Para o bot fazer o GIF num deles, escolha e peça o ajuste.' : 'Escolha a capa para aprovar.'}</p>}
+        {needsPick && <p className="brq-cover-hint" data-testid="pick-hint"><ImageIcon size={13} /> {PICK_HINT}</p>}
+        {pickText && <p className="brq-cover-hint is-ok" data-testid="pick-note"><Check size={13} /> Vai junto no comentário: “{pickText}”</p>}
       </div>
       <textarea id="brq-comment" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={5000}
         placeholder={notes ? 'Comentário para reprovar ou aprovar. Os ajustes vão na lista de ajustes da edição.' : 'O que o bot precisa mudar? Obrigatório para pedir ajuste ou reprovar.'} />
@@ -2308,12 +2374,14 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(null);
   const [cover, setCover] = useState(null);
+  // Cheat sheet com várias opções de layout: a marcada vai no comentário da decisão.
+  const [sheetPick, setSheetPick] = useState(null);
   const [shownVersion, setShownVersion] = useState(null);
   const [pins, setPins] = useState([]);
   const [pinning, setPinning] = useState(false);
   // Post com GIF e opções de estilo: abre no GIF; clicar numa opção mostra a opção.
   const [viewStyle, setViewStyle] = useState(false);
-  useEffect(() => { setViewStyle(false); }, [id]);
+  useEffect(() => { setViewStyle(false); setSheetPick(null); }, [id]);
   useEffect(() => { setPins([]); setPinning(false); }, [id, cover, viewStyle]);
   const [comparing, setComparing] = useState(false);
   useEffect(() => { setShownVersion(null); setComparing(false); }, [id]);
@@ -2365,7 +2433,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     try {
       const options = coverOptions(data.item.attachments);
       const chosen = 'cover' in over ? over.cover : cover;
-      const res = await api.review(reviewPayload(data.item, decision, over.comment ?? joinComment(comment, pinnedText), currentUser, options.length ? chosen : null));
+      const picked = sheetPickComment(data.item.attachments, sheetPick);
+      const res = await api.review(reviewPayload(data.item, decision, over.comment ?? joinComment(picked, comment, pinnedText), currentUser, options.length ? chosen : null));
       setComment('');
       setPins([]);
       setPinning(false);
@@ -2881,7 +2950,8 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
         <div className="lfp-grid is-cheat">
           <div className="lfp-col">
             {versionTabs}
-            <OnePagerPreview key={shownOld ? shownOld.version : 'atual'} attachments={shownOld ? shownOld.attachments : item.attachments} code={item.code} />
+            <OnePagerPreview key={shownOld ? shownOld.version : 'atual'} attachments={shownOld ? shownOld.attachments : item.attachments} code={item.code}
+              picked={shownOld ? null : sheetPick} onPick={!shownOld && canDecide ? setSheetPick : null} />
           </div>
           <div className="lfp-side">
             <WhatChanged diff={diff} sectionRef={diffRef} />
@@ -2957,7 +3027,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
 
       {item && !materialPhase && (
         <footer className="ipw-inspector-actions brq-actions">
-          <DecisionPanel item={item} currentUser={currentUser} comment={comment} setComment={setComment} busy={busy || (saving && 'save')} editing={Boolean(draft)} onDecide={decide} cover={cover} notes={notesMode} pinned={pinnedText} />
+          <DecisionPanel item={item} currentUser={currentUser} comment={comment} setComment={setComment} busy={busy || (saving && 'save')} editing={Boolean(draft)} onDecide={decide} cover={cover} notes={notesMode} pinned={pinnedText} sheetPick={sheetPick} />
         </footer>
       )}
     </article>
