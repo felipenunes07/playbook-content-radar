@@ -83,6 +83,15 @@ describe('calendário: um formato só para o cartão, o dia e o detalhe', () => 
     expect(e).toMatchObject({ title: '🧰 Repositórios da Semana #03', kind: 'Vídeo longo' });
   });
 
+  it('Repositórios da Semana publicado na comunidade fica no calendário, mesmo com Instagram coletado no dia', () => {
+    const rs = row({ network: 'comunidade', status: 'publicado', scheduled_for: '2026-12-18T17:00:00Z', post_url: 'https://whop.com/x', content_kind: 'video_longo', source: 'repositorios' });
+    const coletado = { platform: 'instagram', published_at: '2026-12-18T17:00:00Z' };
+    const zernio = { id: 'z9', network: 'instagram', scheduled_for: '2026-12-18T17:00:00Z', caption: 'Reels' };
+    const list = calendarItems(calendarEntries([rs], [coletado], [zernio]), [], []);
+    expect(list).toHaveLength(2);
+    expect(list.find((i) => i.platform === 'comunidade')).toMatchObject({ status: 'publicado', origin: 'repositorios', url: 'https://whop.com/x', dayKey: '2026-12-18', time: '14:00' });
+  });
+
   it('coletado sem data não entra', () => {
     expect(calendarItems([], [{ key: 'k', platform: 'youtube', published_at: null }], [])).toEqual([]);
   });

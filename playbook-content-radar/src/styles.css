@@ -3526,6 +3526,12 @@ kbd {
   color: #c026d3;
 }
 
+.calendar-platform-chip.active.platform-comunidade {
+  background: rgba(194, 65, 12, 0.07);
+  border-color: rgba(194, 65, 12, 0.3);
+  color: #c2410c;
+}
+
 .calendar-filter-divider {
   width: 1px;
   align-self: stretch;
