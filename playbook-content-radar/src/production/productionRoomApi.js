@@ -106,6 +106,7 @@ export function createProductionRoomApi(client) {
     edit: (payload) => call({ action: 'edit', ...payload }),
     setResult: (payload) => call({ action: 'set_result', ...payload }),
     markPublished: (payload) => call({ action: 'mark_published', ...payload }),
+    unmarkPublished: (payload) => call({ action: 'unmark_published', ...payload }),
     /** Nova ideia do zero para o bot da página. Devolve { notified, request }. */
     sendNewIdea: ({ targetKind, idea, reviewer }) => call({ action: 'send_new_idea', target_kind: targetKind, idea, reviewer }),
     /** Ideias mandadas para um destino, mais novas primeiro, com o conteúdo quando o bot entregou. */
