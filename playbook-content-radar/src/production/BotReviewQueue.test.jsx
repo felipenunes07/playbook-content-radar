@@ -1894,6 +1894,38 @@ describe('página Transacional (post do LinkedIn)', () => {
     expect(etapas.getByRole('button', { name: 'Fundo' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('Já publiquei: postou direto no LinkedIn, cola o link e o post vai para Publicado', async () => {
+    const markPublished = vi.fn(async () => ({ ok: true, status: 'Published', published_url: 'https://www.linkedin.com/feed/update/x' }));
+    const a = api({ markPublished });
+    render(<BotReviewQueue api={a} currentUser="Victor" page="linkedin" />);
+    const article = await openCard('As 10 ferramentas da Playbook');
+    const box = within(article).getByRole('region', { name: 'Já publicou por fora?' });
+    fireEvent.click(within(box).getByRole('button', { name: 'Já publiquei' }));
+    const confirmar = within(box).getByRole('button', { name: 'Marcar como publicado' });
+    expect(confirmar).toBeDisabled();
+    fireEvent.change(within(box).getByLabelText('Link do post publicado'), { target: { value: ' https://www.linkedin.com/feed/update/x ' } });
+    fireEvent.click(confirmar);
+    await waitFor(() => expect(markPublished).toHaveBeenCalledWith({ id: POST, reviewer: 'Victor', published_url: 'https://www.linkedin.com/feed/update/x' }));
+    expect(await within(box).findByRole('status')).toHaveTextContent('Marcado como publicado');
+  });
+
+  it('Já publiquei: link sem https não vai; post publicado não mostra o botão', async () => {
+    const markPublished = vi.fn();
+    render(<BotReviewQueue api={api({ markPublished })} currentUser="Victor" page="linkedin" />);
+    const article = await openCard('As 10 ferramentas da Playbook');
+    const box = within(article).getByRole('region', { name: 'Já publicou por fora?' });
+    fireEvent.click(within(box).getByRole('button', { name: 'Já publiquei' }));
+    fireEvent.change(within(box).getByLabelText('Link do post publicado'), { target: { value: 'linkedin.com/x' } });
+    expect(within(box).getByRole('button', { name: 'Marcar como publicado' })).toBeDisabled();
+    expect(markPublished).not.toHaveBeenCalled();
+    cleanup();
+    const publicado = { ...post, status: 'Published' };
+    const b = api({ markPublished, list: vi.fn(async () => ({ ok: true, items: [publicado], facets: { counts: { Published: 1 }, total: 1, origin_bots: [], platforms: [], content_kinds: [] } })), get: vi.fn(async () => detail({ ...publicado, caption: COPY })) });
+    render(<BotReviewQueue api={b} currentUser="Victor" page="linkedin" />);
+    const art = await openCard('As 10 ferramentas da Playbook');
+    expect(within(art).queryByRole('region', { name: 'Já publicou por fora?' })).not.toBeInTheDocument();
+  });
+
   it('pede só os posts do LinkedIn, sem as abas do Reels e sem os filtros de tipo', async () => {
     const a = api();
     render(<BotReviewQueue api={a} currentUser="Victor" page="linkedin" />);
