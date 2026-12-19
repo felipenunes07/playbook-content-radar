@@ -28,8 +28,8 @@ describe('menu em blocos', () => {
   it('curador vê o caminho do conteúdo (Ideias, Aprovar, Produção, Resultado) e depois Comercial e Time', () => {
     expect(outline(navSectionsFor(VICTOR))).toEqual([
       ['Ideias', ['Votar ideias', 'Minhas Curadorias', 'Radar Conteúdo YouTube']],
-      ['Aprovar', ['Instagram', 'Transacional', 'Fundo de funil', 'Cheat sheet', 'Repositórios da Semana']],
-      ['Produção', ['Lead Magnet', 'Desenvolvimento', 'Calendário Editorial']],
+      ['Aprovar', ['Instagram', 'Transacional', 'Fundo de funil', 'Cheat sheet', 'Repositórios da Semana', 'Segundo Cérebro']],
+      ['Produção', ['Lead Magnet', 'Mídia', 'Desenvolvimento', 'Calendário Editorial']],
       ['Resultado', ['Métricas', 'Metas']],
       ['Comercial', ['Prospecção', 'Leads ICP', 'Kanban']],
       ['Time', ['Tarefas & Notas']],
@@ -39,8 +39,8 @@ describe('menu em blocos', () => {
   it('admin vê as telas dele no bloco Ideias e não vê a votação', () => {
     expect(outline(navSectionsFor(FELIPE))).toEqual([
       ['Ideias', ['Dashboard', 'Nova ideia', 'Listagem de Ideias', 'Radar Conteúdo YouTube']],
-      ['Aprovar', ['Instagram', 'Transacional', 'Fundo de funil', 'Cheat sheet', 'Repositórios da Semana']],
-      ['Produção', ['Lead Magnet', 'Desenvolvimento', 'Calendário Editorial']],
+      ['Aprovar', ['Instagram', 'Transacional', 'Fundo de funil', 'Cheat sheet', 'Repositórios da Semana', 'Segundo Cérebro']],
+      ['Produção', ['Lead Magnet', 'Mídia', 'Desenvolvimento', 'Calendário Editorial']],
       ['Resultado', ['Métricas', 'Metas']],
       ['Comercial', ['Prospecção', 'Leads ICP', 'Kanban']],
       ['Time', ['Tarefas & Notas', 'Dados / Exportar']],
@@ -128,8 +128,8 @@ describe('barra de baixo do celular', () => {
     const buttons = screen.getAllByRole('button');
     expect(buttons.map((button) => button.textContent)).toEqual([
       'Votar', 'Curadorias', 'YouTube',
-      'Instagram', 'Transacional', 'Fundo funil', 'Cheat sheet', 'Repositórios',
-      'Lead Magnet', 'Dev', 'Agenda',
+      'Instagram', 'Transacional', 'Fundo funil', 'Cheat sheet', 'Repositórios', '2º Cérebro',
+      'Lead Magnet', 'Mídia', 'Dev', 'Agenda',
       'Métricas', 'Metas',
       'Prospecção', 'Leads', 'Kanban',
       'Tarefas',

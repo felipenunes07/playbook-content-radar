@@ -4,8 +4,10 @@
 // Reels editado continua no "Dia e hora do Reels" (o Social Media agenda, por
 // causa da DM). Regras no banco: 20261214201708_agendamento_pelo_hub.sql e
 // 20261214222853_publicar_agora_pelo_hub.sql.
+// Copy por rede (18/12/2026): "Mudar a copy" abre uma caixa por rede escolhida;
+// só a que ficou diferente da copy do post vai em captions (20261218220000_copy_por_rede.sql).
 import React, { useCallback, useEffect, useState } from 'react';
-import { CalendarDays, Check, ExternalLink, Loader2, Send, X } from 'lucide-react';
+import { CalendarDays, Check, ExternalLink, Loader2, PenLine, Send, X } from 'lucide-react';
 import LinkedinIcon from '../LinkedinIcon.jsx';
 import { canReview } from './botReview.js';
 import './publishScheduler.css';
@@ -14,8 +16,8 @@ const KINDS = ['post_linkedin', 'post_linkedin_fundo', 'carrossel', 'post_tweet'
 export const publishableKind = (kind) => KINDS.includes(kind);
 
 export const NETWORKS = [
-  { key: 'linkedin', label: 'LinkedIn' },
-  { key: 'instagram', label: 'Instagram' },
+  { key: 'linkedin', label: 'LinkedIn', limit: 3000 },
+  { key: 'instagram', label: 'Instagram', limit: 2200 },
 ];
 /** Mesmo critério do servidor (mediaFor/checkMedia): o Instagram precisa de imagem ou vídeo e não aceita GIF. */
 export function instagramBlock(item) {
@@ -28,6 +30,18 @@ export function instagramBlock(item) {
   return null;
 }
 const label = (key) => NETWORKS.find((n) => n.key === key)?.label ?? key;
+const limitOf = (key) => NETWORKS.find((n) => n.key === key)?.limit ?? Infinity;
+
+/** Só as redes cuja copy ficou diferente da copy do post; nenhuma = sem captions. */
+export function changedCaptions(networks, texts, caption) {
+  const base = (caption ?? '').trim();
+  const out = {};
+  for (const n of networks) {
+    const t = (texts[n] ?? '').trim();
+    if (t && t !== base) out[n] = t;
+  }
+  return Object.keys(out).length ? out : null;
+}
 const DEFAULT_TIME = '11:00';
 const TIMES = Array.from({ length: 36 }, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
 const STATUS = { agendado: 'Agendado', publicado: 'Publicado', falhou: 'Não saiu' };
@@ -60,6 +74,8 @@ export default function PublishScheduler({ item, api, currentUser, onChanged }) 
   const [notice, setNotice] = useState(null);
   const [canceling, setCanceling] = useState(null);
   const [confirmNow, setConfirmNow] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [texts, setTexts] = useState({});
   const can = canReview(currentUser);
   const igBlock = instagramBlock(item);
 
@@ -80,18 +96,25 @@ export default function PublishScheduler({ item, api, currentUser, onChanged }) 
   const byBot = item.status === 'Agendado' && rows !== null && !shown.some((r) => r.status === 'agendado');
   const canSchedule = can && rows !== null && !byBot && ['Aprovado', 'Agendado'].includes(item.status) && free.length > 0;
 
+  const textOf = (key) => texts[key] ?? item.caption ?? '';
+  const captions = editing ? changedCaptions(chosen, { linkedin: textOf('linkedin'), instagram: textOf('instagram') }, item.caption) : null;
+  const tooLong = editing && chosen.some((n) => textOf(n).trim().length > limitOf(n));
+  const extra = captions ? { captions } : {};
+  const resetCopy = () => { setEditing(false); setTexts({}); };
+
   const toggle = (key) => setNetworks((list) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]));
 
   const schedule = async () => {
     setBusy(true);
     setNotice(null);
     try {
-      const res = await api.schedulePublication({ itemId: item.id, networks: chosen, date, time, reviewer: currentUser });
+      const res = await api.schedulePublication({ itemId: item.id, networks: chosen, date, time, reviewer: currentUser, ...extra });
       const failed = (res.results ?? []).filter((r) => !r.ok);
       setNotice(failed.length
         ? { tone: 'warn', text: `Agendado em parte. ${failed.map((r) => `${label(r.network)}: ${r.error}`).join(' · ')}` }
         : { tone: 'ok', text: `Agendado no Zernio para ${date.split('-').reverse().join('/')} às ${time}.` });
       setDate('');
+      resetCopy();
       await load();
       onChanged?.();
     } catch (error) {
@@ -105,7 +128,7 @@ export default function PublishScheduler({ item, api, currentUser, onChanged }) 
     setBusy(true);
     setNotice(null);
     try {
-      const res = await api.publishNow({ itemId: item.id, networks: chosen, reviewer: currentUser });
+      const res = await api.publishNow({ itemId: item.id, networks: chosen, reviewer: currentUser, ...extra });
       const results = res.results ?? [];
       const failed = results.filter((r) => !r.ok);
       const live = results.filter((r) => r.ok && r.publication?.status === 'publicado').map((r) => label(r.network));
@@ -116,6 +139,7 @@ export default function PublishScheduler({ item, api, currentUser, onChanged }) 
       if (failed.length) parts.push(failed.map((r) => `${label(r.network)}: ${r.error}`).join(' · '));
       setNotice({ tone: failed.length ? 'warn' : 'ok', text: parts.join(' ') });
       setConfirmNow(false);
+      resetCopy();
       await load();
       onChanged?.();
     } catch (error) {
@@ -156,6 +180,7 @@ export default function PublishScheduler({ item, api, currentUser, onChanged }) 
               <span className="pbs-when">
                 <strong>{STATUS[r.status]}</strong> {r.status === 'publicado' && r.published_at ? airTime(r.published_at) : airTime(r.scheduled_for)}
                 {r.status === 'falhou' && r.error && <small>{r.error}</small>}
+                {r.caption && <span className="pbs-own" title={r.caption}>Copy própria: {r.caption}</span>}
               </span>
               {r.status === 'publicado' && r.post_url && (
                 <a className="pbs-link" href={r.post_url} target="_blank" rel="noreferrer">Ver post <ExternalLink size={12} /></a>
@@ -191,6 +216,27 @@ export default function PublishScheduler({ item, api, currentUser, onChanged }) 
             })}
           </div>
           {igBlock && free.some((n) => n.key === 'instagram') && <small className="pbs-muted">{igBlock}: este vai só para o LinkedIn.</small>}
+          {chosen.length > 0 && (editing ? (
+            <div className="pbs-copies">
+              {chosen.map((n) => {
+                const len = textOf(n).trim().length;
+                return (
+                  <label key={n} className="pbs-copy">
+                    <span className={`pbs-copy-head is-${n}`}>
+                      <NetworkIcon network={n} /> Copy no {label(n)}
+                      <small className={len > limitOf(n) ? 'is-over' : undefined}>{len} / {limitOf(n)}</small>
+                    </span>
+                    <textarea rows={6} value={textOf(n)} onChange={(e) => setTexts((t) => ({ ...t, [n]: e.target.value }))} aria-label={`Copy no ${label(n)}`} />
+                  </label>
+                );
+              })}
+              <button type="button" className="pbs-link" onClick={resetCopy}>Voltar para a copy do post</button>
+            </div>
+          ) : (
+            <button type="button" className="pbs-link" onClick={() => setEditing(true)}>
+              <PenLine size={13} /> Mudar a copy{chosen.length > 1 ? ' de cada rede' : ''}
+            </button>
+          ))}
           <div className="pbs-when-form">
             <label><span>Dia</span><input type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)} aria-label="Dia" /></label>
             <label><span>Hora</span>
@@ -198,7 +244,7 @@ export default function PublishScheduler({ item, api, currentUser, onChanged }) 
                 {TIMES.map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
             </label>
-            <button type="button" className="pbs-pill is-primary" disabled={busy || !date || !chosen.length} onClick={schedule}>
+            <button type="button" className="pbs-pill is-primary" disabled={busy || !date || !chosen.length || tooLong} onClick={schedule}>
               {busy ? <Loader2 size={14} className="pbs-spin" /> : <Check size={14} />} Agendar
             </button>
           </div>
@@ -206,13 +252,13 @@ export default function PublishScheduler({ item, api, currentUser, onChanged }) 
           {api.publishNow && (confirmNow ? (
             <span className="pbs-confirm" role="alert">
               Sai agora no {chosen.map(label).join(' e no ')}, sem volta.
-              <button type="button" className="pbs-pill is-primary" disabled={busy || !chosen.length} onClick={publishNow}>
+              <button type="button" className="pbs-pill is-primary" disabled={busy || !chosen.length || tooLong} onClick={publishNow}>
                 {busy ? <Loader2 size={13} className="pbs-spin" /> : <Send size={13} />} Sim, publicar
               </button>
               <button type="button" className="pbs-link" disabled={busy} onClick={() => setConfirmNow(false)}>Não</button>
             </span>
           ) : (
-            <button type="button" className="pbs-pill" disabled={busy || !chosen.length} onClick={() => setConfirmNow(true)}>
+            <button type="button" className="pbs-pill" disabled={busy || !chosen.length || tooLong} onClick={() => setConfirmNow(true)}>
               <Send size={14} /> Publicar agora
             </button>
           ))}

@@ -8,7 +8,7 @@ import {
   CheckCircle2, XCircle, AlertTriangle, ArrowLeft, Archive,
   ThumbsUp, ThumbsDown, Lightbulb, MoreHorizontal, Calendar, SkipForward, SkipBack,
   Sparkles, Zap, Eye, Award, Flame, Clock,
-  PanelLeftClose, PanelLeftOpen, Moon, Sun, Globe2, Bot
+  PanelLeftClose, PanelLeftOpen, Moon, Sun, Globe2, Bot, ChevronLeft, ChevronRight, Users
 } from 'lucide-react';
 import { PostMediaGallery, PostText, normalizeMedia, playsAsVideo } from './postMedia.jsx';
 import './styles.css';
@@ -26,7 +26,8 @@ import { createIdeaRequestApi } from './production/ideaRequestApi.js';
 import { createReferencesApi } from './references/referencesApi.js';
 import { createLinkedinReferencesApi } from './production/linkedinReferences.js';
 import LinkedinIcon from './LinkedinIcon.jsx';
-import { calendarEntries } from './calendarPublications.js';
+import { calendarEntries, calendarItems, previewMedia } from './calendarPublications.js';
+import CalendarPostPreview from './calendarPostPreview.jsx';
 import { MobileNav, NavSectionHeader, SidebarNav, navSectionsFor, useCollapsedSections } from './appNav.jsx';
 import { buildScoreContext, scoreIdea, scoreLabel } from './ideaScore.js';
 
@@ -46,6 +47,7 @@ const PipelineBoard = React.lazy(() => import('./pipeline/PipelineBoard.jsx'));
 const NotionDevelopmentBoard = React.lazy(() => import('./notionDevelopment/NotionDevelopmentBoard.jsx'));
 const IdeaProductionWorkspace = React.lazy(() => import('./production/IdeaProductionWorkspace.jsx'));
 const BotReviewQueue = React.lazy(() => import('./production/BotReviewQueue.jsx'));
+const MediaStudio = React.lazy(() => import('./production/MediaStudio.jsx'));
 const YouTubeRadar = React.lazy(() => import('./youtubeRadar/YouTubeRadar.jsx'));
 const CollaborativeStudioModal = React.lazy(() => import('./production/CollaborativeStudioModal.jsx'));
 const TeamWorkspace = React.lazy(() => import('./teamWorkspace/TeamWorkspace.jsx'));
@@ -1148,7 +1150,7 @@ function App({ roomApiOverride = null, initialUser = null, linkedinRefsApiOverri
 
   return (
     <div className={user
-      ? `app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${theme === 'dark' ? ' theme-dark' : ''}${view === 'bot-review' || view === 'transacional' || view === 'fundo-funil' || view === 'cheat-sheet' || view === 'repositorios' ? ' on-bot-review' : ''}${view === 'production' ? ' on-lead-magnet' : ''}${view === 'youtube-radar' ? ' on-youtube-radar' : ''}${view === 'creators' ? ' on-creators' : ''}`
+      ? `app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${theme === 'dark' ? ' theme-dark' : ''}${view === 'bot-review' || view === 'transacional' || view === 'fundo-funil' || view === 'cheat-sheet' || view === 'repositorios' || view === 'segundo-cerebro' ? ' on-bot-review' : ''}${view === 'production' ? ' on-lead-magnet' : ''}${view === 'youtube-radar' ? ' on-youtube-radar' : ''}${view === 'creators' ? ' on-creators' : ''}`
       : "app-shell-centered"}>
       {user && sidebarCollapsed && (
         <button
@@ -1419,6 +1421,16 @@ function App({ roomApiOverride = null, initialUser = null, linkedinRefsApiOverri
           {view === 'repositorios' && (
             <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando Repositórios da Semana...</div>}>
               <BotReviewQueue key="repositorios" api={roomApi} currentUser={user} page="repositorios" />
+            </React.Suspense>
+          )}
+          {view === 'segundo-cerebro' && (
+            <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando Segundo Cérebro...</div>}>
+              <BotReviewQueue key="segundo-cerebro" api={roomApi} currentUser={user} page="segundo-cerebro" />
+            </React.Suspense>
+          )}
+          {view === 'midia' && (
+            <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando Mídia...</div>}>
+              <MediaStudio api={roomApi} currentUser={user} />
             </React.Suspense>
           )}
           {view === 'new' && isAdmin(user) && (
@@ -5273,16 +5285,126 @@ const localDateKey = (date) => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
 
-function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onScheduleDate, onOpenStudio, addToast }) {
+const PLATFORM_LABEL = { linkedin: 'LinkedIn', youtube: 'YouTube', instagram: 'Instagram', comunidade: 'Comunidade' };
+const STATUS_LABEL = { agendado: 'Agendado', publicado: 'Publicado', falhou: 'Não saiu' };
+const ORIGIN_LABEL = { social_media: 'pelo Social Media', zernio: 'direto no Zernio', hub: 'pelo hub' };
+
+function PlatformIcon({ platform, size = 12 }) {
+  if (platform === 'youtube') return <YoutubeIcon size={size} />;
+  if (platform === 'instagram') return <InstagramIcon size={size} />;
+  if (platform === 'comunidade') return <Users size={size} />;
+  return <LinkedinIcon size={size} />;
+}
+
+const longDay = (dayKey) => {
+  const s = new Date(`${dayKey}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+const compact = (n) => (n == null ? '—' : Number(n).toLocaleString('pt-BR', { notation: n >= 10000 ? 'compact' : 'standard', maximumFractionDigits: 1 }));
+
+function CalendarDayRow({ item, onSelect }) {
+  const m = item.metrics;
+  return (
+    <button type="button" className={`cal-row platform-${item.platform} status-${item.status}`} onClick={() => onSelect(item)}>
+      <span className="cal-row-icon"><PlatformIcon platform={item.platform} size={14} /></span>
+      <span className="cal-row-body">
+        <span className="cal-row-title">{item.title}</span>
+        <span className="cal-row-meta">
+          {item.time && <span>{item.time}</span>}
+          <span className={`cal-status status-${item.status}`}>{STATUS_LABEL[item.status]}</span>
+          {item.kind && <span>{item.kind}{item.code ? ` ${item.code}` : ''}</span>}
+          {m && m.engagement != null && <span>{compact(m.engagement)} interações</span>}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function CalendarDetail({ item, onBack, onClose, currentUser, onScheduleIdea, onRemoveIdea }) {
+  const m = item.metrics;
+  // A view do calendário corta a legenda em 280 caracteres e não traz a mídia:
+  // os dois vêm do item da produção.
+  const [production, setProduction] = useState(null);
+  useEffect(() => {
+    setProduction(null);
+    if (item.source !== 'hub' || !item.itemId) return undefined;
+    let alive = true;
+    productionRoomApi.get(item.itemId)
+      .then((data) => { if (alive && data?.item) setProduction(data.item); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [item.key, item.source, item.itemId]);
+  const text = production?.caption || item.text;
+  const media = useMemo(() => previewMedia(item, production), [item, production]);
+  return (
+    <div className={`calendar-sidebar-card cal-detail platform-${item.platform}`}>
+      <div className="cal-detail-top">
+        <button type="button" className="cal-detail-back" onClick={onBack}>
+          <ArrowLeft size={14} /> {longDay(item.dayKey).split(',')[0]}, {Number(item.dayKey.slice(8))}
+        </button>
+        <button type="button" className="cal-detail-close" onClick={onClose} aria-label="Fechar detalhe"><X size={14} /></button>
+      </div>
+
+      <div className="cal-detail-badges">
+        <span className={`cal-platform-badge platform-${item.platform}`}><PlatformIcon platform={item.platform} size={12} /> {PLATFORM_LABEL[item.platform]}</span>
+        <span className={`cal-status status-${item.status}`}>{STATUS_LABEL[item.status]}</span>
+      </div>
+
+      <h4 className="cal-detail-title">{item.title}</h4>
+
+      <p className="cal-detail-when">
+        <Clock size={13} /> {longDay(item.dayKey)}{item.time ? ` · ${item.time}` : ''}
+      </p>
+      <p className="cal-detail-origin">
+        {[item.kind && `${item.kind}${item.code ? ` ${item.code}` : ''}`, item.origin && ORIGIN_LABEL[item.origin], item.owner && (item.source === 'pauta' ? `responsável: ${item.owner}` : item.owner)].filter(Boolean).join(' · ')}
+      </p>
+
+      {item.status === 'falhou' && (
+        <div className="cal-detail-error"><AlertCircle size={14} /> {item.error || 'O Zernio não publicou este post.'}</div>
+      )}
+
+      {m && (
+        <div className="cal-detail-metrics">
+          {item.platform === 'youtube' || m.views ? <div><strong>{compact(m.views)}</strong><span>views</span></div> : null}
+          <div><strong>{compact(m.likes)}</strong><span>{item.platform === 'linkedin' ? 'reações' : 'curtidas'}</span></div>
+          <div><strong>{compact(m.comments)}</strong><span>comentários</span></div>
+          {item.platform === 'linkedin' && <div><strong>{compact(m.shares)}</strong><span>compart.</span></div>}
+        </div>
+      )}
+
+      <div className="cal-detail-preview">
+        <CalendarPostPreview item={item} media={media} text={text} />
+      </div>
+
+      <div className="cal-detail-actions">
+        {item.url && (
+          <a className="cal-detail-primary" href={item.url} target="_blank" rel="noopener noreferrer">
+            Abrir no {PLATFORM_LABEL[item.platform]} <ExternalLink size={13} />
+          </a>
+        )}
+        {item.source === 'pauta' && currentUser === 'Felipe' && (
+          <>
+            <button type="button" className="cal-detail-primary" onClick={() => onScheduleIdea(item.idea)}><Calendar size={13} /> Mudar agendamento</button>
+            <button type="button" className="cal-detail-danger" onClick={() => onRemoveIdea(item.idea)}><Trash2 size={13} /> Tirar do calendário</button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onScheduleDate, addToast }) {
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [publishedPosts, setPublishedPosts] = useState([]);
-  const [platformFilters, setPlatformFilters] = useState({ linkedin: true, youtube: true, instagram: true });
+  const [platformFilters, setPlatformFilters] = useState({ linkedin: true, youtube: true, instagram: true, comunidade: true });
   // Autores sem chave no mapa permanecem sempre visíveis (ver visiblePublished).
   const [ownerFilters, setOwnerFilters] = useState({ victor: true });
   // Agendado pelo hub no Zernio e pelo Social Media (v_calendar_publications).
   const [publicationRows, setPublicationRows] = useState([]);
   // Agendado direto no app do Zernio (fora do hub).
   const [zernioPosts, setZernioPosts] = useState([]);
+  const [selectedDay, setSelectedDay] = useState(() => localDateKey(new Date()));
+  const [selectedKey, setSelectedKey] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -5303,9 +5425,9 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
   useEffect(() => {
     let active = true;
     Promise.all([
-      supabase.from('v_latest_linkedin_post_metrics').select('external_post_id, owner_name, author_name, published_at, hook, post_url, format, likes, comments, shares, engagement_total, is_repost, repost_id'),
-      supabase.from('v_latest_youtube_video_metrics').select('video_id, owner_name, title, video_url, published_at, views, likes, comments, engagement_total'),
-      supabase.from('v_latest_instagram_post_metrics').select('external_post_id, owner_name, published_at, hook, caption, post_url, format, likes, comments, engagement_total, is_repost'),
+      supabase.from('v_latest_linkedin_post_metrics').select('external_post_id, owner_name, author_name, published_at, hook, content, media_url, media_type, post_url, format, likes, comments, shares, views, engagement_total, is_repost, repost_id'),
+      supabase.from('v_latest_youtube_video_metrics').select('video_id, owner_name, title, description, thumbnail_url, video_url, published_at, views, likes, comments, engagement_total'),
+      supabase.from('v_latest_instagram_post_metrics').select('external_post_id, owner_name, published_at, hook, caption, post_url, format, likes, comments, views, engagement_total, is_repost'),
       supabase.from('content_accounts').select('platform, owner_name, status'),
     ]).then(([li, yt, ig, contas]) => {
       if (!active) return;
@@ -5316,9 +5438,14 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
         owner_name: p.owner_name,
         published_at: p.published_at,
         title: p.hook || 'Post no LinkedIn',
+        text: p.content || p.hook,
+        media: p.media_url,
+        mediaType: p.media_type,
         url: p.post_url,
         likes: p.likes,
         comments: p.comments,
+        shares: p.shares,
+        views: p.views,
         engagement_total: p.engagement_total,
       }));
       const youtube = semContasInativas(yt.data, 'youtube', inativas).map(v => ({
@@ -5327,6 +5454,8 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
         owner_name: v.owner_name,
         published_at: v.published_at,
         title: v.title || 'Vídeo no YouTube',
+        text: v.description || v.title,
+        media: v.thumbnail_url || (v.video_id ? `https://i.ytimg.com/vi/${v.video_id}/hqdefault.jpg` : null),
         url: v.video_url,
         likes: v.likes,
         comments: v.comments,
@@ -5340,9 +5469,11 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
         owner_name: p.owner_name,
         published_at: p.published_at,
         title: p.hook || p.caption || 'Post no Instagram',
+        text: p.caption || p.hook,
         url: p.post_url,
         likes: p.likes,
         comments: p.comments,
+        views: p.views,
         engagement_total: p.engagement_total,
       }));
       setPublishedPosts([...linkedin, ...youtube, ...instagram]);
@@ -5360,31 +5491,39 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
     });
   }, [publishedPosts, platformFilters, ownerFilters]);
 
-  const year = currentMonth.getFullYear();
-  const month = currentMonth.getMonth();
+  const items = useMemo(() => {
+    const hub = calendarEntries(publicationRows, publishedPosts, zernioPosts).filter(e => platformFilters[e.platform]);
+    const pautas = platformFilters.linkedin ? ideas : [];
+    return calendarItems(hub, visiblePublished, pautas);
+  }, [publicationRows, publishedPosts, zernioPosts, platformFilters, visiblePublished, ideas]);
 
-  const hubEntries = useMemo(
-    () => calendarEntries(publicationRows, publishedPosts, zernioPosts).filter(e => platformFilters[e.platform]),
-    [publicationRows, publishedPosts, zernioPosts, platformFilters],
-  );
-  const hubByDate = useMemo(() => {
+  const itemsByDay = useMemo(() => {
     const map = new Map();
-    for (const e of hubEntries) {
-      if (!map.has(e.dayKey)) map.set(e.dayKey, []);
-      map.get(e.dayKey).push(e);
+    for (const item of items) {
+      if (!map.has(item.dayKey)) map.set(item.dayKey, []);
+      map.get(item.dayKey).push(item);
     }
     return map;
-  }, [hubEntries]);
+  }, [items]);
+
+  const selected = selectedKey ? items.find(i => i.key === selectedKey) || null : null;
+
+  useEffect(() => {
+    if (!selectedKey) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setSelectedKey(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedKey]);
+
+  const year = currentMonth.getFullYear();
+  const month = currentMonth.getMonth();
   const monthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
-  const hubThisMonth = hubEntries.filter(e => e.dayKey.startsWith(monthKey) && e.status !== 'publicado');
+  const monthItems = items.filter(i => i.dayKey.startsWith(monthKey));
+  const scheduledThisMonth = monthItems.filter(i => i.status !== 'publicado');
+  const publishedThisMonth = monthItems.filter(i => i.status === 'publicado').reverse();
+  const todayKey = localDateKey(new Date());
 
-  const prevMonth = () => {
-    setCurrentMonth(new Date(year, month - 1, 1));
-  };
-
-  const nextMonth = () => {
-    setCurrentMonth(new Date(year, month + 1, 1));
-  };
+  const goToMonth = (date) => setCurrentMonth(new Date(date.getFullYear(), date.getMonth(), 1));
 
   const MONTH_NAMES = [
     "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
@@ -5394,68 +5533,14 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
   const cells = useMemo(() => {
     const firstDay = new Date(year, month, 1);
     const dayOfWeekIdx = firstDay.getDay() === 0 ? 6 : firstDay.getDay() - 1;
-
-    const totalDays = new Date(year, month + 1, 0).getDate();
-    const prevMonthTotalDays = new Date(year, month, 0).getDate();
-
-    const result = [];
-
-    // Prev month filler
-    for (let i = dayOfWeekIdx - 1; i >= 0; i--) {
-      result.push({
-        date: new Date(year, month - 1, prevMonthTotalDays - i),
-        isCurrentMonth: false
-      });
-    }
-
-    // Current month days
-    for (let i = 1; i <= totalDays; i++) {
-      result.push({
-        date: new Date(year, month, i),
-        isCurrentMonth: true
-      });
-    }
-
-    // Next month filler to complete 42 cells (6 rows)
-    const remaining = 42 - result.length;
-    for (let i = 1; i <= remaining; i++) {
-      result.push({
-        date: new Date(year, month + 1, i),
-        isCurrentMonth: false
-      });
-    }
-
-    return result;
+    const start = new Date(year, month, 1 - dayOfWeekIdx);
+    // Só as semanas que o mês ocupa (5 ou 6), sem uma linha vazia sobrando.
+    const weeks = Math.ceil((dayOfWeekIdx + new Date(year, month + 1, 0).getDate()) / 7);
+    return Array.from({ length: weeks * 7 }, (_, i) => {
+      const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+      return { date, key: localDateKey(date), isCurrentMonth: date.getMonth() === month };
+    });
   }, [year, month]);
-
-  const scheduledPosts = useMemo(() => {
-    return ideas.filter(i => {
-      if (!i.scheduledAt) return false;
-      const d = new Date(i.scheduledAt + 'T00:00:00');
-      return d.getFullYear() === year && d.getMonth() === month;
-    }).sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt));
-  }, [ideas, year, month]);
-
-  const publishedByDate = useMemo(() => {
-    const map = new Map();
-    for (const post of visiblePublished) {
-      if (!post.published_at) continue;
-      const d = new Date(post.published_at);
-      if (Number.isNaN(d.getTime())) continue;
-      const key = localDateKey(d);
-      if (!map.has(key)) map.set(key, []);
-      map.get(key).push(post);
-    }
-    return map;
-  }, [visiblePublished]);
-
-  const publishedThisMonth = useMemo(() => {
-    return visiblePublished.filter(p => {
-      if (!p.published_at) return false;
-      const d = new Date(p.published_at);
-      return d.getFullYear() === year && d.getMonth() === month;
-    }).sort((a, b) => new Date(b.published_at) - new Date(a.published_at));
-  }, [visiblePublished, year, month]);
 
   const unscheduledIdeas = useMemo(() => {
     return ideas.filter(i =>
@@ -5464,15 +5549,12 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
     );
   }, [ideas]);
 
-  const isToday = (date) => {
-    const today = new Date();
-    return date.getDate() === today.getDate() &&
-      date.getMonth() === today.getMonth() &&
-      date.getFullYear() === today.getFullYear();
+  const selectItem = (item) => {
+    setSelectedKey(item.key);
+    setSelectedDay(item.dayKey);
   };
 
-  const removeFromCalendar = (idea, event) => {
-    event?.stopPropagation();
+  const removeFromCalendar = (idea) => {
     if (!confirm(`Remover “${idea.title}” do calendário?\n\nO conteúdo continuará salvo em Lead Magnet.`)) return;
     updateState(prev => ({
       ...prev,
@@ -5482,72 +5564,65 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
         scheduledAssignee: null
       } : item)
     }));
+    setSelectedKey(null);
     addToast('Post removido do calendário. O conteúdo continua salvo em Lead Magnet.', 'success');
   };
+
+  const dayList = itemsByDay.get(selectedDay) || [];
+  const MAX_IN_CELL = 3;
 
   return (
     <section>
       <div className="admin-view-header" style={{ marginBottom: '24px' }}>
         <p className="eyebrow">Planejamento</p>
         <h2>Calendário Editorial</h2>
-        <p>Tudo o que está agendado e o que já saiu no LinkedIn, no Instagram e no YouTube. Agende o conteúdo aprovado na página dele.</p>
+        <p>Tudo o que está agendado e o que já saiu no LinkedIn, no Instagram e no YouTube. Clique num post para ver o texto e os números.</p>
       </div>
 
-      <div className="calendar-view-container">
-        {/* Monthly Grid */}
+      <div className={`calendar-view-container${selected ? ' has-detail' : ''}`}>
         <div className="calendar-main-card">
           <div className="calendar-control-header">
             <div className="calendar-month-title">
-              <Calendar size={20} style={{ color: 'var(--linkedin-blue)' }} />
               <strong>{MONTH_NAMES[month]} {year}</strong>
-              <span style={{ fontSize: '11px', background: 'rgba(10, 102, 194, 0.08)', color: 'var(--linkedin-blue)', padding: '2px 8px', borderRadius: '99px', fontWeight: 600 }}>
-                {scheduledPosts.length + hubThisMonth.filter(e => e.status === 'agendado').length} agendados
-              </span>
-              <span style={{ fontSize: '11px', background: 'rgba(5, 118, 66, 0.08)', color: '#057642', padding: '2px 8px', borderRadius: '99px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                <CheckCircle2 size={11} /> {publishedThisMonth.length} publicados
-              </span>
+              <span className="cal-count status-agendado">{scheduledThisMonth.length} agendados</span>
+              <span className="cal-count status-publicado">{publishedThisMonth.length} publicados</span>
             </div>
             <div className="calendar-platform-filters">
-              {[
-                { id: 'linkedin', label: 'LinkedIn', icon: <LinkedinIcon size={12} /> },
-                { id: 'youtube', label: 'YouTube', icon: <YoutubeIcon size={12} /> },
-                { id: 'instagram', label: 'Instagram', icon: <InstagramIcon size={12} /> },
-              ].map(pl => (
+              {['linkedin', 'youtube', 'instagram', 'comunidade'].map(id => (
                 <button
-                  key={pl.id}
+                  key={id}
                   type="button"
-                  className={`calendar-platform-chip platform-${pl.id} ${platformFilters[pl.id] ? 'active' : ''}`}
-                  onClick={() => setPlatformFilters(f => ({ ...f, [pl.id]: !f[pl.id] }))}
-                  title={platformFilters[pl.id] ? `Ocultar publicações do ${pl.label}` : `Mostrar publicações do ${pl.label}`}
+                  className={`calendar-platform-chip platform-${id} ${platformFilters[id] ? 'active' : ''}`}
+                  onClick={() => setPlatformFilters(f => ({ ...f, [id]: !f[id] }))}
+                  title={platformFilters[id] ? `Ocultar ${PLATFORM_LABEL[id]}` : `Mostrar ${PLATFORM_LABEL[id]}`}
                 >
-                  {pl.icon} {pl.label}
+                  <PlatformIcon platform={id} size={12} /> {PLATFORM_LABEL[id]}
                 </button>
               ))}
               <span className="calendar-filter-divider" />
-              {[
-                { id: 'victor', label: 'Victor', avatarKey: 'Victor' },
-              ].map(person => (
-                <button
-                  key={person.id}
-                  type="button"
-                  className={`calendar-platform-chip owner-chip owner-${person.id} ${ownerFilters[person.id] ? 'active' : ''}`}
-                  onClick={() => setOwnerFilters(f => ({ ...f, [person.id]: !f[person.id] }))}
-                  title={ownerFilters[person.id] ? `Ocultar publicações de ${person.label}` : `Mostrar publicações de ${person.label}`}
-                >
-                  <img src={USER_AVATARS[person.avatarKey]} alt={person.label} className="chip-avatar" />
-                  {person.label}
-                </button>
-              ))}
+              <button
+                type="button"
+                className={`calendar-platform-chip owner-chip owner-victor ${ownerFilters.victor ? 'active' : ''}`}
+                onClick={() => setOwnerFilters(f => ({ ...f, victor: !f.victor }))}
+                title={ownerFilters.victor ? 'Ocultar publicações do Victor' : 'Mostrar publicações do Victor'}
+              >
+                <img src={USER_AVATARS.Victor} alt="Victor" className="chip-avatar" />
+                Victor
+              </button>
             </div>
             <div className="calendar-nav-buttons">
-              <button type="button" className="calendar-nav-btn" onClick={prevMonth} title="Mês anterior">
-                &lt;
+              <button type="button" className="calendar-nav-btn" onClick={() => goToMonth(new Date(year, month - 1, 1))} title="Mês anterior" aria-label="Mês anterior">
+                <ChevronLeft size={16} />
               </button>
-              <button type="button" className="calendar-nav-btn" style={{ fontSize: '11.5px', fontWeight: 600 }} onClick={() => setCurrentMonth(new Date())} title="Ir para hoje">
+              <button
+                type="button"
+                className="calendar-nav-btn cal-today-btn"
+                onClick={() => { goToMonth(new Date()); setSelectedDay(todayKey); setSelectedKey(null); }}
+              >
                 Hoje
               </button>
-              <button type="button" className="calendar-nav-btn" onClick={nextMonth} title="Próximo mês">
-                &gt;
+              <button type="button" className="calendar-nav-btn" onClick={() => goToMonth(new Date(year, month + 1, 1))} title="Próximo mês" aria-label="Próximo mês">
+                <ChevronRight size={16} />
               </button>
             </div>
           </div>
@@ -5559,253 +5634,117 @@ function CalendarView({ ideas, updateState, currentUser, onScheduleIdea, onSched
           </div>
 
           <div className="calendar-cells-grid">
-            {cells.map((cell, idx) => {
-              const dateStr = cell.date.toISOString().split('T')[0];
-              const cellPosts = ideas.filter(i => i.scheduledAt === dateStr);
-              const cellPublished = publishedByDate.get(localDateKey(cell.date)) || [];
-
+            {cells.map(cell => {
+              const dayItems = itemsByDay.get(cell.key) || [];
+              const shown = dayItems.slice(0, MAX_IN_CELL);
+              const hidden = dayItems.length - shown.length;
               return (
                 <div
-                  key={idx}
-                  className={`calendar-day-cell ${cell.isCurrentMonth ? '' : 'other-month'} ${isToday(cell.date) ? 'today' : ''}`}
-                  onClick={() => {
-                    if (currentUser === 'Felipe') {
-                      if (unscheduledIdeas.length > 0) {
-                        onScheduleDate(dateStr);
-                      } else {
-                        addToast("Nenhuma pauta aprovada disponível para agendar. Aprove pautas primeiro!");
-                      }
-                    } else {
-                      addToast("Apenas Felipe (Administrador) pode programar publicações.");
-                    }
-                  }}
-                  title={currentUser === 'Felipe' ? "Clique para programar uma pauta neste dia" : ""}
+                  key={cell.key}
+                  className={`calendar-day-cell ${cell.isCurrentMonth ? '' : 'other-month'} ${cell.key === todayKey ? 'today' : ''} ${cell.key === selectedDay ? 'selected' : ''}`}
+                  onClick={() => { setSelectedDay(cell.key); setSelectedKey(null); }}
                 >
                   <span className="day-number">{cell.date.getDate()}</span>
-
                   <div className="calendar-cell-posts-container">
-                    {(hubByDate.get(localDateKey(cell.date)) || []).map(entry => (
-                      <div
-                        key={entry.key}
-                        className={`calendar-hub-card platform-${entry.platform} status-${entry.status}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (entry.url) window.open(entry.url, '_blank', 'noopener');
-                        }}
-                        title={`${entry.platform === 'instagram' ? 'Instagram' : 'LinkedIn'} · ${entry.kind}${entry.code ? ` ${entry.code}` : ''} · ${entry.status === 'agendado' ? `agendado para ${entry.time}` : entry.status === 'falhou' ? `não saiu: ${entry.error || 'erro no Zernio'}` : `publicado às ${entry.time}`}${entry.source === 'social_media' ? ' · pelo Social Media' : entry.source === 'zernio' ? ' · agendado direto no Zernio' : ''}`}
+                    {shown.map(item => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        className={`cal-chip platform-${item.platform} status-${item.status} ${item.key === selectedKey ? 'active' : ''}`}
+                        onClick={(e) => { e.stopPropagation(); selectItem(item); }}
+                        title={`${PLATFORM_LABEL[item.platform]} · ${STATUS_LABEL[item.status]}${item.time ? ` · ${item.time}` : ''} · ${item.title}`}
                       >
-                        {entry.platform === 'instagram' ? <InstagramIcon size={11} className="platform-icon" /> : <LinkedinIcon size={11} className="platform-icon" />}
-                        <span className="hub-time">{entry.time}</span>
-                        <span className="title-text">{entry.title}</span>
-                      </div>
+                        <span className="cal-chip-icon"><PlatformIcon platform={item.platform} size={11} /></span>
+                        {item.time && <span className="cal-chip-time">{item.time}</span>}
+                        <span className="cal-chip-title">{item.title}</span>
+                      </button>
                     ))}
-                    {cellPublished.map(post => {
-                      const ownerFirstName = (post.owner_name || '').split(' ')[0];
-                      const platformLabel = post.platform === 'youtube' ? 'YouTube' : post.platform === 'instagram' ? 'Instagram' : 'LinkedIn';
-                      const statLine = post.platform === 'youtube'
-                        ? `${post.views || 0} views · ${post.likes || 0} likes`
-                        : `${post.likes || 0} reações · ${post.comments || 0} comentários`;
-                      return (
-                        <div
-                          key={post.key}
-                          className={`calendar-published-card platform-${post.platform}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (post.url) window.open(post.url, '_blank', 'noopener');
-                          }}
-                          title={`${platformLabel} · Publicado por ${post.owner_name} · ${statLine}${post.url ? ' | Clique para abrir' : ''}`}
-                        >
-                          {post.platform === 'youtube' ? <YoutubeIcon size={11} className="platform-icon" /> : post.platform === 'instagram' ? <InstagramIcon size={11} className="platform-icon" /> : <LinkedinIcon size={11} className="platform-icon" />}
-                          <span className="title-text">{post.title}</span>
-                          <img
-                            src={USER_AVATARS[ownerFirstName] || `https://ui-avatars.com/api/?name=${encodeURIComponent(post.owner_name || 'P')}&background=057642&color=fff&bold=true`}
-                            alt={post.owner_name}
-                            className="assignee-avatar"
-                            onError={(e) => {
-                              e.target.onerror = null;
-                              e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(post.owner_name || 'P')}&background=057642&color=fff&bold=true`;
-                            }}
-                          />
-                        </div>
-                      );
-                    })}
-                    {cellPosts.map(post => (
-                      <div
-                        key={post.id}
-                        className={`calendar-scheduled-card assignee-${post.scheduledAssignee?.toLowerCase() || 'victor'}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onScheduleIdea(post);
-                        }}
-                        title={`Responsável: ${post.scheduledAssignee} | Clique para gerenciar`}
-                      >
-                        <span className="title-text">{post.title}</span>
-                        <img
-                          src={USER_AVATARS[post.scheduledAssignee] || USER_AVATARS.Felipe}
-                          alt={post.scheduledAssignee}
-                          className="assignee-avatar"
-                          onError={(e) => {
-                            e.target.onerror = null;
-                            e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(post.scheduledAssignee)}&background=0a66c2&color=fff&bold=true`;
-                          }}
-                        />
-                        <button
-                          type="button"
-                          className="calendar-scheduled-remove"
-                          onClick={(event) => removeFromCalendar(post, event)}
-                          aria-label={`Remover ${post.title} do calendário`}
-                          title="Remover do calendário"
-                        >
-                          <Trash2 size={11} />
-                        </button>
-                      </div>
-                    ))}
+                    {hidden > 0 && <span className="cal-chip-more">+{hidden} {hidden === 1 ? 'outro' : 'outros'}</span>}
                   </div>
                 </div>
               );
             })}
           </div>
+
+          <div className="cal-legend">
+            <span><i className="cal-legend-dot status-agendado" /> Agendado</span>
+            <span><i className="cal-legend-dot status-publicado" /> Publicado</span>
+            <span><i className="cal-legend-dot status-falhou" /> Não saiu</span>
+          </div>
         </div>
 
-        {/* Sidebar panels */}
         <div className="calendar-sidebar">
-          {currentUser === 'Felipe' && (
-            <div className="calendar-sidebar-card">
-              <h3>Aguardando Agendamento</h3>
-              <p className="desc">Pautas aprovadas prontas para programar no LinkedIn.</p>
+          {selected ? (
+            <CalendarDetail
+              item={selected}
+              onBack={() => setSelectedKey(null)}
+              onClose={() => setSelectedKey(null)}
+              currentUser={currentUser}
+              onScheduleIdea={onScheduleIdea}
+              onRemoveIdea={removeFromCalendar}
+            />
+          ) : (
+            <div className="calendar-sidebar-card cal-day-card">
+              <p className="cal-day-eyebrow">{selectedDay === todayKey ? 'Hoje' : 'Dia selecionado'}</p>
+              <h3 className="cal-day-title">{longDay(selectedDay)}</h3>
+              {dayList.length === 0 ? (
+                <p className="cal-day-empty">Nada agendado nem publicado neste dia.</p>
+              ) : (
+                <div className="cal-day-list">
+                  {dayList.map(item => <CalendarDayRow key={item.key} item={item} onSelect={selectItem} />)}
+                </div>
+              )}
+              {currentUser === 'Felipe' && unscheduledIdeas.length > 0 && (
+                <button type="button" className="cal-day-schedule" onClick={() => onScheduleDate(selectedDay)}>
+                  <Plus size={13} /> Programar pauta neste dia
+                </button>
+              )}
+            </div>
+          )}
 
+          {currentUser === 'Felipe' && unscheduledIdeas.length > 0 && (
+            <div className="calendar-sidebar-card">
+              <h3>Aguardando agendamento</h3>
+              <p className="desc">Pautas aprovadas prontas para programar.</p>
               <div className="calendar-sidebar-list">
-                {unscheduledIdeas.length === 0 ? (
-                  <div className="calendar-empty-state">
-                    Nenhuma pauta aprovada aguardando agendamento.
-                  </div>
-                ) : (
-                  unscheduledIdeas.map(idea => (
-                    <div key={idea.id} className="calendar-sidebar-item">
-                      <div className="item-info">
-                        <span className="item-title" title={idea.title}>{idea.title}</span>
-                        <div className="item-meta">
-                          <span style={{ color: 'var(--linkedin-blue)', fontWeight: 600 }}>{idea.category}</span>
-                          <span>•</span>
-                          <span>Score: {idea.score}</span>
-                        </div>
+                {unscheduledIdeas.map(idea => (
+                  <div key={idea.id} className="calendar-sidebar-item">
+                    <div className="item-info">
+                      <span className="item-title" title={idea.title}>{idea.title}</span>
+                      <div className="item-meta">
+                        <span style={{ color: 'var(--linkedin-blue)', fontWeight: 600 }}>{idea.category}</span>
+                        <span>•</span>
+                        <span>Score: {idea.score}</span>
                       </div>
-                      <button
-                        type="button"
-                        className="calendar-sidebar-action-btn"
-                        onClick={() => onScheduleIdea(idea)}
-                      >
-                        Agendar
-                      </button>
                     </div>
-                  ))
-                )}
+                    <button type="button" className="calendar-sidebar-action-btn" onClick={() => onScheduleIdea(idea)}>
+                      Agendar
+                    </button>
+                  </div>
+                ))}
               </div>
             </div>
           )}
 
           <div className="calendar-sidebar-card">
-            <h3>Publicados em {MONTH_NAMES[month]}</h3>
-            <p className="desc">Conteúdo já no ar (LinkedIn, YouTube e Instagram), com engajamento coletado.</p>
-
-            <div className="calendar-sidebar-list">
-              {publishedThisMonth.length === 0 ? (
-                <div className="calendar-empty-state">
-                  Nenhuma publicação coletada neste mês.
-                </div>
-              ) : (
-                publishedThisMonth.map(post => (
-                  <div
-                    key={post.key}
-                    className="calendar-sidebar-item"
-                    style={{ cursor: post.url ? 'pointer' : 'default' }}
-                    onClick={() => { if (post.url) window.open(post.url, '_blank', 'noopener'); }}
-                  >
-                    <div className="item-info">
-                      <span className="item-title" title={post.title}>{post.title}</span>
-                      <div className="item-meta">
-                        <strong style={{ color: '#0f172a' }}>{new Date(post.published_at).toLocaleDateString('pt-BR')}</strong>
-                        <span>•</span>
-                        <span className={`platform-tag platform-${post.platform}`}>
-                          {post.platform === 'youtube' ? 'YouTube' : post.platform === 'instagram' ? 'Instagram' : 'LinkedIn'}
-                        </span>
-                        <span>•</span>
-                        <span style={{ color: '#057642', fontWeight: 600 }}>{(post.owner_name || '').split(' ')[0]}</span>
-                        <span>•</span>
-                        <span>{post.engagement_total || 0} interações</span>
-                      </div>
-                    </div>
-                    {post.url && <ExternalLink size={14} style={{ color: '#64748b', flexShrink: 0 }} />}
-                  </div>
-                ))
-              )}
+            <h3>Próximos em {MONTH_NAMES[month]}</h3>
+            <div className="cal-day-list">
+              {scheduledThisMonth.length === 0
+                ? <p className="cal-day-empty">Nada programado neste mês.</p>
+                : scheduledThisMonth.map(item => (
+                  <CalendarDayRow key={item.key} item={{ ...item, time: `${item.dayKey.slice(8)}/${item.dayKey.slice(5, 7)}${item.time ? ` ${item.time}` : ''}` }} onSelect={() => selectItem(item)} />
+                ))}
             </div>
           </div>
 
           <div className="calendar-sidebar-card">
-            <h3>Agenda de {MONTH_NAMES[month]}</h3>
-            <p className="desc">Lista cronológica das publicações programadas.</p>
-
-            <div className="calendar-sidebar-list">
-              {hubThisMonth.map(entry => (
-                <div key={entry.key} className={`calendar-sidebar-item calendar-hub-item status-${entry.status}`}>
-                  <div className="item-info">
-                    <span className="item-title" title={entry.title}>{entry.title}</span>
-                    <div className="item-meta">
-                      <strong style={{ color: '#0f172a' }}>{entry.dayKey.split('-').reverse().join('/')} · {entry.time}</strong>
-                      <span>•</span>
-                      <span className={`platform-tag platform-${entry.platform}`}>{entry.platform === 'instagram' ? 'Instagram' : 'LinkedIn'}</span>
-                      <span>•</span>
-                      <span>{entry.kind}{entry.code ? ` ${entry.code}` : ''}</span>
-                      {entry.status === 'falhou' && <><span>•</span><span className="hub-failed">não saiu</span></>}
-                    </div>
-                  </div>
-                </div>
-              ))}
-              {scheduledPosts.length === 0 && hubThisMonth.length === 0 ? (
-                <div className="calendar-empty-state">
-                  Nenhuma publicação programada para este mês.
-                </div>
-              ) : (
-                scheduledPosts.map(post => (
-                  <div
-                    key={post.id}
-                    className="calendar-sidebar-item"
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => onScheduleIdea(post)}
-                  >
-                    <div className="item-info">
-                      <span className="item-title" title={post.title}>{post.title}</span>
-                      <div className="item-meta">
-                        <strong style={{ color: '#0f172a' }}>{new Date(post.scheduledAt + 'T00:00:00').toLocaleDateString('pt-BR')}</strong>
-                        <span>•</span>
-                        <span className={`assignee-tag ${post.scheduledAssignee?.toLowerCase() || 'victor'}`}>{post.scheduledAssignee}</span>
-                      </div>
-                    </div>
-                    {currentUser === 'Felipe' && (
-                      <div className="calendar-sidebar-scheduled-actions">
-                        <button
-                          type="button"
-                          onClick={(event) => { event.stopPropagation(); onScheduleIdea(post); }}
-                          title="Editar agendamento"
-                          aria-label={`Editar agendamento de ${post.title}`}
-                        >
-                          <Calendar size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          className="danger"
-                          onClick={(event) => removeFromCalendar(post, event)}
-                          title="Remover do calendário"
-                          aria-label={`Remover ${post.title} do calendário`}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))
-              )}
+            <h3>Publicados em {MONTH_NAMES[month]}</h3>
+            <div className="cal-day-list">
+              {publishedThisMonth.length === 0
+                ? <p className="cal-day-empty">Nenhuma publicação coletada neste mês.</p>
+                : publishedThisMonth.map(item => (
+                  <CalendarDayRow key={item.key} item={{ ...item, time: `${item.dayKey.slice(8)}/${item.dayKey.slice(5, 7)}` }} onSelect={() => selectItem(item)} />
+                ))}
             </div>
           </div>
         </div>

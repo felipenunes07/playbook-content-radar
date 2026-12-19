@@ -1543,6 +1543,27 @@ describe('Fase Material (Instagram Magnet)', () => {
     }));
   });
 
+  it('DM no Gaio com o hub: aprova, vê que o hub está ligando e desliga a automação', async () => {
+    const api = aprovado(MAT, { automation: REGRA, dm_autopilot: { enabled: true } });
+    api.approveDm = vi.fn(async () => ({ ok: true, notified: false, hub_liga_regra: true }));
+    api.setDmAutopilot = vi.fn(async () => ({ ok: true, dm_autopilot: { enabled: false }, returned: ['R03'], notified: true }));
+    render(<BotReviewQueue api={api} currentUser="Victor" />);
+    const block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    const dm = within(block).getByRole('region', { name: 'Resposta automática no Gaio' });
+    expect(dm).toHaveTextContent(/o hub limita a regra a este post sozinho/);
+    fireEvent.click(within(dm).getByRole('button', { name: 'Aprovar a DM e ligar no Gaio' }));
+    expect(await within(block).findByText(/O hub está ligando no Gaio\./)).toBeInTheDocument();
+    fireEvent.click(within(dm).getByRole('button', { name: 'Desligar em todos os vídeos' }));
+    await waitFor(() => expect(api.setDmAutopilot).toHaveBeenCalledWith({ enabled: false, reviewer: 'Victor' }));
+    expect(await within(block).findByText(/Devolvido a ele: R03\./)).toBeInTheDocument();
+  });
+
+  it('DM no Gaio: sem a chave do Gaio o controle do hub não aparece', async () => {
+    render(<BotReviewQueue api={aprovado(MAT, { automation: REGRA, dm_autopilot: null })} currentUser="Victor" />);
+    const dm = within(await openCard('R03 reels')).getByRole('region', { name: 'Resposta automática no Gaio' });
+    expect(dm).not.toHaveTextContent(/hub/);
+  });
+
   it('DM no Gaio: texto editado sem o nome da pessoa avisa antes de salvar', async () => {
     render(<BotReviewQueue api={aprovado(MAT, { automation: REGRA })} currentUser="Victor" />);
     const dm = within(await openCard('R03 reels')).getByRole('region', { name: 'Resposta automática no Gaio' });
@@ -1659,6 +1680,21 @@ describe('Fase Material (Instagram Magnet)', () => {
     fireEvent.click(agendar);
     await waitFor(() => expect(api.setPublishSlot).toHaveBeenCalledWith({ id: REELS, reviewer: 'Felipe', publish_date: '2099-01-15', publish_time: '18:30' }));
     expect(await within(block).findByText(/Dia salvo\. Social Media avisado/)).toBeInTheDocument();
+  });
+
+  it('agendado com a regra desligada no Gaio: avisa no topo; com a regra certa, diz quando conferiu', async () => {
+    const agendado = { status: 'Agendado', scheduled_at: '2099-01-15T14:00:00Z', automation: { ...REGRA, status: 'ligado' } };
+    const ruim = aprovado(MAT, { ...agendado, rule_check: { problem: 'A regra está desligada no Gaio.', checked_at: '2026-12-18T13:00:00Z' } });
+    const { unmount } = render(<BotReviewQueue api={ruim} currentUser="Felipe" />);
+    let block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    expect(within(block).getByRole('region', { name: 'Próximo passo' })).toHaveTextContent(/Quem comentar CURSOR pode ficar sem o Direct\. A regra está desligada no Gaio\./);
+    expect(within(block).getByRole('region', { name: 'Resposta automática no Gaio' })).toHaveTextContent('Com problema');
+    expect(block).toHaveTextContent('Com problema, veja acima');
+    unmount();
+    render(<BotReviewQueue api={aprovado(MAT, { ...agendado, rule_check: { problem: null, checked_at: '2026-12-18T13:00:00Z' } })} currentUser="Felipe" />);
+    block = within(await openCard('R03 reels')).getByRole('region', { name: 'Material do Reels' });
+    expect(block).toHaveTextContent(/conferida no Gaio/);
+    expect(block).not.toHaveTextContent(/pode ficar sem o Direct/);
   });
 
   it('Reels já agendado pelo bot: mostra o dia do agendamento e deixa trocar pelo hub', async () => {
@@ -1805,7 +1841,10 @@ describe('página Transacional (post do LinkedIn)', () => {
     expect(await screen.findByRole('heading', { name: 'Fundo de funil' })).toBeInTheDocument();
     await waitFor(() => expect(a.list).toHaveBeenCalledWith({ status: 'Aguardando Victor', content_kind: 'post_linkedin_fundo' }));
     const tabs = within(screen.getByRole('navigation', { name: 'Status' }));
-    expect(tabs.queryByRole('button', { name: /Gravação|Edição|Material|Agendado|Publicado/ })).not.toBeInTheDocument();
+    expect(tabs.queryByRole('button', { name: /Gravação|Edição|Material/ })).not.toBeInTheDocument();
+    // O hub agenda o fundo de funil: o agendado e o publicado têm aba própria.
+    expect(tabs.getByRole('button', { name: /Agendado/ })).toBeInTheDocument();
+    expect(tabs.getByRole('button', { name: /Publicado/ })).toBeInTheDocument();
     expect(tabs.queryByRole('button', { name: 'Referências' })).not.toBeInTheDocument();
     const article = await openCard('Seu time perde 2 horas no CRM');
     expect(within(article).getByRole('region', { name: 'Como fica no LinkedIn' })).toBeInTheDocument();
@@ -1837,6 +1876,56 @@ describe('página Transacional (post do LinkedIn)', () => {
     expect(within(grid).getByRole('button', { name: /Repositórios da Semana #02/ }).querySelector('.brq-grid-cover')).toHaveClass('is-wide');
   });
 
+  it('página Segundo Cérebro: pede só o bot dela, mostra a etapa no cartão e filtra por etapa', async () => {
+    const sc = card({ id: VIDEO, code: 'SC02', content_kind: 'carrossel', origin_bot: 'Segundo Cérebro', title: 'Pare de reexplicar seu contexto', funnel_stage: 'meio' });
+    const a = api({
+      list: vi.fn(async () => ({ ok: true, items: [sc], facets: { counts: { 'Aguardando Victor': 1 }, total: 1, origin_bots: ['Segundo Cérebro'], platforms: ['Instagram'], content_kinds: ['carrossel'] } })),
+      get: vi.fn(async () => detail(sc)),
+    });
+    render(<BotReviewQueue api={a} currentUser="Victor" page="segundo-cerebro" />);
+    expect(await screen.findByRole('heading', { name: 'Segundo Cérebro' })).toBeInTheDocument();
+    await waitFor(() => expect(a.list).toHaveBeenCalledWith({ status: 'Aguardando Victor', origin_bot: 'Segundo Cérebro' }));
+    expect(screen.getByTestId('queue-count').parentElement).toHaveTextContent('1 conteúdo aguarda o Victor.');
+    expect(await screen.findByText('Meio de funil')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Tipo')).not.toBeInTheDocument();
+    const etapas = within(screen.getByRole('group', { name: 'Etapa do funil' }));
+    fireEvent.click(etapas.getByRole('button', { name: 'Fundo' }));
+    await waitFor(() => expect(a.list).toHaveBeenLastCalledWith({ status: 'Aguardando Victor', origin_bot: 'Segundo Cérebro', funnel_stage: 'fundo' }));
+    expect(etapas.getByRole('button', { name: 'Fundo' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('Já publiquei: postou direto no LinkedIn, cola o link e o post vai para Publicado', async () => {
+    const markPublished = vi.fn(async () => ({ ok: true, status: 'Published', published_url: 'https://www.linkedin.com/feed/update/x' }));
+    const a = api({ markPublished });
+    render(<BotReviewQueue api={a} currentUser="Victor" page="linkedin" />);
+    const article = await openCard('As 10 ferramentas da Playbook');
+    const box = within(article).getByRole('region', { name: 'Já publicou por fora?' });
+    fireEvent.click(within(box).getByRole('button', { name: 'Já publiquei' }));
+    const confirmar = within(box).getByRole('button', { name: 'Marcar como publicado' });
+    expect(confirmar).toBeDisabled();
+    fireEvent.change(within(box).getByLabelText('Link do post publicado'), { target: { value: ' https://www.linkedin.com/feed/update/x ' } });
+    fireEvent.click(confirmar);
+    await waitFor(() => expect(markPublished).toHaveBeenCalledWith({ id: POST, reviewer: 'Victor', published_url: 'https://www.linkedin.com/feed/update/x' }));
+    expect(await within(box).findByRole('status')).toHaveTextContent('Marcado como publicado');
+  });
+
+  it('Já publiquei: link sem https não vai; post publicado não mostra o botão', async () => {
+    const markPublished = vi.fn();
+    render(<BotReviewQueue api={api({ markPublished })} currentUser="Victor" page="linkedin" />);
+    const article = await openCard('As 10 ferramentas da Playbook');
+    const box = within(article).getByRole('region', { name: 'Já publicou por fora?' });
+    fireEvent.click(within(box).getByRole('button', { name: 'Já publiquei' }));
+    fireEvent.change(within(box).getByLabelText('Link do post publicado'), { target: { value: 'linkedin.com/x' } });
+    expect(within(box).getByRole('button', { name: 'Marcar como publicado' })).toBeDisabled();
+    expect(markPublished).not.toHaveBeenCalled();
+    cleanup();
+    const publicado = { ...post, status: 'Published' };
+    const b = api({ markPublished, list: vi.fn(async () => ({ ok: true, items: [publicado], facets: { counts: { Published: 1 }, total: 1, origin_bots: [], platforms: [], content_kinds: [] } })), get: vi.fn(async () => detail({ ...publicado, caption: COPY })) });
+    render(<BotReviewQueue api={b} currentUser="Victor" page="linkedin" />);
+    const art = await openCard('As 10 ferramentas da Playbook');
+    expect(within(art).queryByRole('region', { name: 'Já publicou por fora?' })).not.toBeInTheDocument();
+  });
+
   it('pede só os posts do LinkedIn, sem as abas do Reels e sem os filtros de tipo', async () => {
     const a = api();
     render(<BotReviewQueue api={a} currentUser="Victor" page="linkedin" />);
@@ -1845,8 +1934,14 @@ describe('página Transacional (post do LinkedIn)', () => {
     const tabs = within(screen.getByRole('navigation', { name: 'Status' }));
     expect(tabs.queryByRole('button', { name: /Gravação|Edição|Material/ })).not.toBeInTheDocument();
     expect(tabs.getByRole('button', { name: /Aprovado/ })).toBeInTheDocument();
-    expect(tabs.queryByRole('button', { name: /Agendado|Publicado/ })).not.toBeInTheDocument();
+    expect(tabs.getByRole('button', { name: /Agendado/ })).toBeInTheDocument();
+    expect(tabs.getByRole('button', { name: /Publicado/ })).toBeInTheDocument();
     expect(screen.queryByLabelText('Tipo')).not.toBeInTheDocument();
+    // Ajuste feito: aba própria logo depois de Com o bot, com a contagem do servidor.
+    const names = tabs.getAllByRole('button').map((b) => b.textContent);
+    expect(names.findIndex((n) => /Ajuste feito/.test(n))).toBe(names.findIndex((n) => /Com o bot/.test(n)) + 1);
+    fireEvent.click(tabs.getByRole('button', { name: /Ajuste feito/ }));
+    await waitFor(() => expect(a.list).toHaveBeenLastCalledWith({ queue: 'ajuste_feito', content_kind: 'post_linkedin' }));
     expect(screen.queryByRole('button', { name: /Mandar referência/ })).not.toBeInTheDocument();
   });
 
@@ -1864,6 +1959,21 @@ describe('página Transacional (post do LinkedIn)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Mandar para o Post LinkedIn/ }));
     await waitFor(() => expect(a.sendNewIdea).toHaveBeenCalledWith({ targetKind: 'post_linkedin', idea: 'Post sobre o Second Brain', reviewer: 'Victor' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Ideia mandada ao Post LinkedIn');
+  });
+
+  it('Salvas: o que o Victor salvou fica à vista numa aba com contador, e Continuar abre na caixa', async () => {
+    const draft = { id: 'd1', code: 'NI-0000000D', target_kind: 'post_linkedin_fundo', idea: 'O custo de não ter CRM', requested_by: 'Victor', created_at: '2026-12-14T19:05:00Z', delivered: null };
+    const a = api({ listNewIdeasAndDrafts: vi.fn(async () => ({ items: [], drafts: [draft] })) });
+    render(<BotReviewQueue api={a} currentUser="Victor" page="linkedin-fundo" />);
+    const tabs = within(await screen.findByRole('navigation', { name: 'Status' }));
+    const salvas = await tabs.findByRole('button', { name: /Salvas\s*1/ });
+    fireEvent.click(salvas);
+    expect(salvas).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByText('O custo de não ter CRM')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Qual é a ideia?')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
+    expect(screen.getByLabelText('Qual é a ideia?')).toHaveValue('O custo de não ter CRM');
+    expect(screen.getByRole('button', { name: 'Nova ideia' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('Nova ideia não aparece para quem só vê', async () => {
@@ -2152,16 +2262,73 @@ describe('página Fundo de funil: copy primeiro, referência como post, resultad
     expect(within(article).queryByRole('region', { name: 'Resultado' })).not.toBeInTheDocument();
   });
 
-  it('com imagens do bot, a escolha de imagem fica abaixo da copy, sem "Fazer o GIF"', async () => {
+  it('post só de texto: "Pedir imagens" manda o ajuste pronto, com o comentário junto', async () => {
+    const review = vi.fn(async () => ({ ok: true, notified: { 'LinkedIn Fundo de Funil': true } }));
+    const { article } = await open({}, { review });
+    const ask = within(article).getByRole('region', { name: 'Pedir imagem' });
+    expect(ask).toHaveTextContent('Este post foi só texto');
+    fireEvent.change(within(article).getByLabelText('Comentário para o bot'), { target: { value: 'Algo com o painel' } });
+    fireEvent.click(within(ask).getByRole('button', { name: /Pedir imagens/ }));
+    await waitFor(() => expect(review).toHaveBeenCalledTimes(1));
+    const sent = review.mock.calls[0][0];
+    expect(sent.decision).toBe('adjust');
+    expect(sent.comment).toMatch(/^Quero imagem neste post, com as suas opções de sempre/);
+    expect(sent.comment).toMatch(/Algo com o painel$/);
+  });
+
+  it('post só de texto: o Victor escolhe quem faz (Segundo Cérebro) e o pedido diz o estilo', async () => {
+    const review = vi.fn(async () => ({ ok: true, notified: { 'LinkedIn Fundo de Funil': true } }));
+    const { article } = await open({}, { review });
+    const ask = within(article).getByRole('region', { name: 'Pedir imagem' });
+    const makers = within(ask).getByRole('group', { name: 'Quem faz' });
+    expect(within(makers).getAllByRole('button').map((b) => b.textContent)).toEqual(['Fundo de Funil', 'Transacional', 'Jonas Castro', 'Impeccable', 'Segundo Cérebro']);
+    expect(within(makers).getByRole('button', { name: 'Fundo de Funil' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(makers).getByRole('button', { name: 'Segundo Cérebro' }));
+    expect(within(makers).getByRole('button', { name: 'Segundo Cérebro' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(ask).getByRole('button', { name: /Pedir GIF/ }));
+    await waitFor(() => expect(review).toHaveBeenCalledTimes(1));
+    expect(review.mock.calls[0][0].comment).toMatch(/^Quero este post com GIF animado, no visual do Segundo Cérebro/);
+  });
+
+  it('post só de texto: "Pedir GIF" manda o pedido do GIF animado', async () => {
+    const review = vi.fn(async () => ({ ok: true, notified: { 'LinkedIn Fundo de Funil': true } }));
+    const { article } = await open({}, { review });
+    fireEvent.click(within(within(article).getByRole('region', { name: 'Pedir imagem' })).getByRole('button', { name: /Pedir GIF/ }));
+    await waitFor(() => expect(review).toHaveBeenCalledTimes(1));
+    expect(review.mock.calls[0][0]).toEqual(expect.objectContaining({ decision: 'adjust', comment: expect.stringMatching(/^Quero este post com GIF animado, com as suas opções de sempre/) }));
+  });
+
+  it('com imagens do bot, a escolha de imagem fica abaixo da copy, e "Fazer o GIF" pede o GIF da imagem escolhida', async () => {
     const imgs = [1, 2].map((n) => ({ kind: 'image', provider: 'storage', role: 'cover_option', path: `items/f01/v1/img${n}.png`, order: n, signed_url: `https://signed/img${n}.png` }));
-    const { article } = await open({ attachments: imgs });
+    const review = vi.fn(async () => ({ ok: true, notified: { 'LinkedIn Fundo de Funil': true } }));
+    const { article } = await open({ attachments: imgs }, { review });
     const picker = within(article).getByRole('region', { name: 'Imagem do post' });
-    expect(within(picker).queryByRole('button', { name: /Fazer o GIF/ })).not.toBeInTheDocument();
     const copy = within(article).getByRole('region', { name: 'Variações de copy' });
     expect(copy.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const make = within(picker).getByRole('button', { name: 'Fazer o GIF neste estilo' });
+    expect(make).toBeDisabled();
     fireEvent.click(within(picker).getByRole('button', { name: /Usar a opção 2/ }));
     const feed = within(article).getByRole('region', { name: 'Como fica no LinkedIn' });
     expect(within(feed).getByRole('img', { name: 'Imagem do post' })).toHaveAttribute('src', 'https://signed/img2.png');
+    fireEvent.click(make);
+    await waitFor(() => expect(review).toHaveBeenCalledWith(expect.objectContaining({
+      decision: 'adjust', comment: 'Faça o GIF animado no estilo 2.', cover_path: 'items/f01/v1/img2.png',
+    })));
+  });
+
+  it('com o GIF pronto, abre no GIF; olhar uma imagem libera pedir outro GIF e "Ver o GIF" volta', async () => {
+    const imgs = [1, 2].map((n) => ({ kind: 'image', provider: 'storage', role: 'cover_option', path: `items/f01/v1/img${n}.png`, order: n, signed_url: `https://signed/img${n}.png` }));
+    const gif = { kind: 'image', provider: 'storage', path: 'items/f01/v2/post.gif', order: 0, signed_url: 'https://signed/post.gif' };
+    const { article } = await open({ attachments: [gif, ...imgs] });
+    const picker = within(article).getByRole('region', { name: 'Imagem do post' });
+    const shown = () => within(within(article).getByRole('region', { name: 'Como fica no LinkedIn' })).getByRole('img');
+    expect(shown()).toHaveAttribute('src', 'https://signed/post.gif');
+    expect(within(picker).queryByRole('button', { name: 'Fazer o GIF neste estilo' })).not.toBeInTheDocument();
+    fireEvent.click(within(picker).getByRole('button', { name: /Usar a opção 1/ }));
+    expect(shown()).toHaveAttribute('src', 'https://signed/img1.png');
+    expect(within(picker).getByRole('button', { name: 'Fazer o GIF neste estilo' })).toBeEnabled();
+    fireEvent.click(within(picker).getByRole('button', { name: 'Ver o GIF' }));
+    expect(shown()).toHaveAttribute('src', 'https://signed/post.gif');
   });
 
   it('depois de aprovado, Resultado guarda as conversas abertas e o link publicado', async () => {

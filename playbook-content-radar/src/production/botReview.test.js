@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
-  versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, onePagerFiles, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
+  versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, REPOS_BOT, onePagerFiles, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
   materialTrack, airSlot, airLabel, monthGrid, phaseHint, wordDiff, kindLabel, downloadHref, feedFold, versionPosts, linkedinMedia, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
   tabLabel,
 } from './botReview.js';
@@ -129,6 +129,25 @@ describe('andamento e novidades', () => {
     expect(decisionToast('approve', item({ content_kind: 'roteiro', origin_bot: 'Showrunner' }), at))
       .toBe('R03 · Roteiro aprovado às 14:32 e foi para a aba Gravação. Quando gravar, envie o vídeo no próprio roteiro.');
     expect(decisionToast('approve', item({ content_kind: 'roteiro', origin_bot: 'Lead Magnet' }), at)).toMatch(/Roteiro aprovado às 14:32\. O Lead Magnet/);
+  });
+
+  it('decisionToast: vídeo do Repositórios da Semana escolhe o dia no hub e avisa o próprio bot', () => {
+    const at = new Date(2026, 11, 5, 14, 32);
+    const video = item({ content_kind: 'video_longo', origin_bot: REPOS_BOT });
+    expect(decisionToast('approve', video, at)).toMatch(/escolha o dia e a hora/);
+    expect(decisionToast('adjust', video, at, { [REPOS_BOT]: true })).toMatch(/O Repositórios da Semana foi avisado agora/);
+    expect(decisionToast('reject', video, at, { [REPOS_BOT]: true })).toMatch(/O Repositórios da Semana foi avisado agora/);
+  });
+
+  it('decisionToast: Segundo Cérebro é avisado direto, e o roteiro aprovado sai da página para a Gravação', () => {
+    const at = new Date(2026, 11, 5, 14, 32);
+    const sc = (over = {}) => item({ code: 'SC02', content_kind: 'carrossel', origin_bot: 'Segundo Cérebro', ...over });
+    expect(decisionToast('adjust', sc(), at, { 'Segundo Cérebro': true }))
+      .toBe('SC02 · Ajuste enviado às 14:32. O Segundo Cérebro foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, vai para a aba Ajuste feito.');
+    expect(decisionToast('approve', sc(), at, { 'Segundo Cérebro': true })).toMatch(/Agende em Publicação/);
+    expect(decisionToast('reject', sc(), at, { 'Segundo Cérebro': true })).toMatch(/O Segundo Cérebro foi avisado agora e guarda o motivo/);
+    expect(decisionToast('approve', sc({ content_kind: 'roteiro' }), at, { 'Segundo Cérebro': true }))
+      .toBe('SC02 · Roteiro aprovado às 14:32. Saiu desta página e foi para a Gravação, na página Instagram.');
   });
 
   it('decisionToast: vídeo editado aprovado vai para a aba Material com o Instagram Magnet', () => {
@@ -469,10 +488,33 @@ describe('materialTrack: onde está o material do Reels', () => {
     expect(entregue.headline).toMatchObject({ tone: 'busy', who: 'Social Media', text: 'O Social Media está montando a DM no Gaio.' });
     const ajuste = materialTrack({ status: 'Aprovado', material: mat('2026-12-09T14:30:00Z'), events: [ask('2026-12-09T14:00:00Z'), ask('2026-12-09T15:00:00Z', { kind: 'ajuste', comment: 'troca' })], progress: [] });
     expect(states(ajuste)).toEqual(['Ajuste pedido:done', 'Preparando:now', 'Entregue:todo', 'Dia:todo', 'DM no Gaio:todo', 'Agendado:todo']);
-    const agendado = materialTrack({ status: 'Agendado', scheduled_at: '2026-12-12T12:00:00Z', material: mat('2026-12-09T14:30:00Z'), events: [], progress: [] });
+    const agendado = materialTrack({ status: 'Agendado', scheduled_at: '2026-12-12T12:00:00Z', material: mat('2026-12-09T14:30:00Z'), automation: { status: 'ligado' }, events: [], progress: [] });
     expect(states(agendado)).toEqual(['Pedido:done', 'Preparando:done', 'Entregue:done', 'Dia:done', 'DM no Gaio:done', 'Agendado:done']);
     expect(agendado.steps[5].at).toBe('2026-12-12T12:00:00Z');
     expect(agendado.headline.tone).toBe('done');
+  });
+
+  it('agendado com a regra do Gaio desligada: a DM fica travada, mesmo se o bot disse que ligou', () => {
+    const base = { status: 'Agendado', scheduled_at: '2026-12-18T13:00:00Z', material: mat('2026-12-17T10:00:00Z'), events: [], progress: [] };
+    const semRegra = materialTrack({ ...base, automation: { status: 'rascunho' } });
+    expect(states(semRegra)[4]).toBe('DM no Gaio:blocked');
+    expect(semRegra.headline).toMatchObject({ tone: 'blocked', text: 'Quem comentar RETRO pode ficar sem o Direct. A regra do Gaio ainda não foi ligada.' });
+    const mentiu = materialTrack({ ...base, automation: { status: 'ligado' }, ruleCheck: { problem: 'A regra está desligada no Gaio.' } });
+    expect(mentiu.headline.text).toMatch(/A regra está desligada no Gaio/);
+    expect(materialTrack({ ...base, automation: { status: 'rascunho' }, ruleCheck: { problem: null } }).headline.tone).toBe('done');
+    // Material sem palavra-chave não tem DM para conferir.
+    expect(materialTrack({ ...base, material: { ...base.material, keyword: null } }).headline.tone).toBe('done');
+  });
+
+  it('com o hub ligando a regra: diz que é o hub, mostra a falha na hora e depois espera o Social Media agendar', () => {
+    const at = '2026-12-17T10:00:00Z';
+    const ev = (kind, actor, created_at) => ({ kind, actor, created_at, notified: true });
+    const base = { status: 'Aprovado', publishDate: '2026-12-20', material: mat(at), progress: [], automation: { status: 'rascunho', updated_at: at }, events: [ev('dm_aprovada', 'Victor', '2026-12-17T11:00:00Z')], now: Date.parse('2026-12-17T11:01:00Z') };
+    expect(materialTrack({ ...base, hubDm: 'pendente' })).toMatchObject({ hubPending: true, dmProblem: null, headline: { who: 'Hub', tone: 'busy' } });
+    expect(materialTrack({ ...base, hubDm: 'pendente', ruleCheck: { problem: 'O link não abre.' } }).headline).toMatchObject({ tone: 'blocked', text: expect.stringMatching(/O link não abre/) });
+    const ligada = { ...base, hubDm: 'ligada', automation: { status: 'ligado', reported_by: 'Hub', updated_at: '2026-12-17T11:02:00Z' }, events: [...base.events, ev('automacao', 'Hub', '2026-12-17T11:02:00Z')] };
+    expect(materialTrack({ ...ligada, now: Date.parse('2026-12-17T11:05:00Z') }).headline).toMatchObject({ who: 'Social Media', tone: 'busy' });
+    expect(materialTrack({ ...ligada, now: Date.parse('2026-12-17T11:13:00Z') }).headline).toMatchObject({ tone: 'warn', nudge: true });
   });
 });
 
@@ -543,7 +585,7 @@ describe('post transacional do LinkedIn', () => {
   it('o aviso da decisão fala do bot dono, nunca do Social Media nem do Showrunner', () => {
     const notified = { 'Post LinkedIn': true };
     expect(decisionToast('approve', post, at, notified)).toBe('T01 · Aprovado às 14:05. Agende em Publicação, ao lado do post: escolha a rede, o dia e a hora.');
-    expect(decisionToast('adjust', post, at, notified)).toBe('T01 · Ajuste enviado às 14:05. O Post LinkedIn foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, volta para Aguardando Victor.');
+    expect(decisionToast('adjust', post, at, notified)).toBe('T01 · Ajuste enviado às 14:05. O Post LinkedIn foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, vai para a aba Ajuste feito.');
     expect(decisionToast('adjust', post, at, { 'Post LinkedIn': false })).toBe('T01 · Ajuste enviado ao Post LinkedIn às 14:05. Ele vê na próxima vez que ler as decisões; quando abrir, a linha do tempo mostra "Bot recebeu".');
     expect(decisionToast('reject', post, at, notified)).toBe('T01 · Reprovado às 14:05. O Post LinkedIn foi avisado agora e guarda o motivo para os próximos.');
   });
@@ -564,7 +606,7 @@ describe('cheat sheet (one-pager de vendas)', () => {
   it('o aviso da decisão fala do bot dono, nunca do Social Media nem do Showrunner', () => {
     const notified = { 'Cheat Sheet': true };
     expect(decisionToast('approve', sheet, at, notified)).toBe('CS01 · Aprovado às 14:05. Baixe o arquivo aqui mesmo para postar ou mandar como lead magnet.');
-    expect(decisionToast('adjust', sheet, at, notified)).toBe('CS01 · Ajuste enviado às 14:05. O Cheat Sheet foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, volta para Aguardando Victor.');
+    expect(decisionToast('adjust', sheet, at, notified)).toBe('CS01 · Ajuste enviado às 14:05. O Cheat Sheet foi avisado agora e vai refazer. Acompanhe na aba Com o bot; quando ele entregar, vai para a aba Ajuste feito.');
     expect(decisionToast('reject', sheet, at, notified)).toBe('CS01 · Reprovado às 14:05. O Cheat Sheet foi avisado agora e guarda o motivo para os próximos.');
   });
 
@@ -728,7 +770,7 @@ describe('quando vai ao ar (Agendado e calendário)', () => {
   });
 
   it('materialTrack agendado: diz quando vai ao ar, sem "material entregue"', () => {
-    const t = materialTrack({ status: 'Agendado', scheduled_at: '2026-12-11T14:00:00+00:00', publishDate: '2026-12-11', material: { notion_url: 'https://x.notion.site/a', keyword: 'A', delivered_at: '2026-12-09T14:30:00Z' } });
+    const t = materialTrack({ status: 'Agendado', scheduled_at: '2026-12-11T14:00:00+00:00', publishDate: '2026-12-11', material: { notion_url: 'https://x.notion.site/a', keyword: 'A', delivered_at: '2026-12-09T14:30:00Z' }, automation: { status: 'ligado' } });
     expect(t.headline.text).toBe('Agendado no Zernio: vai ao ar sex, 11/12 às 11:00.');
   });
 });

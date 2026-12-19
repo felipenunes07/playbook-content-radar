@@ -6,10 +6,12 @@
 // logado no app como `reviewer`, e ele precisa estar em REVIEWERS.
 
 import {
-  BUCKET, CONTENT_KINDS, type EditNoteForBot, MAX_UPLOAD_BYTES, noteTime, notesForBot, REPOS_BOT, type SentNoteRow, type StoredObject, UPLOAD_URL_TTL_SECONDS,
+  BUCKET, CONTENT_KINDS, type EditNoteForBot, FUNNEL_STAGES, MAX_UPLOAD_BYTES, noteTime, notesForBot, REPOS_BOT, SECOND_BRAIN_BOT, type SentNoteRow, type StoredObject, UPLOAD_URL_TTL_SECONDS,
   constantTimeEqual,
 } from './productionInbox.ts';
-export { type EditNoteForBot, noteTime, notesForBot, REPOS_BOT, type SentNoteRow };
+import { ruleProblem, shouldAlert, type GaioRead, type RuleCheckRow, type RuleToCheck } from './gaioRule.ts';
+import { PROTECTED_WORKFLOWS, type BuildResult, type RuleStage, type RuleToBuild } from './gaioWriter.ts';
+export { type EditNoteForBot, noteTime, notesForBot, REPOS_BOT, SECOND_BRAIN_BOT, type SentNoteRow };
 import {
   handleIdeaRequest,
   IDEA_REQUEST_ACTIONS,
@@ -19,7 +21,9 @@ import {
 } from './ideaRequests.ts';
 import { handleReference, isReferenceAction, type ReferenceDeps, type ReferenceWebhookPayload } from './contentReferences.ts';
 import { handleNewIdea, isNewIdeaAction, type NewIdeaDeps, type NewIdeaWebhookPayload } from './newIdeas.ts';
+import { handleVideo, isReposVideo, isVideoAction, videoEvent, type VideoDeps } from './videoSchedule.ts';
 import { handlePublication, isPublicationAction, type PublicationDeps, type PublicationContext } from './publications.ts';
+import { handleMedia, isMediaAction, type MediaDeps, type MediaFeedRow, type MediaWebhookPayload } from './mediaStudio.ts';
 
 export { BUCKET };
 
@@ -76,9 +80,16 @@ export const CHEAT_SHEET_KIND = 'cheat_sheet';
 const OWN_PAGE_KINDS: readonly (string | null | undefined)[] = [LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND];
 const hasOwnPage = (row: { content_kind: string | null }) => OWN_PAGE_KINDS.includes(row.content_kind);
 const isLinkedinPost = (row: { content_kind: string | null }) => row.content_kind === LINKEDIN_KIND || row.content_kind === LINKEDIN_FUNNEL_KIND;
-type PageRow = { content_kind: string | null; origin_bot?: string | null };
-/** A página do hub onde o item mora; null = Revisão dos bots. */
-const pageOf = (row: PageRow) => (hasOwnPage(row) ? row.content_kind : row.origin_bot === REPOS_BOT ? REPOS_BOT : null);
+type PageRow = { content_kind: string | null; origin_bot?: string | null; status?: string };
+/** Roteiro aprovado vai para a esteira dos vídeos (Gravação, Edição, Material) na página Instagram. */
+const inVideoLine = (row: PageRow) => row.content_kind === 'roteiro' && row.status === 'Aprovado';
+/**
+ * A página do hub onde o item mora; null = Instagram (Revisão dos bots). O Segundo Cérebro
+ * vem antes do LinkedIn: o post do LinkedIn dele mora na página dele.
+ */
+const pageOf = (row: PageRow) => (row.origin_bot === SECOND_BRAIN_BOT && !inVideoLine(row) ? SECOND_BRAIN_BOT
+  : hasOwnPage(row) ? row.content_kind
+  : row.origin_bot === REPOS_BOT ? REPOS_BOT : null);
 export const RECORDING_BOT = 'Reels Editor';
 /** Tipo do vídeo -> extensão do path. O bucket bot-deliveries aceita os dois. */
 /**
@@ -151,6 +162,13 @@ const EDIT_STATUSES = ['Aguardando Victor', 'Ajustar'];
  * material de quem comenta; só com ele pronto o Social Media agenda.
  */
 export const MATERIAL_QUEUE = 'material';
+/**
+ * Aba "Ajuste feito" (Felipe, 18/12/2026): o que o bot refez depois de um ajuste
+ * ou reprovação e espera o Victor. O status é Aguardando Victor; a aba só separa,
+ * e Aguardando Victor fica com o que é novo.
+ */
+export const RETURNED_QUEUE = 'ajuste_feito';
+const QUEUE_STATUS = 'Aguardando Victor';
 export const MATERIAL_BOT = 'Instagram Magnet';
 export const MATERIAL_EVENT = 'material_para_criar';
 /** Pedido de ajuste no material já entregue (vai com o comentário e o link atual). */
@@ -169,7 +187,7 @@ export type MaterialEventRow = {
   created_at: string;
 };
 export type NewMaterialEvent = {
-  item_id: string; kind: 'pedido' | 'ajuste' | 'agendar' | 'dm_aprovada' | 'dm_ajuste'; actor: string; comment: string | null; notified: boolean;
+  item_id: string; kind: 'pedido' | 'ajuste' | 'agendar' | 'dm_aprovada' | 'dm_ajuste' | 'automacao'; actor: string; comment: string | null; keyword?: string; notified: boolean;
   /** Por que o aviso ao bot não chegou (null quando chegou). */
   notify_error: string | null;
 };
@@ -182,6 +200,32 @@ export type AutomationRow = {
 };
 export const DM_APPROVED_EVENT = 'dm_aprovada';
 export const DM_ADJUST_EVENT = 'dm_para_ajustar';
+/** A conferência no Gaio achou a regra desligada ou errada (check_dm_rules). */
+export const DM_RULE_PROBLEM_EVENT = 'regra_dm_com_problema';
+/** O hub ligou a regra aprovada no Gaio e conferiu: o Social Media já pode agendar. */
+export const DM_RULE_LIVE_EVENT = 'regra_dm_ligada';
+/** A DM como o Victor aprovou (content_dm_approvals). Só existe quando quem liga a regra é o hub. */
+export type NewApproval = {
+  item_id: string; keyword: string; dm_text: string; button_label: string | null; button_url: string;
+  comment_reply: string | null; approved_by: string; approved_at: string;
+};
+export type ApprovalRow = NewApproval & { rule_stage: RuleStage | null; revoked_at: string | null };
+export type DmAutopilot = { enabled: boolean; updated_by: string | null; updated_at: string };
+/** O que o hub usa para ligar a regra sozinho. Ausente sem o segredo GAIO_API_KEY. */
+export type DmBuilder = {
+  autopilot(): Promise<DmAutopilot>;
+  setAutopilot(enabled: boolean, by: string): Promise<DmAutopilot>;
+  getApproval(itemId: string): Promise<ApprovalRow | null>;
+  saveApproval(approval: NewApproval): Promise<void>;
+  /** Pediu ajuste: o hub para de mexer nessa regra até uma nova aprovação. */
+  revokeApproval(itemId: string): Promise<void>;
+  /** Desligou o piloto: devolve ao bot o que ainda não estava pronto. */
+  releaseApprovals(): Promise<ApprovalRow[]>;
+  rulesToBuild(): Promise<RuleToBuild[]>;
+  build(rule: RuleToBuild, now: number): Promise<BuildResult>;
+  /** Grava que a regra está no ar. false = a aprovação mudou no meio; a próxima rodada refaz. */
+  saveLive(rule: RuleToBuild, workflowId: string, stage: RuleStage): Promise<boolean>;
+};
 export type MaterialRow = { notion_url: string; keyword: string | null; version: number; delivered_at: string; delivered_by: string };
 export type MaterialPayload = {
   type: typeof MATERIAL_EVENT;
@@ -197,7 +241,7 @@ export type MaterialPayload = {
   links: Array<{ url: string; label?: string }>;
   reviewer: string;
 };
-type Queue = typeof RECORDING_QUEUE | typeof EDIT_QUEUE | typeof MATERIAL_QUEUE;
+type Queue = typeof RECORDING_QUEUE | typeof EDIT_QUEUE | typeof MATERIAL_QUEUE | typeof RETURNED_QUEUE;
 export function queueOf(row: { id?: string; status: string; content_kind: string | null; origin_bot: string | null }, recorded: Set<string>): Queue | null {
   if (row.content_kind === RECORDING_KIND) {
     if (EDIT_STATUSES.includes(row.status)) return EDIT_QUEUE;
@@ -246,6 +290,8 @@ export type ListFilters = {
   origin_bot?: string;
   platform?: string;
   queue?: Queue;
+  /** Etapa do funil (página Segundo Cérebro). Filtrada aqui, não no banco. */
+  funnel_stage?: string;
 };
 
 export type ReviewInput = {
@@ -329,10 +375,12 @@ export type RoomRequest =
   | { action: 'adjust_material'; id: string; reviewer: string; comment: string }
   | { action: 'approve_dm'; id: string; reviewer: string; dm_text?: string; comment_reply?: string | null }
   | { action: 'adjust_dm'; id: string; reviewer: string; comment: string }
+  | { action: 'set_dm_autopilot'; enabled: boolean; reviewer: string }
   | { action: 'request_schedule'; id: string; reviewer: string }
   | { action: 'set_publish_slot'; id: string; reviewer: string; publish_date: string; publish_time: string }
   | { action: 'cancel_publish_slot'; id: string; reviewer: string }
   | ({ action: 'set_result' } & ResultInput)
+  | ({ action: 'mark_published' } & MarkPublishedInput)
   | { action: 'edit_material'; id: string; reviewer: string; notion_url: string; keyword: string | null }
   | { action: 'add_edit_note'; item_id: string; version: number; at_seconds: number | null; comment: string; image_path: string | null; reviewer: string }
   | { action: 'edit_note_upload'; item_id: string; mime: string; size: number; reviewer: string }
@@ -341,9 +389,9 @@ export type RoomRequest =
   | { action: 'news'; since: string }
   | ({ action: 'edit' } & EditInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'cancel_publish_slot', 'approve_dm', 'adjust_dm', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit', 'set_result'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'cancel_publish_slot', 'approve_dm', 'adjust_dm', 'set_dm_autopilot', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit', 'set_result', 'mark_published'];
 const FIELDS: Record<string, string[]> = {
-  list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue'],
+  list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue', 'funnel_stage'],
   get: ['id'],
   review: ['id', 'version', 'decision', 'comment', 'reviewer', 'cover_path'],
   request_derivative: ['item_id', 'target_kind', 'comment', 'reviewer'],
@@ -357,6 +405,7 @@ const FIELDS: Record<string, string[]> = {
   adjust_material: ['id', 'reviewer', 'comment'],
   approve_dm: ['id', 'reviewer', 'dm_text', 'comment_reply'],
   adjust_dm: ['id', 'reviewer', 'comment'],
+  set_dm_autopilot: ['enabled', 'reviewer'],
   request_schedule: ['id', 'reviewer'],
   set_publish_slot: ['id', 'reviewer', 'publish_date', 'publish_time'],
   cancel_publish_slot: ['id', 'reviewer'],
@@ -368,10 +417,13 @@ const FIELDS: Record<string, string[]> = {
   news: ['since'],
   edit: ['id', 'version', 'script', 'caption', 'editor'],
   set_result: ['id', 'reviewer', 'conversations_opened', 'published_url'],
+  mark_published: ['id', 'reviewer', 'published_url'],
 };
 
 /** Resultado do post, anotado depois de publicar: conversas abertas e link. */
 export type ResultInput = { id: string; reviewer: string; conversations_opened: number | null; published_url: string | null };
+/** Já publiquei: o Victor postou fora do hub e cola o link (19/12/2026). */
+export type MarkPublishedInput = { id: string; reviewer: string; published_url: string };
 export const MAX_CONVERSATIONS = 10_000;
 
 type Obj = Record<string, unknown>;
@@ -440,8 +492,10 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     const kind = filter(body, 'content_kind', 40, CONTENT_KINDS);
     const bot = filter(body, 'origin_bot', 60);
     const platform = filter(body, 'platform', 40);
-    const queue = filter(body, 'queue', 20, [RECORDING_QUEUE, EDIT_QUEUE, MATERIAL_QUEUE]);
+    const queue = filter(body, 'queue', 20, [RECORDING_QUEUE, EDIT_QUEUE, MATERIAL_QUEUE, RETURNED_QUEUE]);
+    const stage = filter(body, 'funnel_stage', 10, FUNNEL_STAGES);
     if (queue) filters.queue = queue as Queue;
+    if (stage) filters.funnel_stage = stage;
     if (status) filters.status = status;
     if (kind) filters.content_kind = kind;
     if (bot) filters.origin_bot = bot;
@@ -562,6 +616,14 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     return { action, id: uuid(body.id), reviewer: reviewerOf(body), conversations_opened: (n as number | null | undefined) ?? null, published_url: raw || null };
   }
 
+  // Já publiquei: postou direto no LinkedIn; o link é obrigatório.
+  if (action === 'mark_published') {
+    if (typeof body.published_url !== 'string') throw new RoomError('Cole o link do post publicado');
+    const url = body.published_url.trim();
+    if (!/^https:\/\/[^/\s?#]+\S*$/.test(url) || url.length > 2000) throw new RoomError('O link publicado precisa começar com https://');
+    return { action, id: uuid(body.id), reviewer: reviewerOf(body), published_url: url };
+  }
+
   // Aprovar a DM, com o texto que o Victor editou no hub se veio.
   if (action === 'approve_dm') {
     const base = { action, id: uuid(body.id), reviewer: reviewerOf(body) } as const;
@@ -572,6 +634,11 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     const reply = typeof body.comment_reply === 'string' ? body.comment_reply.trim() : '';
     if (reply.length > MAX_DM_REPLY) throw new RoomError(`A resposta ao comentário passa de ${MAX_DM_REPLY} caracteres`);
     return { ...base, dm_text, comment_reply: reply || null };
+  }
+
+  if (action === 'set_dm_autopilot') {
+    if (typeof body.enabled !== 'boolean') throw new RoomError('enabled precisa ser true ou false');
+    return { action, enabled: body.enabled, reviewer: reviewerOf(body) };
   }
 
   if (action === 'adjust_dm') {
@@ -689,6 +756,8 @@ export type ItemRow = {
   id: string;
   code: string | null;
   content_kind: string | null;
+  /** Etapa do funil que o bot marcou (topo, meio, fundo). */
+  funnel_stage?: string | null;
   origin_bot: string | null;
   title: string;
   status: string;
@@ -754,11 +823,11 @@ export type RequestRow = {
   recording_url?: string | null;
   created?: boolean;
 };
-export type FacetRow = { id?: string; status: string; content_kind: string | null; origin_bot: string | null; platform: string | null; parent_id?: string | null; version?: number | null };
+export type FacetRow = { id?: string; status: string; content_kind: string | null; origin_bot: string | null; platform: string | null; parent_id?: string | null; version?: number | null; funnel_stage?: string | null };
 
 /** Colunas da lista: sem links; script e caption só viram o trecho do cartão. */
 export const LIST_COLUMNS =
-  'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, publish_time, scheduled_at, created_at, updated_at, parent_id, attachments, cover_path, script, caption, inspiration';
+  'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, publish_time, scheduled_at, created_at, updated_at, parent_id, attachments, cover_path, script, caption, inspiration, funnel_stage';
 export const DETAIL_COLUMNS =
   `${LIST_COLUMNS}, source_links, published_url, status_changed_at, caption_options, meta, conversations_opened`;
 
@@ -910,6 +979,7 @@ export function toCard(item: ItemRow, coverUrl: string | null, reviewCount: numb
     created_at: item.created_at,
     updated_at: item.updated_at ?? null,
     parent_id: item.parent_id,
+    funnel_stage: item.funnel_stage ?? null,
     media_kind: mediaKind(atts),
     media_count: atts.length,
     cover_option_count: all.length - atts.length,
@@ -1132,7 +1202,7 @@ export function webhookPayload(request: RequestRow, roteiro: Pick<ItemRow, 'code
  * resposta de erro, rede fora ou mais de 20 s: false, e o bot vê o pedido na
  * próxima consulta de `requests`. Nunca lança.
  */
-type AnyBotPayload = BotEvent | IdeaWebhookPayload | ReferenceWebhookPayload | NewIdeaWebhookPayload | ResetWebhookPayload | ReopenWebhookPayload;
+type AnyBotPayload = BotEvent | IdeaWebhookPayload | ReferenceWebhookPayload | NewIdeaWebhookPayload | ResetWebhookPayload | ReopenWebhookPayload | MediaWebhookPayload;
 
 /** Avisa o bot. false = não chegou (o motivo vai para o log). */
 export async function notifyBot(deps: RoomDeps, bot: string, payload: AnyBotPayload): Promise<boolean> {
@@ -1140,7 +1210,9 @@ export async function notifyBot(deps: RoomDeps, bot: string, payload: AnyBotPayl
 }
 
 /** Como notifyBot, mas diz por que o aviso não chegou (o hub grava no histórico do material). */
-export async function notifyBotWhy(deps: RoomDeps, bot: string, payload: AnyBotPayload): Promise<{ ok: boolean; reason: string | null }> {
+export async function notifyBotWhy(
+  deps: RoomDeps, bot: string, payload: AnyBotPayload, deliveryId = `msg_${crypto.randomUUID()}`,
+): Promise<{ ok: boolean; reason: string | null; transient?: boolean }> {
   const hook = deps.webhooks[bot];
   if (!hook) {
     deps.warn(`production-room: sem rotina de webhook para "${bot}" no BOT_WEBHOOKS; o bot vê na próxima consulta`);
@@ -1150,12 +1222,12 @@ export async function notifyBotWhy(deps: RoomDeps, bot: string, payload: AnyBotP
   const body = JSON.stringify(payload);
   let signature: Record<string, string>;
   try {
-    signature = await signWebhook(body, hook.secret, Date.now(), `msg_${crypto.randomUUID()}`);
+    signature = await signWebhook(body, hook.secret, Date.now(), deliveryId);
   } catch (error) {
     deps.warn(`production-room: não consegui assinar o aviso para "${bot}" (${(error as Error)?.name || 'erro'}); o bot vê na próxima consulta`);
     return { ok: false, reason: 'O segredo da rotina deste bot está errado no hub' };
   }
-  let last: { ok: false; reason: string; log: string; retry: boolean } | null = null;
+  let last: { ok: false; reason: string; log: string; retry: boolean; transient: boolean } | null = null;
   for (let attempt = 1; attempt <= WEBHOOK_ATTEMPTS; attempt++) {
     if (attempt > 1) await (deps.sleep ?? sleep)(WEBHOOK_RETRY_DELAYS_MS[attempt - 2]);
     const result = await postOnce(deps, hook.url, body, signature);
@@ -1165,7 +1237,7 @@ export async function notifyBotWhy(deps: RoomDeps, bot: string, payload: AnyBotP
   }
   const tries = last!.retry ? ` (${WEBHOOK_ATTEMPTS} tentativas)` : '';
   deps.warn(`production-room: ${last!.log.replace('{bot}', `"${bot}"`)}${tries}; o bot vê na próxima consulta`);
-  return { ok: false, reason: last!.reason };
+  return { ok: false, reason: last!.reason, transient: last!.transient };
 }
 
 /** Erro passageiro do OpenBot (fora do ar, sobrecarregado): vale tentar de novo. */
@@ -1198,6 +1270,7 @@ async function postOnce(deps: RoomDeps, url: string, body: string, signature: Re
     return {
       ok: false as const,
       retry: RETRY_STATUS(res.status),
+      transient: RETRY_STATUS(res.status),
       log: `a rotina de {bot} respondeu HTTP ${res.status}${detail}`,
       reason: `HTTP ${res.status}${detail}`.slice(0, 300),
     };
@@ -1208,6 +1281,8 @@ async function postOnce(deps: RoomDeps, url: string, body: string, signature: Re
     return {
       ok: false as const,
       retry: !aborted,
+      // Sem resposta: só vale repetir mais tarde com o mesmo número de aviso.
+      transient: true,
       log: aborted ? `o aviso para {bot} passou de ${WEBHOOK_TIMEOUT_MS / 1000} s` : `o aviso para {bot} falhou (${name})`,
       reason: aborted ? `O bot não respondeu em ${WEBHOOK_TIMEOUT_MS / 1000} s` : `Falha de rede (${name})`,
     };
@@ -1219,6 +1294,28 @@ async function postOnce(deps: RoomDeps, url: string, body: string, signature: Re
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 // ─── execução ───────────────────────────────────────────────────────────────
+
+/**
+ * Opções de copy depois que o time edita ou escolhe a copy: a que ficou no post
+ * vira a opção 1 (Felipe, 18/12/2026). Escolheu uma opção: ela sobe. Editou o
+ * texto de uma opção: o texto novo entra no lugar dela, em primeiro. Editou um
+ * texto que não era opção: entra em primeiro. Devolve null quando nada muda.
+ */
+export function optionsAfterEdit(options: unknown, before: string | null, after: string | null): string[] | null {
+  const list = Array.isArray(options) ? options.filter((o): o is string => typeof o === 'string' && o.trim() !== '') : [];
+  const text = (after ?? '').trim();
+  if (list.length < 2 || !text) return null;
+  const norm = (t: string | null) => (t ?? '').trim();
+  const at = list.findIndex((o) => norm(o) === text);
+  let next: string[];
+  if (at >= 0) next = [list[at], ...list.filter((_, i) => i !== at)];
+  else {
+    const old = list.findIndex((o) => norm(o) === norm(before));
+    const rest = old >= 0 ? list.filter((_, i) => i !== old) : list;
+    next = [after as string, ...rest].slice(0, 5);
+  }
+  return next.every((o, i) => o === list[i]) && next.length === list.length ? null : next;
+}
 
 export type RoomDeps = {
   /** Itens com origin_bot preenchido, filtrados, mais recentes primeiro, até `limit`. */
@@ -1238,6 +1335,16 @@ export type RoomDeps = {
   getMaterialEvents?(itemId: string): Promise<MaterialEventRow[]>;
   /** A regra do Gaio relatada pelo Social Media (null = ainda não relatou). */
   getAutomation?(itemId: string): Promise<AutomationRow | null>;
+  /** Última conferência da regra no Gaio (null = ainda não conferida). */
+  getRuleCheck?(itemId: string): Promise<RuleCheckRow | null>;
+  /** Reels com palavra-chave agendados ou recém-publicados (RPC dm_rules_to_check). */
+  rulesToCheck?(): Promise<RuleToCheck[]>;
+  /** Lê a regra no Gaio. Ausente sem o segredo GAIO_API_KEY. */
+  readGaioRule?(workflowId: string): Promise<GaioRead>;
+  saveRuleCheck?(row: { item_id: string; problem: string | null; checked_at: string; alerted_at: string | null }): Promise<void>;
+  dmBuilder?: DmBuilder;
+  /** Continua depois da resposta (EdgeRuntime.waitUntil). */
+  background?(work: Promise<unknown>): void;
   /** Grava um pedido ou ajuste no histórico do material. */
   addMaterialEvent?(event: NewMaterialEvent): Promise<void>;
   /** edit_material: o Victor troca o link e a palavra-chave (RPC edit_material). */
@@ -1246,6 +1353,8 @@ export type RoomDeps = {
   setPublishSlot?(input: { id: string; reviewer: string; publish_date: string; publish_time: string }): Promise<ItemRow>;
   /** set_result: conversas abertas e link publicado (RPC set_content_result). */
   setResult?(input: ResultInput): Promise<ItemRow>;
+  /** mark_published: postou fora do hub, vai para Publicado (RPC mark_content_published). */
+  markPublished?(input: MarkPublishedInput): Promise<ItemRow>;
   /** cancel_publish_slot: apaga o dia e tira de Agendado (RPC clear_publish_slot). */
   clearPublishSlot?(input: { id: string; reviewer: string }): Promise<ItemRow>;
   /** reopen_edit: vídeo editado Aprovado volta para Aguardando Victor. */
@@ -1305,6 +1414,12 @@ export type RoomDeps = {
   newIdeas?: NewIdeaDeps;
   /** Agendamento pelo hub direto no Zernio: publications.ts. */
   publications?: PublicationDeps;
+  /** Página Mídia (pedir mídia a qualquer bot, biblioteca): mediaStudio.ts. */
+  media?: MediaDeps;
+  /** O pedido de mídia como o bot vê (v_media_request_feed), para o aviso. */
+  mediaFeedRow?(requestId: string): Promise<MediaFeedRow | null>;
+  /** Agendar o vídeo longo do Repositórios da Semana: videoSchedule.ts. */
+  videos?: VideoDeps;
   /** Cliente e contas do Zernio; sem a chave, o agendamento responde 503. */
   zernio?: Pick<PublicationContext, 'zernio' | 'accounts'>;
   /** Link de upload assinado no bucket, para o navegador fazer o PUT do vídeo direto. */
@@ -1354,12 +1469,20 @@ async function creatorsFor(deps: RoomDeps, handles: string[]) {
   };
 }
 
+/** Aguardando Victor conta só o novo; o que voltou do ajuste conta em returned. */
+function withReturned(facets: ReturnType<typeof summarizeFacets>, returned: number) {
+  const counts = { ...facets.counts };
+  if (returned) counts[QUEUE_STATUS] = Math.max(0, (counts[QUEUE_STATUS] ?? 0) - returned);
+  return { ...facets, counts, returned };
+}
+
 async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse> {
-  const { queue, ...plain } = filters;
+  const { queue, funnel_stage: stage, ...plain } = filters;
   const { status: _status, ...anyStatus } = plain;
   const query = queue === RECORDING_QUEUE ? { ...plain, status: 'Aprovado', content_kind: 'roteiro' }
     : queue === MATERIAL_QUEUE ? { ...plain, status: 'Aprovado', content_kind: RECORDING_KIND }
-    : queue === EDIT_QUEUE ? anyStatus : plain;
+    : queue === EDIT_QUEUE ? anyStatus
+    : queue === RETURNED_QUEUE ? { ...plain, status: QUEUE_STATUS } : plain;
   const [listed, allFacets, recordedIds, resets, materialIds] = await Promise.all([
     deps.listItems(query, LIST_LIMIT), deps.facetRows(), deps.recordedItemIds(), deps.recordingResets ? deps.recordingResets() : [],
     deps.materialItemIds ? deps.materialItemIds() : [],
@@ -1368,14 +1491,22 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
   // Transacional, Fundo de funil, Repositórios da Semana e Revisão dos bots não se
   // misturam: cada página vê só o que é dela, e a Revisão dos bots, o resto.
   const page = pageOf({ content_kind: plain.content_kind ?? null, origin_bot: plain.origin_bot });
-  const onPage = (r: PageRow) => pageOf(r) === page;
+  const onPage = (r: PageRow & { funnel_stage?: string | null }) => pageOf(r) === page && (!stage || r.funnel_stage === stage);
   const facets = allFacets.filter(onPage);
   const view = recordingView(facets, recordedIds, resets);
   const recorded = view.recorded;
+  // Quem voltou do ajuste: Aguardando Victor da página, versão 2 em diante, sem fila de vídeo.
+  const backCandidates = facets.filter((r) => r.id && r.status === QUEUE_STATUS && (r.version ?? 1) > 1 && !view.hidden.has(r.id) && !queueOf(r, recorded));
+  const backReviews = backCandidates.length ? await deps.reviewItemIds(backCandidates.map((r) => r.id as string)) : [];
+  const returnedIds = new Set(backCandidates
+    .filter((r) => returnedFrom({ version: r.version ?? 1 }, backReviews.filter((v) => v.item_id === r.id)))
+    .map((r) => r.id as string));
   // Fila: só quem está nela. Aba de status: sem quem está numa fila. Todos: tudo.
   const items = listed
     .filter((item) => !view.hidden.has(item.id) && onPage(item))
-    .filter((item) => (queue ? queueOf(item, recorded) === queue : !plain.status || !queueOf(item, recorded)));
+    .filter((item) => (queue === RETURNED_QUEUE ? returnedIds.has(item.id)
+      : queue ? queueOf(item, recorded) === queue
+      : !plain.status || (!queueOf(item, recorded) && !(plain.status === QUEUE_STATUS && returnedIds.has(item.id)))));
   const ids = items.map((i) => i.id);
   const [reviews, progress] = ids.length
     ? await Promise.all([deps.reviewItemIds(ids), deps.getProgress(ids)])
@@ -1408,7 +1539,7 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
           creator: creatorOf(mainHandle(item)),
         };
       }),
-      facets: summarizeFacets(facets, recorded, view.hidden),
+      facets: withReturned(summarizeFacets(facets, recorded, view.hidden), returnedIds.size),
       limit: LIST_LIMIT,
     },
   };
@@ -1459,7 +1590,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
   const item = await deps.getItem(id);
   if (!item || !item.origin_bot) return fail(404, 'Conteúdo não encontrado', 'not_found');
 
-  const [versions, reviews, progress, children, parent, requests, resets, notes, material, materialEvents, automation] = await Promise.all([
+  const [versions, reviews, progress, children, parent, requests, resets, notes, material, materialEvents, automation, ruleCheck, autopilot, approval, videoSchedule] = await Promise.all([
     deps.getVersions(id),
     deps.getReviews(id),
     deps.getProgress([id]),
@@ -1473,6 +1604,10 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
     item.content_kind === RECORDING_KIND && deps.getMaterial ? deps.getMaterial(id) : Promise.resolve(null),
     item.content_kind === RECORDING_KIND && deps.getMaterialEvents ? deps.getMaterialEvents(id) : Promise.resolve([] as MaterialEventRow[]),
     item.content_kind === RECORDING_KIND && deps.getAutomation ? deps.getAutomation(id) : Promise.resolve(null),
+    item.content_kind === RECORDING_KIND && deps.getRuleCheck ? deps.getRuleCheck(id) : Promise.resolve(null),
+    item.content_kind === RECORDING_KIND && deps.dmBuilder ? deps.dmBuilder.autopilot() : Promise.resolve(null),
+    item.content_kind === RECORDING_KIND && deps.dmBuilder ? deps.dmBuilder.getApproval(id) : Promise.resolve(null),
+    isReposVideo(item) && deps.videos ? deps.videos.get(id) : Promise.resolve(null),
   ]);
 
   const paths = new Set<string>();
@@ -1513,9 +1648,15 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
         conversations_opened: typeof item.conversations_opened === 'number' ? item.conversations_opened : null,
         attachments: withSignedUrls(item.attachments, signed),
         progress: currentProgress(item, progress, reviews),
+        ...(isReposVideo(item) && deps.videos ? { video_schedule: videoSchedule } : {}),
         ...(item.content_kind === RECORDING_KIND ? {
           material,
           automation,
+          rule_check: ruleCheck,
+          // null = o hub não tem a chave do Gaio; quem liga a regra é o Social Media.
+          dm_autopilot: autopilot,
+          // Quem cuida desta regra é o hub? pendente = aprovada, ainda não ligada (ou trocando o texto).
+          dm_hub: approval && autopilot?.enabled && !approval.revoked_at ? (approval.rule_stage ? 'ligada' : 'pendente') : null,
           material_events: materialEvents,
           material_progress: progress
             .filter((p) => p.bot === MATERIAL_BOT)
@@ -1721,7 +1862,9 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
     const notified = owner ? { [owner]: await notifyBot(deps, owner, payload) } : {};
     return { status: 200, body: { ok: true, item: toCard(saved, null, 0), notified } };
   }
-  const events: Array<[string, BotEvent]> = [[DECISION_BOT, decisionPayload(saved, input)]];
+  // O Segundo Cérebro refaz o próprio conteúdo: a decisão vai para ele, não para o Showrunner.
+  const decider = saved.origin_bot === SECOND_BRAIN_BOT ? SECOND_BRAIN_BOT : DECISION_BOT;
+  const events: Array<[string, BotEvent]> = [[decider, decisionPayload(saved, input)]];
   // Versão nova de um vídeo que já tem material (ex.: só a legenda mudou): o
   // material continua valendo, então o Social Media segue para a DM e o agendamento.
   const material = input.decision === 'approve' && saved.content_kind === RECORDING_KIND && deps.getMaterial
@@ -1741,6 +1884,10 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
     // Repositórios da Semana fica de fora: quem posta na comunidade é o bot dele.
     // Carrossel e post tweet também: o Victor agenda pelo hub.
     events.push([SCHEDULING_BOT, approvedPayload(saved, input)]);
+  }
+  // Vídeo do Repositórios da Semana: o bot também sabe na hora do ajuste e da reprovação.
+  if (isReposVideo(saved) && input.decision !== 'approve') {
+    events.push([REPOS_BOT, videoEvent(input.decision === 'adjust' ? 'ajuste_pedido' : 'reprovado', saved, { comment: input.comment ?? null }) as unknown as BotEvent]);
   }
   const results = await Promise.all(events.map(([bot, payload]) => notifyBotWhy(deps, bot, payload)));
   const notified = Object.fromEntries(events.map(([bot], i) => [bot, results[i].ok]));
@@ -1831,6 +1978,11 @@ async function requestRecording(deps: RoomDeps, input: RecordingInput): Promise<
  * rotinas de webhook, ou o aviso da hora falhou). Entregue = existe filho do
  * roteiro com o mesmo code e o content_kind pedido, igual ao "Já criado" da tela.
  */
+function cronKeyOk(body: Obj, deps: RoomDeps): boolean {
+  const given = typeof body.cron_key === 'string' ? body.cron_key : '';
+  return Boolean(deps.cronKey && given && constantTimeEqual(given, deps.cronKey));
+}
+
 /** Pedidos parados avisados por rodada do cron. */
 export const NUDGE_LIMIT = 10;
 
@@ -1840,8 +1992,7 @@ export const NUDGE_LIMIT = 10;
  * Anota cada tentativa em content_request_nudges, para não insistir sem fim.
  */
 async function nudgeStuck(body: Obj, deps: RoomDeps): Promise<RoomResponse> {
-  const given = typeof body.cron_key === 'string' ? body.cron_key : '';
-  if (!deps.cronKey || !given || !constantTimeEqual(given, deps.cronKey)) return fail(401, 'Chave do cron inválida', 'unauthorized');
+  if (!cronKeyOk(body, deps)) return fail(401, 'Chave do cron inválida', 'unauthorized');
   if (!deps.stuckRequests || !deps.logNudge) return fail(501, 'O aviso de pedido parado ainda não está ligado');
   const ids = await deps.stuckRequests(NUDGE_LIMIT);
   const nudged: Array<{ request_id: string; bot: string; ok: boolean }> = [];
@@ -1855,6 +2006,109 @@ async function nudgeStuck(body: Obj, deps: RoomDeps): Promise<RoomResponse> {
   }
   return { status: 200, body: { ok: true, nudged } };
 }
+
+/** Guarda a conferência (o hub mostra) e avisa o Social Media se for hora. */
+async function saveDmCheck(deps: RoomDeps, rule: RuleToCheck, problem: string | null): Promise<boolean> {
+  const now = new Date();
+  let alerted = false;
+  if (problem && shouldAlert(rule, problem, now.getTime())) {
+    alerted = await notifyBot(deps, SCHEDULING_BOT, dmRuleEvent(DM_RULE_PROBLEM_EVENT, rule, { problem }));
+  }
+  // Aviso que não chegou não conta: com alerted_at vazio, a próxima rodada tenta de novo.
+  const keep = problem && problem === rule.problem ? rule.alerted_at : null;
+  await deps.saveRuleCheck!({ item_id: rule.item_id, problem, checked_at: now.toISOString(), alerted_at: alerted ? now.toISOString() : keep });
+  return alerted;
+}
+
+const dmRuleEvent = (event: string, rule: RuleToCheck, extra: Obj) => ({
+  type: event, event, timestamp: new Date().toISOString(),
+  item_id: rule.item_id, code: rule.code, title: rule.title, scheduled_at: rule.scheduled_at || null,
+  tool: 'Gaio', workflow_id: rule.workflow_id, keyword: rule.keyword, ...extra,
+} as unknown as ApprovedPayload);
+
+/**
+ * Liga no Gaio as DMs aprovadas e, com o Reels no ar, limita a regra a ele.
+ * Uma regra com erro não para as outras. Devolve o que aconteceu com cada uma.
+ */
+async function buildDmRules(deps: RoomDeps) {
+  const built: Array<{ item_id: string; code: string; result: string; problem: string | null }> = [];
+  if (!deps.dmBuilder || !deps.saveRuleCheck) return built;
+  for (const rule of await deps.dmBuilder.rulesToBuild()) {
+    try {
+      const result = await deps.dmBuilder.build(rule, Date.now());
+      const id = 'workflow_id' in result && result.workflow_id ? result.workflow_id : rule.workflow_id;
+      const row: RuleToCheck = { ...rule, scheduled_at: rule.scheduled_at ?? '', workflow_id: id };
+      if (result.kind === 'problem') await saveDmCheck(deps, row, result.problem);
+      if (result.kind === 'ready' && await deps.dmBuilder.saveLive(rule, result.workflow_id, result.stage)) {
+        await saveDmCheck(deps, row, null);
+        if (!rule.rule_stage) {
+          const sent = await notifyBotWhy(deps, SCHEDULING_BOT, dmRuleEvent(DM_RULE_LIVE_EVENT, row, { scope: result.stage }));
+          await logMaterial(deps, { item_id: rule.item_id, kind: 'automacao', actor: 'Hub', comment: 'ligado', keyword: rule.keyword, notified: sent.ok, notify_error: sent.reason });
+        }
+      }
+      built.push({ item_id: rule.item_id, code: rule.code, result: result.kind, problem: result.kind === 'problem' ? result.problem : null });
+    } catch (error) {
+      deps.warn(`production-room: não consegui ligar a regra do ${rule.code} (${(error as Error)?.name || 'erro'})`);
+      built.push({ item_id: rule.item_id, code: rule.code, result: 'retry', problem: null });
+    }
+  }
+  return built;
+}
+
+/**
+ * Primeiro liga as DMs aprovadas (com o piloto ligado); depois confere no Gaio
+ * a regra de cada Reels agendado ou recém-publicado e avisa o Social Media
+ * quando o Direct não sairia.
+ */
+async function checkDmRules(body: Obj, deps: RoomDeps): Promise<RoomResponse> {
+  const given = typeof body.cron_key === 'string' ? body.cron_key : '';
+  if (!deps.cronKey || !given || !constantTimeEqual(given, deps.cronKey)) return fail(401, 'Chave do cron inválida', 'unauthorized');
+  if (!deps.rulesToCheck || !deps.readGaioRule || !deps.saveRuleCheck) return fail(501, 'A conferência do Gaio ainda não está ligada (falta GAIO_API_KEY)');
+  const built = await buildDmRules(deps);
+  // O motivo de quem tentou ligar diz mais que "está desligada".
+  const failed = new Set(built.filter((b) => b.problem).map((b) => b.item_id));
+  const checked: Array<{ code: string | null; problem: string | null; alerted: boolean }> = [];
+  let skipped = 0;
+  for (const rule of await deps.rulesToCheck()) {
+    if (failed.has(rule.item_id)) continue;
+    const read = rule.workflow_id ? await deps.readGaioRule(rule.workflow_id) : null;
+    // Gaio fora do ar: não apaga a última conferência; a próxima rodada tenta de novo.
+    if (read && !read.ok && read.reason === 'unavailable') { skipped += 1; continue; }
+    const problem = ruleProblem(rule, read, Date.now());
+    checked.push({ code: rule.code, problem, alerted: await saveDmCheck(deps, rule, problem) });
+  }
+  return { status: 200, body: { ok: true, built: built.map(({ item_id: _id, ...b }) => b), checked, skipped } };
+}
+
+/** Desligar devolve ao Social Media, com o texto aprovado, o que o hub ainda não terminou. */
+async function setDmAutopilot(deps: RoomDeps, enabled: boolean, reviewer: string): Promise<RoomResponse> {
+  if (!deps.dmBuilder) return fail(501, 'O hub ainda não tem a chave do Gaio');
+  const autopilot = await deps.dmBuilder.setAutopilot(enabled, reviewer);
+  const returned: string[] = [];
+  let notified = true;
+  if (!enabled) {
+    for (const approval of await deps.dmBuilder.releaseApprovals()) {
+      const [item, rule] = await Promise.all([deps.getItem(approval.item_id), deps.getAutomation?.(approval.item_id) ?? null]);
+      if (!item || !rule) continue;
+      const sent = await notifyBotWhy(deps, SCHEDULING_BOT, dmPayload(DM_APPROVED_EVENT, item, { ...rule, ...approvedText(approval) },
+        { approved_by: approval.approved_by, hub_liga_regra: false }));
+      notified = notified && sent.ok;
+      returned.push(item.code ?? item.id);
+    }
+  }
+  return { status: 200, body: { ok: true, dm_autopilot: autopilot, returned, notified } };
+}
+
+const approvedText = (a: Pick<AutomationRow, 'keyword' | 'dm_text' | 'button_label' | 'button_url' | 'comment_reply'>) => ({
+  keyword: a.keyword, dm_text: a.dm_text, button_label: a.button_label, button_url: a.button_url, comment_reply: a.comment_reply,
+});
+
+const dmPayload = (event: string, item: ItemRow, rule: AutomationRow, extra: Obj) => ({
+  type: event, event, timestamp: new Date().toISOString(), item_id: item.id, code: item.code,
+  content_kind: item.content_kind, title: item.title, version: item.version,
+  publish_date: item.publish_date, publish_time: item.publish_time ?? null,
+  tool: rule.tool, workflow_id: rule.workflow_id, ...approvedText(rule), scope: rule.scope, ...extra,
+} as unknown as ApprovedPayload);
 
 async function notifyRequest(deps: RoomDeps, input: NotifyInput): Promise<RoomResponse> {
   const request = await deps.getRequest(input.request_id);
@@ -1899,11 +2153,31 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
     }
     // Pedido parado: só o pg_cron chama, com a chave dele.
     if (isObj(body) && body.action === 'nudge_stuck') return await nudgeStuck(body, deps);
+    // Regra do Gaio: também só o pg_cron.
+    if (isObj(body) && body.action === 'check_dm_rules') return await checkDmRules(body, deps);
     // Nova ideia (Transacional, Fundo de funil, Revisão dos bots): à parte, em newIdeas.ts.
     if (isObj(body) && isNewIdeaAction(body.action)) {
       return await handleNewIdea(body, deps.newIdeas, {
         reviewers: REVIEWERS,
         notify: (bot, payload) => notifyBot(deps, bot, payload),
+        warn: deps.warn,
+      });
+    }
+    // Vídeo longo do Repositórios da Semana: à parte, em videoSchedule.ts.
+    if (isObj(body) && isVideoAction(body.action)) {
+      return await handleVideo(body, deps.videos, {
+        reviewers: REVIEWERS,
+        notify: (bot, payload, deliveryId) => notifyBotWhy(deps, bot, payload as unknown as BotEvent, deliveryId),
+        cron: cronKeyOk(body, deps),
+        onError: reviewErrorToResponse,
+      });
+    }
+    // Página Mídia: à parte, em mediaStudio.ts.
+    if (isObj(body) && isMediaAction(body.action)) {
+      return await handleMedia(body, deps.media, {
+        reviewers: REVIEWERS,
+        notify: (bot, payload) => notifyBot(deps, bot, payload),
+        feedRow: deps.mediaFeedRow,
         warn: deps.warn,
       });
     }
@@ -1993,17 +2267,27 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
       const edited = req.action === 'approve_dm' && req.dm_text !== undefined ? { dm_text: req.dm_text, comment_reply: req.comment_reply ?? null } : null;
       const comment = req.action === 'adjust_dm' ? req.comment : edited?.dm_text ?? null;
       const event = approve ? DM_APPROVED_EVENT : DM_ADJUST_EVENT;
-      const sent = await notifyBotWhy(deps, SCHEDULING_BOT, {
-        type: event, event, timestamp: new Date().toISOString(), item_id: item!.id, code: item!.code,
-        content_kind: item!.content_kind, title: item!.title, version: item!.version,
-        publish_date: item!.publish_date, publish_time: item!.publish_time ?? null,
-        tool: rule.tool, workflow_id: rule.workflow_id, keyword: rule.keyword, dm_text: edited?.dm_text ?? rule.dm_text,
-        button_label: rule.button_label, button_url: rule.button_url, comment_reply: edited ? edited.comment_reply : rule.comment_reply, scope: rule.scope,
-        ...(approve ? { approved_by: req.reviewer, ...(edited ? { edited_by_victor: true } : {}) } : { comment, asked_by: req.reviewer }),
-      } as unknown as ApprovedPayload);
+      const builder = deps.dmBuilder;
+      const final = { ...rule, ...edited };
+      // Uma regra, um dono: com o piloto ligado quem mexe no Gaio é o hub, e o bot só agenda.
+      let hub = false;
+      if (approve && builder && /^gaio$/i.test(rule.tool) && !PROTECTED_WORKFLOWS.includes(rule.workflow_id ?? '') && (await builder.autopilot()).enabled) {
+        await builder.saveApproval({ item_id: item!.id, ...approvedText(final), approved_by: req.reviewer, approved_at: new Date().toISOString() });
+        hub = true;
+      }
+      if (!approve && builder && await builder.getApproval(item!.id)) {
+        await builder.revokeApproval(item!.id);
+        await deps.saveRuleCheck?.({ item_id: item!.id, problem: null, checked_at: new Date().toISOString(), alerted_at: null });
+      }
+      const sent = await notifyBotWhy(deps, SCHEDULING_BOT, dmPayload(event, item!, final, approve
+        ? { approved_by: req.reviewer, hub_liga_regra: hub, ...(edited ? { edited_by_victor: true } : {}) }
+        : { comment, asked_by: req.reviewer }));
       await logMaterial(deps, { item_id: item!.id, kind: approve ? 'dm_aprovada' : 'dm_ajuste', actor: req.reviewer, comment, notified: sent.ok, notify_error: sent.reason });
-      return { status: 200, body: notifiedBody(sent) };
+      // Não espera o cron: o Reels pode estar perto de ir ao ar.
+      if (hub) deps.background?.(buildDmRules(deps).catch(() => undefined));
+      return { status: 200, body: { ...notifiedBody(sent), hub_liga_regra: hub } };
     }
+    case 'set_dm_autopilot': return await setDmAutopilot(deps, req.enabled, req.reviewer);
     case 'adjust_material': {
       const item = await deps.getItem(req.id);
       const bad = materialItemError(item, true);
@@ -2060,6 +2344,16 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
         return reviewErrorToResponse(error, 'Não consegui salvar o resultado');
       }
       return { status: 200, body: { ok: true, conversations_opened: item.conversations_opened ?? null, published_url: item.published_url ?? null } };
+    }
+    case 'mark_published': {
+      if (!deps.markPublished) return fail(501, 'Marcar como publicado pelo hub ainda não está ligado');
+      let item: ItemRow;
+      try {
+        item = await deps.markPublished({ id: req.id, reviewer: req.reviewer, published_url: req.published_url });
+      } catch (error) {
+        return reviewErrorToResponse(error, 'Não consegui marcar como publicado');
+      }
+      return { status: 200, body: { ok: true, status: item.status, published_url: item.published_url ?? null } };
     }
     case 'cancel_publish_slot': {
       if (!deps.clearPublishSlot) return fail(501, 'Cancelar o agendamento pelo hub ainda não está ligado');

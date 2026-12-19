@@ -69,6 +69,13 @@ export type LessonDeps = {
   rewrites(since: string, originBot: string | null, limit: number): Promise<RewriteRow[]>;
   /** Votos do `voter` com created_at > since, mais novos primeiro. */
   ideaVotes(voter: string, since: string, limit: number): Promise<IdeaVoteRow[]>;
+  /** Gostei / Não gostei da biblioteca da página Mídia, do bot (null = todos), mais novos primeiro. */
+  mediaFeedback?(makerBot: string | null, since: string, limit: number): Promise<MediaFeedbackRow[]>;
+};
+
+export type MediaFeedbackRow = {
+  path: string; maker_bot: string | null; verdict: 'gostei' | 'nao_gostei'; comment: string | null; reviewer: string; updated_at: string;
+  code: string | null; content_kind: string | null; title: string | null;
 };
 
 type Scope = { bot: string } | { all: true } | { own: true };
@@ -124,10 +131,11 @@ export async function handleLessons(caller: string, body: Record<string, unknown
   const originBot = 'bot' in req.scope ? req.scope.bot : 'all' in req.scope ? null : caller;
   const since = new Date(now.getTime() - req.days * 86_400_000).toISOString();
 
-  const [decisions, rewrites, votes] = await Promise.all([
+  const [decisions, rewrites, votes, mediaFb] = await Promise.all([
     deps.decisions(since, originBot, LESSONS_SCAN),
     deps.rewrites(since, originBot, LESSONS_SCAN),
     deps.ideaVotes(CONTENT_OWNER, since, LESSONS_SCAN),
+    deps.mediaFeedback ? deps.mediaFeedback(originBot, since, LESSONS_SCAN) : Promise.resolve([] as MediaFeedbackRow[]),
   ]);
 
   const approved = decisions.filter((d) => d.decision === 'approve');
@@ -176,6 +184,12 @@ export async function handleLessons(caller: string, body: Record<string, unknown
       rejected: rejected.slice(0, req.limit).map((d) => ({ ...item(d), comment: clip(d.comment, MAX_COMMENT), reviewer: d.reviewer, at: d.created_at })),
       rewrites: rewriteList.slice(0, req.limit),
       ideas: { liked: likedIdeas.slice(0, req.limit).map(idea), disliked: dislikedIdeas.slice(0, req.limit).map(idea) },
+      ...(deps.mediaFeedback ? {
+        media_feedback: mediaFb.slice(0, req.limit).map((f) => ({
+          code: f.code, content_kind: f.content_kind, title: f.title, maker_bot: f.maker_bot, path: f.path,
+          verdict: f.verdict, comment: clip(f.comment, MAX_COMMENT), reviewer: f.reviewer, at: f.updated_at,
+        })),
+      } : {}),
     },
   };
 }

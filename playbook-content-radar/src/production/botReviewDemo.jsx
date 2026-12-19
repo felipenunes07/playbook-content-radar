@@ -94,6 +94,9 @@ const ids = {
   fundo2: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaf2',
   fundoPub: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaf0',
   agendado: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
+  scTopo: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1',
+  scMeio: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2',
+  scFundo: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee3',
   cheat: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1',
   cheat2: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd2',
   cheatOk: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd0',
@@ -205,7 +208,7 @@ function seed() {
     },
     {
       id: ids.fundo2, code: 'F02', content_kind: 'post_linkedin_fundo', origin_bot: 'LinkedIn Fundo de Funil', title: 'Diagnóstico de 30 minutos do processo comercial',
-      status: 'Aguardando Victor', platform: 'LinkedIn', version: 1, publish_date: null, created_at: ago(1.5), updated_at: ago(1.5), parent_id: null,
+      status: 'Aguardando Victor', platform: 'LinkedIn', version: 2, publish_date: null, created_at: ago(1.5), updated_at: ago(1.5), parent_id: null,
       script: null,
       caption: 'Quase todo time comercial que eu converso tem o mesmo problema: o vendedor vende de dia e preenche planilha de noite.\n\nEsse mês eu abri 5 horários para um diagnóstico de 30 minutos. Eu olho o seu processo e te mostro onde um agente de IA tira trabalho do time.\n\nSem apresentação comercial. Se fizer sentido, a gente conversa depois.\n\nQuer um dos horários? Me manda DIAGNÓSTICO aqui na DM.',
       caption_options: [],
@@ -244,6 +247,29 @@ function seed() {
       script: null, caption: 'Quatro perguntas antes de marcar a segunda reunião.',
       source_links: [], inspiration: [],
       attachments: [stored('items/cs00/v2/bant.png', onePagerArt('Qualificação BANT', ['Budget', 'Authority', 'Need', 'Timing']), { kind: 'image', mime: 'image/png', order: 0, width: 1240, height: 1754 })],
+    },
+    // Segundo Cérebro: um conteúdo de cada etapa, um de cada formato.
+    {
+      id: ids.scTopo, code: 'SC01', content_kind: 'post_linkedin', origin_bot: 'Segundo Cérebro', funnel_stage: 'topo', title: 'Você reexplica seu negócio para a IA todo dia',
+      status: 'Aguardando Victor', platform: 'LinkedIn', version: 1, publish_date: null, created_at: ago(1.5), updated_at: ago(1.5), parent_id: null,
+      script: null,
+      caption: 'Toda conversa nova com a IA começa do zero.\nVocê cola o contexto, explica o cliente, explica o tom. De novo.\n\nO problema não é o prompt. É que a IA não tem memória do seu negócio.\n\nUm segundo cérebro resolve isso: a IA lê os seus arquivos antes de responder.\n\nQuantas vezes por semana você reexplica o seu contexto?',
+      source_links: [], inspiration: [],
+      attachments: [stored('items/sc01/v1/post.png', layersArt, { kind: 'image', mime: 'image/png', order: 0, width: 1080, height: 1080 })],
+    },
+    {
+      id: ids.scMeio, code: 'SC02', content_kind: 'carrossel', origin_bot: 'Segundo Cérebro', funnel_stage: 'meio', title: 'As 4 partes de um segundo cérebro que não apodrece',
+      status: 'Aguardando Victor', platform: 'Instagram', version: 1, publish_date: null, created_at: ago(2.5), updated_at: ago(2.5), parent_id: null,
+      script: null, caption: 'Memória, rotinas, manutenção e painel. Salva para montar o seu.',
+      source_links: [{ url: 'https://cursosegundocerebro.playbooklab.com.br/', label: 'Curso Segundo Cérebro' }], inspiration: [],
+      attachments: Array.from({ length: 5 }, (_, i) => stored(`items/sc02/v1/${i + 1}.png`, slide(i), { kind: 'image', mime: 'image/png', order: i, width: 1080, height: 1350 })),
+    },
+    {
+      id: ids.scFundo, code: 'SC03', content_kind: 'roteiro', origin_bot: 'Segundo Cérebro', funnel_stage: 'fundo', title: 'Em uma tarde: o cérebro que opera o seu negócio',
+      status: 'Ajustar', platform: 'Instagram', version: 1, publish_date: null, created_at: ago(6), updated_at: ago(4), parent_id: null,
+      script: 'GANCHO (0-3s): Eu montei o cérebro que opera meu negócio em uma tarde.\n\nMostra o painel rodando, a memória e uma rotina disparando.\n\nCTA: comenta CÉREBRO que eu te mando o link do intensivo.',
+      caption: 'Comenta CÉREBRO e eu te mando o link.',
+      source_links: [{ url: 'https://cursosegundocerebro.playbooklab.com.br/', label: 'Curso Segundo Cérebro' }], inspiration: [], attachments: [],
     },
     {
       id: ids.carrossel, code: 'C12', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C12 - Cursor 3 em 7 slides',
@@ -315,6 +341,8 @@ function seed() {
     { id: 'rv-1', item_id: ids.reels, version: 1, decision: 'adjust', comment: 'Corta os 3 primeiros segundos (tela preta) e troca o CTA: "comente CURSOR" em vez de "link na bio".', reviewer: 'Victor', created_at: ago(22) },
     { id: 'rv-2', item_id: ids.roteiro, version: 1, decision: 'approve', comment: null, reviewer: 'Victor', created_at: ago(48) },
     { id: 'rv-3', item_id: ids.avatar, version: 1, decision: 'adjust', comment: 'O avatar está falando rápido demais. Reduz 10% a velocidade.', reviewer: 'Felipe', created_at: ago(18) },
+    // F02 voltou do ajuste (v2): na fila, fica no bloco "Voltaram do ajuste".
+    { id: 'rv-5', item_id: ids.fundo2, version: 1, decision: 'adjust', comment: 'Tira o "sem apresentação comercial", soa defensivo.', reviewer: 'Victor', created_at: ago(3) },
     { id: 'rv-4', item_id: ids.tweet, version: 1, decision: 'reject', comment: 'Frase batida, já postamos algo parecido em outubro.', reviewer: 'Victor', created_at: ago(60) },
   ];
   // R03: post tweet pedido e entregue; Reels com avatar pedido e aguardando. R05: nada pedido.
@@ -332,7 +360,8 @@ function seed() {
   const materials = { [ids.agendado]: { notion_url: 'https://www.notion.so/claude-wrapped', keyword: 'RETROSPECTIVA', version: 1, delivered_at: ago(30), delivered_by: 'Instagram Magnet' } };
   const automations = { [ids.agendado]: { tool: 'Gaio', workflow_id: 'wf-r19', keyword: 'RETROSPECTIVA', dm_text: 'Oi, {{first_name}}! Aqui está o passo a passo.', button_label: 'Abrir material', button_url: 'https://www.notion.so/claude-wrapped', comment_reply: 'Te mandei no Direct!', scope: 'post', status: 'ligado', reported_by: 'Social Media', updated_at: ago(5) } };
   const materialEvents = [{ item_id: ids.agendado, kind: 'agendar', actor: 'Felipe', comment: `${slot.day} 11:00`, notion_url: null, keyword: null, notified: true, created_at: ago(2) }];
-  return { items, versions, reviews, requests, progress, resets: [], notes: [], materials, materialEvents, automations };
+  const ruleChecks = { [ids.agendado]: { problem: null, checked_at: ago(0.2) } };
+  return { items, versions, reviews, requests, progress, resets: [], notes: [], materials, materialEvents, automations, ruleChecks, approvals: {}, videoSchedules: {}, dmAutopilot: { enabled: true, updated_by: 'Felipe', updated_at: ago(5) } };
 }
 
 // Mesma regra da view v_content_news (migração 20261205130000).
@@ -366,6 +395,7 @@ export function createDemoRoomApi() {
   let conflictPending = true;
   // Vídeos que o Victor "subiu" no demo: path -> { size, mime, url local }.
   const uploaded = {};
+  const publications = [];
 
   const deps = {
     async listItems(filters) {
@@ -415,6 +445,20 @@ export function createDemoRoomApi() {
     async getMaterial(id) { return db.materials[id] ?? null; },
     async getMaterialEvents(id) { return db.materialEvents.filter((e) => e.item_id === id); },
     async getAutomation(id) { return db.automations[id] ?? null; },
+    async getRuleCheck(id) { return db.ruleChecks[id] ?? null; },
+    // O hub da demonstração liga a regra 3 s depois da aprovação (demoGaio).
+    dmBuilder: {
+      async autopilot() { return db.dmAutopilot; },
+      async setAutopilot(enabled, by) { db.dmAutopilot = { enabled, updated_by: by, updated_at: new Date().toISOString() }; return db.dmAutopilot; },
+      async getApproval(id) { return db.approvals[id] ?? null; },
+      async saveApproval(a) { db.approvals[a.item_id] = { ...a, rule_stage: null, revoked_at: null }; },
+      async revokeApproval(id) { db.approvals[id].revoked_at = new Date().toISOString(); },
+      async releaseApprovals() {
+        const open = Object.values(db.approvals).filter((a) => !a.revoked_at && a.rule_stage !== 'post');
+        open.forEach((a) => { a.revoked_at = new Date().toISOString(); });
+        return open;
+      },
+    },
     async addMaterialEvent(e) { db.materialEvents.push({ notion_url: null, keyword: null, ...e, created_at: new Date().toISOString() }); },
     async editMaterial({ id, reviewer, notion_url, keyword }) {
       const kw = keyword ? keyword.trim().toUpperCase() : null;
@@ -438,6 +482,30 @@ export function createDemoRoomApi() {
       if (!['Aprovado', 'Agendado'].includes(item.status)) throw dbError('55000', `o ${item.code} está ${item.status}`);
       Object.assign(item, { publish_date: null, publish_time: null, status: 'Aprovado', scheduled_at: null });
       return item;
+    },
+    // Mesmas regras de schedule_video e cancel_video_schedule (migração 20261218210000).
+    videos: {
+      async get(id) { return db.videoSchedules[id] ?? null; },
+      async schedule(id, by, when) {
+        const item = db.items.find((i) => i.id === id);
+        if (!['Aprovado', 'Agendado'].includes(item.status)) throw dbError('55000', `o ${item.code} está ${item.status}`);
+        db.videoSchedules[id] = { scheduled_at: when, created_by: by, attempts: 0, sent_at: null, failed_at: null, last_error: null };
+        return Object.assign(item, { status: 'Agendado', scheduled_at: when });
+      },
+      async cancel(id) {
+        delete db.videoSchedules[id];
+        return Object.assign(db.items.find((i) => i.id === id), { status: 'Aprovado', scheduled_at: null });
+      },
+      async claimDue() { return []; },
+      async retry(id) {
+        const row = db.videoSchedules[id];
+        Object.assign(row, { failed_at: null, attempts: row.attempts + 1 });
+        return { item_id: id, code: db.items.find((i) => i.id === id).code, scheduled_at: row.scheduled_at, delivery_id: id };
+      },
+      async saveNotice(id, ok, reason) {
+        const at = new Date().toISOString();
+        Object.assign(db.videoSchedules[id], ok ? { sent_at: at, last_error: null } : { failed_at: at, last_error: reason });
+      },
     },
     async reopenEdit({ id }) {
       const item = db.items.find((i) => i.id === id);
@@ -535,7 +603,7 @@ export function createDemoRoomApi() {
     },
     async createSignedUploadUrl(path) { return { signedUrl: `demo://upload/${path}`, token: 'demo' }; },
     async statObject(path) { return uploaded[path] ? { size: uploaded[path].size, mime: uploaded[path].mime } : null; },
-    webhooks: Object.fromEntries([...Object.values(DERIVATIVE_BOTS), RECORDING_BOT, 'Showrunner', 'Social Media', 'Post LinkedIn'].map((bot) => [bot, { url: 'https://demo.invalid/rotina', secret: 'demo' }])),
+    webhooks: Object.fromEntries([...Object.values(DERIVATIVE_BOTS), RECORDING_BOT, 'Showrunner', 'Social Media', 'Post LinkedIn', 'Repositórios da Semana'].map((bot) => [bot, { url: 'https://demo.invalid/rotina', secret: 'demo' }])),
     async postWebhook() { return { status: 200 }; },
     warn() {},
     // Mesmas regras de set_content_result (migração 20261211120000).
@@ -566,18 +634,67 @@ export function createDemoRoomApi() {
     // Sem dia escolhido o Social Media da demonstração espera, como o de verdade.
     if (db.items.find((i) => i.id === id)?.publish_date) demoGaio(id, 'rascunho', 'Oi, {{first_name}}! Tá aqui o que eu mostrei no vídeo: o link oficial, o passo a passo e o prompt pronto pra colar. Me conta se rodou aí!');
   }, 4000);
-  // O "Social Media" da demonstração monta a regra no Gaio 3 s depois e a liga quando o Victor aprova.
+  // O "Social Media" da demonstração monta a regra no Gaio 3 s depois e, sem o hub, a liga quando o Victor aprova.
   const demoGaio = (id, status, dmText, reply) => setTimeout(() => {
     const m = db.materials[id];
     if (!m) return;
     const prev = db.automations[id];
+    const approval = status === 'ligado' ? db.approvals[id] : null;
+    const by = approval && !approval.revoked_at ? 'Hub' : 'Social Media';
+    if (by === 'Hub') approval.rule_stage = 'qualquer_post';
     db.automations[id] = {
       tool: 'Gaio', workflow_id: 'wf-demo', keyword: m.keyword, dm_text: dmText ?? prev?.dm_text, button_label: 'Abrir material',
-      button_url: m.notion_url, comment_reply: reply !== undefined ? reply : (prev?.comment_reply ?? 'Te mandei no Direct!'), scope: status === 'ligado' ? 'post' : 'qualquer_post', status,
-      reported_by: 'Social Media', updated_at: new Date().toISOString(),
+      button_url: m.notion_url, comment_reply: reply !== undefined ? reply : (prev?.comment_reply ?? 'Te mandei no Direct!'), scope: status === 'ligado' && by !== 'Hub' ? 'post' : 'qualquer_post', status,
+      reported_by: by, updated_at: new Date().toISOString(),
     };
-    db.materialEvents.push({ item_id: id, kind: 'automacao', actor: 'Social Media', comment: status, notion_url: null, keyword: m.keyword, notified: null, created_at: new Date().toISOString() });
+    db.materialEvents.push({ item_id: id, kind: 'automacao', actor: by, comment: status, notion_url: null, keyword: m.keyword, notified: by === 'Hub' ? true : null, created_at: new Date().toISOString() });
   }, 3000);
+  // Página Mídia no demo: pedidos em memória; o bot "entrega" 4 s depois com
+  // uma imagem que o demo já tem.
+  const mediaRequests = [];
+  const mediaFeedback = {};
+  const sampleImage = () => Object.keys(FILES).find((p) => /\.(png|jpe?g|webp)$/i.test(p));
+  deps.mediaFeedRow = async () => null;
+  deps.media = {
+    async create(itemId, bot, note, by) {
+      if (!db.items.some((i) => i.id === itemId)) throw Object.assign(new Error('post não encontrado'), { code: 'P0002' });
+      const row = { id: crypto.randomUUID(), item_id: itemId, target_bot: bot, note, requested_by: by, created_at: new Date().toISOString(), files: [], bot_note: null, delivered_at: null, used_path: null, used_by: null, used_at: null };
+      mediaRequests.unshift(row);
+      setTimeout(() => {
+        const sample = sampleImage();
+        if (!sample) return;
+        const path = `media/${row.id}/${crypto.randomUUID()}.png`;
+        FILES[path] = FILES[sample];
+        row.files = [{ path, kind: 'image', mime: 'image/png', size: 1000, order: 0, width: 1080, height: 1350 }];
+        row.bot_note = 'Fiz no formato 4:5, com o título em destaque.';
+        row.delivered_at = new Date().toISOString();
+      }, 4000);
+      return row;
+    },
+    async listRequests(itemId) { return mediaRequests.filter((r) => !itemId || r.item_id === itemId); },
+    async posts() {
+      return db.items.filter((i) => i.origin_bot && i.status !== 'Reprovado').map((i) => ({ ...i, updated_at: i.updated_at ?? i.created_at }));
+    },
+    async libraryItems() {
+      return db.items.filter((i) => i.origin_bot && (i.attachments ?? []).length).map((i) => ({ ...i, updated_at: i.updated_at ?? i.created_at }));
+    },
+    async versions(ids) {
+      return db.versions.filter((v) => ids.includes(v.item_id)).map((v) => ({ item_id: v.item_id, version: v.version, created_at: v.created_at, attachments: v.snapshot?.attachments ?? null }));
+    },
+    async feedback(paths) { return paths.map((p) => mediaFeedback[p]).filter(Boolean); },
+    async setFeedback(row) { mediaFeedback[row.path] = { ...row, updated_at: new Date().toISOString() }; return mediaFeedback[row.path]; },
+    async use(requestId, path, by) {
+      const req = mediaRequests.find((r) => r.id === requestId);
+      const item = db.items.find((i) => i.id === req.item_id);
+      if (['Agendado', 'Published'].includes(item.status)) throw Object.assign(new Error(`o ${item.code} já está agendado; cancele o agendamento para trocar a mídia`), { code: '55000' });
+      const file = req.files.find((f) => f.path === path);
+      item.attachments = [...(item.attachments ?? []), { kind: 'image', provider: 'storage', path, mime: file.mime, role: 'cover_option', order: 90, made_by: req.target_bot, media_request_id: req.id }];
+      item.cover_path = path;
+      Object.assign(req, { used_path: path, used_by: by, used_at: new Date().toISOString() });
+      return { id: item.id, code: item.code, cover_path: path };
+    },
+    async signUrls(paths) { return Object.fromEntries(paths.filter((p) => FILES[p]).map((p) => [p, FILES[p]])); },
+  };
   const call = async (body) => {
     await new Promise((r) => setTimeout(r, 250));
     const res = await handleRoom({ method: 'POST', body: JSON.stringify(body) }, deps);
@@ -622,12 +739,21 @@ export function createDemoRoomApi() {
       if (!db.automations[payload.id]) demoGaio(payload.id, 'rascunho', 'Oi, {{first_name}}! Tá aqui o que eu mostrei no vídeo: o link oficial, o passo a passo e o prompt pronto pra colar. Me conta se rodou aí!');
       return res;
     },
+    scheduleVideo: async (payload) => {
+      const res = await call({ action: 'schedule_video', ...payload });
+      // Na demonstração, marcar 06:00 mostra a tela do aviso que falhou.
+      if (payload.time === '06:00') Object.assign(db.videoSchedules[payload.id], { attempts: 1, failed_at: new Date().toISOString(), last_error: 'HTTP 503' });
+      return res;
+    },
+    cancelVideoSchedule: (payload) => call({ action: 'cancel_video_schedule', ...payload }),
+    retryVideoNotice: (payload) => call({ action: 'retry_video_notice', ...payload }),
     cancelPublishSlot: (payload) => call({ action: 'cancel_publish_slot', ...payload }),
     approveDm: async (payload) => {
       const res = await call({ action: 'approve_dm', ...payload });
       demoGaio(payload.id, 'ligado', payload.dm_text, payload.dm_text === undefined ? undefined : payload.comment_reply);
       return res;
     },
+    setDmAutopilot: (payload) => call({ action: 'set_dm_autopilot', ...payload }),
     adjustDm: async (payload) => {
       const res = await call({ action: 'adjust_dm', ...payload });
       demoGaio(payload.id, 'rascunho', `Oi, {{first_name}}! (ajustado: ${payload.comment}) Aqui está o material:`);
@@ -653,6 +779,34 @@ export function createDemoRoomApi() {
     news: (since) => call({ action: 'news', since }),
     edit: (payload) => call({ action: 'edit', ...payload }),
     setResult: (payload) => call({ action: 'set_result', ...payload }),
+    // Agendar pelo hub, de mentira: guarda em memória o que a production-room
+    // mandaria ao Zernio (uma linha por rede, com a copy própria se mudou).
+    listPublications: async (itemId) => publications.filter((p) => p.item_id === itemId && p.status !== 'cancelado'),
+    schedulePublication: async ({ itemId, networks, date, time, reviewer, captions }) => {
+      await new Promise((r) => setTimeout(r, 250));
+      const results = networks.map((network) => {
+        const publication = {
+          id: `pub-${publications.length + 1}`, item_id: itemId, network, status: 'agendado', scheduled_for: `${date}T${time}:00-03:00`,
+          post_url: null, error: null, created_by: reviewer, published_at: null, caption: captions?.[network] ?? null,
+        };
+        publications.push(publication);
+        return { network, ok: true, publication };
+      });
+      const item = db.items.find((i) => i.id === itemId);
+      if (item) item.status = 'Agendado';
+      return { ok: true, results, partial: false };
+    },
+    cancelPublication: async ({ id }) => {
+      const row = publications.find((p) => p.id === id);
+      if (row) row.status = 'cancelado';
+      return { ok: true, publication: row };
+    },
+    requestMedia: ({ itemId, bot, note, reviewer }) => call({ action: 'request_media', item_id: itemId, target_bot: bot, note: note || null, reviewer }),
+    listMediaRequests: async (itemId) => (await call({ action: 'media_requests', ...(itemId ? { item_id: itemId } : {}) })).requests || [],
+    mediaLibrary: () => call({ action: 'media_library' }),
+    mediaPosts: () => call({ action: 'media_posts' }),
+    mediaFeedback: ({ path, itemId, bot, verdict, comment, reviewer }) => call({ action: 'media_feedback', path, item_id: itemId || null, maker_bot: bot || null, verdict, comment: comment || null, reviewer }),
+    useMedia: ({ requestId, path, reviewer }) => call({ action: 'use_media', request_id: requestId, path, reviewer }),
   };
 }
 

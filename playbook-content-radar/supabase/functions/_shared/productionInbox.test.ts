@@ -42,6 +42,7 @@ function fakeDeps(opts: {
 } = {}) {
   const calls: Array<{ bot: string; item: Record<string, unknown> }> = [];
   const options: Array<{ bot: string; code: string; kind: string; options: string[] }> = [];
+  const stages: Array<{ bot: string; code: string; kind: string; stage: string | null }> = [];
   const metas: Array<{ bot: string; code: string; kind: string; meta: Record<string, string> }> = [];
   const signed: string[] = [];
   let current = opts.item === undefined ? null : opts.item;
@@ -65,6 +66,7 @@ function fakeDeps(opts: {
     statObject: async (path) => opts.objects?.[path] ?? null,
     uuid: () => FILE_UUID,
     setCaptionOptions: async (bot, code, kind, list) => { options.push({ bot, code, kind, options: list }); },
+    setFunnelStage: async (bot, code, kind, stage) => { stages.push({ bot, code, kind, stage }); },
     setMeta: async (bot, code, kind, meta) => { metas.push({ bot, code, kind, meta }); },
     // Ações da Fase 4: testadas em productionInbox.saida.test.ts.
     feed: async () => [],
@@ -74,7 +76,7 @@ function fakeDeps(opts: {
     markScheduled: async () => { throw new Error('não usado aqui'); },
     markPublished: async () => { throw new Error('não usado aqui'); },
   };
-  return { deps, calls, signed, options, metas };
+  return { deps, calls, signed, options, stages, metas };
 }
 
 const ownItem = (over: Partial<InboxItem> = {}): InboxItem => ({
@@ -231,11 +233,71 @@ describe('productionInbox: opções de post (caption_options)', () => {
     }
   });
 
+  it('refez o item: a copy nova vira a opção 1 e a copy do post (caso NI-4CD3A739)', async () => {
+    const antiga = 'Copy que o Victor escreveu';
+    const item = { id: ITEM_ID, code: 'LM-1', content_kind: 'roteiro', origin_bot: 'Reels Editor', version: 6, status: 'Ajustar', updated_at: 't', caption: antiga, edited_by: 'Victor' } as InboxItem;
+    const { deps, calls, options } = fakeDeps({ item });
+    deps.pastTexts = async () => [{ caption: 'Copy da versão 1' }, { caption: antiga }];
+    await call(deps, { action: 'upsert_item', item: { ...base, caption_options: [antiga, 'Copy nova A', 'Copy nova B'] } });
+    expect(options[0].options).toEqual(['Copy nova A', 'Copy nova B', antiga]);
+    expect(calls[0].item).toMatchObject({ caption: 'Copy nova A' });
+  });
+
+  it('refez com caption nova mandada: ela é a opção 1', async () => {
+    const item = { id: ITEM_ID, code: 'LM-1', content_kind: 'roteiro', origin_bot: 'Reels Editor', version: 2, status: 'Ajustar', updated_at: 't', caption: 'Velha' } as InboxItem;
+    const { deps, calls, options } = fakeDeps({ item });
+    await call(deps, { action: 'upsert_item', item: { ...base, caption: 'Nova B', caption_options: ['Velha', 'Nova A', 'Nova B'] } });
+    expect(options[0].options).toEqual(['Nova B', 'Nova A', 'Velha']);
+    expect(calls[0].item).toMatchObject({ caption: 'Nova B' });
+  });
+
+  it('refez sem copy nova: nada muda de ordem', async () => {
+    const item = { id: ITEM_ID, code: 'LM-1', content_kind: 'roteiro', origin_bot: 'Reels Editor', version: 2, status: 'Ajustar', updated_at: 't', caption: 'B' } as InboxItem;
+    const { deps, options } = fakeDeps({ item });
+    deps.pastTexts = async () => [{ caption: 'A' }];
+    await call(deps, { action: 'upsert_item', item: { ...base, caption_options: ['A', 'B'] } });
+    expect(options[0].options).toEqual(['A', 'B']);
+  });
+
   it('se o item não gravou, as opções não são gravadas', async () => {
     const { deps, options } = fakeDeps({ upsertError: { code: '42501', message: 'item de outro bot' } });
     const res = await call(deps, { action: 'upsert_item', item: { ...base, caption_options: ['a', 'b'] } });
     expect(res.status).toBe(403);
     expect(options).toEqual([]);
+  });
+});
+
+describe('productionInbox: etapa do funil (funnel_stage)', () => {
+  const base = { code: 'SC01', content_kind: 'carrossel', title: 'Pare de reexplicar seu contexto' };
+
+  it('grava a etapa depois do item, sem mandar o campo para o upsert', async () => {
+    const { deps, calls, stages } = fakeDeps();
+    const res = await call(deps, { action: 'upsert_item', item: { ...base, funnel_stage: ' Topo ' } });
+    expect(res.status).toBe(201);
+    expect(calls[0].item).not.toHaveProperty('funnel_stage');
+    expect(stages).toEqual([{ bot: 'Reels Editor', code: 'SC01', kind: 'carrossel', stage: 'topo' }]);
+  });
+
+  it('null apaga a etapa; ausente não mexe', async () => {
+    const { deps, stages } = fakeDeps();
+    await call(deps, { action: 'upsert_item', item: { ...base, funnel_stage: null } });
+    expect(stages[0].stage).toBeNull();
+    const other = fakeDeps();
+    await call(other.deps, { action: 'upsert_item', item: base });
+    expect(other.stages).toEqual([]);
+  });
+
+  it('etapa fora de topo, meio e fundo é recusada antes de gravar', () => {
+    for (const bad of ['meio-baixo', '', 3, ['topo']]) {
+      rejects({ action: 'upsert_item', item: { ...base, funnel_stage: bad } }, /funnel_stage/);
+    }
+  });
+
+  it('se o item não gravou, a etapa não é gravada', async () => {
+    const { deps, stages } = fakeDeps({ upsertError: { code: '42501', message: 'item de outro bot' } });
+    const res = await call(deps, { action: 'upsert_item', item: { ...base, funnel_stage: 'fundo' } });
+    expect(res.status).toBe(403);
+    expect(stages).toEqual([]);
   });
 });
 

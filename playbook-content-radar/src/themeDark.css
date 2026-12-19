@@ -502,6 +502,11 @@
 .app-shell.theme-dark .idea-production-workspace.brq .brq-dm-facts > div { border-bottom-color: var(--cl-line); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-dm-warnings { background: none; border: 0; color: var(--cl-amber); }
 .app-shell.theme-dark .idea-production-workspace.brq .brq-dm .brq-mat-actions .brq-mat-link-btn { color: var(--cl-text-2); }
+.app-shell.theme-dark .brq .brq-stage-tag{background:var(--cl-panel);color:var(--cl-text-2)}
+.app-shell.theme-dark .brq .brq-stage-tag.is-topo{color:#7db7f0}
+.app-shell.theme-dark .brq .brq-stage-tag.is-meio{color:#e3b464}
+.app-shell.theme-dark .brq .brq-stage-tag.is-fundo{color:#6fd1a5}
+
 
 /* Nova ideia */
 .app-shell.theme-dark .idea-production-workspace.brq .brq-new-idea-btn,

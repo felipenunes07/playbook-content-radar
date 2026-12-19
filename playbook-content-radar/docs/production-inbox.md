@@ -406,6 +406,50 @@ Caso contrário:
 9. Diga no chat que entregou: o code LM-…, o título e que está esperando a revisão do Victor.
 ```
 
+#### Pedido de mídia: página Mídia (todos os bots que fazem mídia)
+
+Na página **Mídia** do hub, o Victor escolhe **qualquer post** (de qualquer bot, até um post só de texto) e pede a um destes bots que faça a mídia dele: Post LinkedIn, LinkedIn Fundo de Funil, Carrossel Twitter, Segundo Cérebro, Cheat Sheet, Reels Avatar.
+
+O pedido chega pela mesma ação `requests`, com `tipo: "midia"`:
+
+```json
+{ "tipo": "midia", "request_id": "6f1c…", "created_at": "…", "requested_by": "Victor", "delivered": false,
+  "observacao": "Uma imagem com o print do agente e o título grande",
+  "post": { "code": "T03", "content_kind": "post_linkedin", "origin_bot": "Post LinkedIn", "title": "T03 - …",
+            "caption": "Texto inteiro do post", "script": null,
+            "midia_atual": [ { "path": "items/…/v1/….png", "url": "https://… (vale 1 hora)" } ] },
+  "entrega": { "como": "…", "request_id": "6f1c…" } }
+```
+
+- O post é de outro bot: **não** use `upsert_item`, `request_upload` nem `attach_file` com o `code` dele. A entrega vai no pedido.
+- `observacao` pode vir `null`: aí faça a mídia que você faria para esse texto.
+- `midia_atual` é o que o post já tem (vazio = só texto). Use de referência, não copie.
+- Se `delivered` vier `true`, você já entregou; só entregue de novo se o Victor pedir.
+
+Como entregar:
+
+1. Para cada arquivo, `media_upload` com o `request_id`, `file_name`, `mime` e `size` (mesmos tipos e limite de 50 MB do `request_upload`). A resposta traz `path` e `upload_url`.
+2. `PUT` do arquivo na `upload_url` com o mesmo `content-type`.
+3. Um `deliver_media` com todos os arquivos (até 10), na ordem em que o Victor deve ver. `note` é opcional: uma frase sobre o que você fez.
+
+```bash
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
+  "action": "media_upload", "request_id": "6f1c…", "file_name": "t03.png", "mime": "image/png", "size": 482113
+}'
+curl -s -X PUT "$UPLOAD_URL" -H "content-type: image/png" --data-binary @t03.png
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
+  "action": "deliver_media", "request_id": "6f1c…", "note": "Formato 4:5, título em destaque",
+  "files": [ { "path": "media/6f1c…/….png", "width": 1080, "height": 1350 } ]
+}'
+```
+
+- Só o bot do pedido entrega (`403` para outro bot). Path que não veio do `media_upload` deste pedido: `403`. Arquivo que não subiu: `404`.
+- Mandar `deliver_media` de novo troca a lista inteira.
+- O Victor vê a entrega no post e na Biblioteca da página Mídia. Se ele gostar, "Usar no post" põe a imagem como capa do post.
+- O aviso na hora chega na sua rotina de webhook com `event: "pedido_midia"`, `request_id`, `item_code`, `note` e `requested_by`. O post inteiro vem em `requests`.
+
+**Feedback da biblioteca:** na página Mídia o Victor marca Gostei / Não gostei (com comentário) em cada arquivo que os bots fizeram. Isso vem no `lessons`, em `media_feedback` (`code`, `title`, `maker_bot`, `path`, `verdict` = `gostei` ou `nao_gostei`, `comment`). Antes de fazer mídia, leia: repita o que ele gostou e não repita o que ele não gostou.
+
 ### Ação `deliver_material`: material do Reels (bot Instagram Magnet)
 
 Vídeo editado aprovado vai para a aba **Material**. A production-room acorda o **Instagram Magnet** com o evento `material_para_criar` (`item_id`, `code`, `title`, `roteiro`, `legenda`, `links`, `reviewer`). O bot monta no Notion o material de quem comenta a palavra-chave e entrega:
@@ -1103,6 +1147,34 @@ order by voted_at;
 - O app só muda `vote`, `vote_comment`, `voted_by` e `status` (`ativa` ou `arquivada`). Nada é apagado: o Victor arquiva.
 - `voted_at` é carimbado pelo banco quando o voto ou o comentário muda.
 
+## Segundo Cérebro (bot Segundo Cérebro)
+
+Conteúdo para vender o curso de segundo cérebro da Playbook Lab (https://cursosegundocerebro.playbooklab.com.br/), em três etapas de funil e três formatos. Um bot só para isso, no hub com o nome **Segundo Cérebro**. A revisão do Victor fica na página **Segundo Cérebro** do hub, que mostra tudo o que esse bot entregou, com a etapa em cada cartão e um filtro de etapa. A instrução do bot está em `OpenBot/Shared/playbook-lab/instrucao-segundo-cerebro.txt`; as rotinas, em `rotina-segundo-cerebro-producao.txt` e `rotina-segundo-cerebro-decisao.txt`.
+
+A entrega usa os tipos que já existem, com o mesmo `code` para todos (`SC` + dois dígitos: `SC01`, `SC02`…), sem repetir:
+
+| Formato | `content_kind` | `platform` | Texto | Arquivo |
+|---|---|---|---|---|
+| Post do LinkedIn | `post_linkedin` | `LinkedIn` | `caption` | imagem; opções de estilo com `role: "cover_option"` (regras do post transacional, abaixo) |
+| Carrossel | `carrossel` | `Instagram` | `caption` | slides 1080x1350, `order` 0, 1, 2… |
+| Roteiro de Reels | `roteiro` | `Instagram` | `script` e `caption` | nenhum |
+
+Campo novo no `upsert_item`: `funnel_stage`, com `"topo"`, `"meio"` ou `"fundo"` (`null` apaga; ausente não mexe). É gravado logo depois do item, como o `caption_options`. Outro valor responde `400`.
+
+```bash
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" --data-binary @sc02.json
+# sc02.json:
+# { "action": "upsert_item",
+#   "item": { "code": "SC02", "content_kind": "carrossel", "platform": "Instagram", "funnel_stage": "meio",
+#     "title": "As 4 partes de um segundo cérebro que não apodrece", "caption": "Memória, rotinas, manutenção e painel…" } }
+```
+
+O que acontece na decisão:
+
+- A `production-room` acorda **o próprio bot** (rotina de webhook dele, `BOT_WEBHOOKS_SEGUNDO_CEREBRO`) com o `decisao_do_victor`, em qualquer formato. O Showrunner não recebe.
+- Post do LinkedIn e carrossel aprovados: o Victor agenda pelo hub, no bloco Publicação. O Social Media não é acordado.
+- Roteiro aprovado: sai da página Segundo Cérebro e entra na aba **Gravação** da página Instagram, como os roteiros do Showrunner.
+
 ## Cheat sheet / one-pager de vendas
 
 Material de uma página sobre vendas e gestão de time comercial (framework, planilha de one-on-one, monitoria de call…) para imprimir e rabiscar. O Victor revisa na página **Cheat sheet** do hub; não aparece na Revisão dos bots.
@@ -1228,6 +1300,102 @@ select cron.schedule('pedido-parado-avisar-bot', '*/30 * * * *', $$
 $$);
 ```
 
+## Conferir a regra no Gaio (`check_dm_rules`)
+
+Pedido do Felipe em 18/12/2026, depois do R10: o Reels foi ao ar com a regra ainda em rascunho no Gaio, e quem comentou antes de ligarem ficou sem o Direct.
+
+A cada 15 min o pg_cron chama a `production-room` com `{"action":"check_dm_rules","cron_key":"<CLEANUP_CRON_KEY>"}`. Ela lê no Gaio (`GET /v1/workflows/{id}`) a regra de cada Reels com palavra-chave já agendado, no ar há menos de 3 dias ou com problema aberto, e guarda o resultado em `content_dm_rule_checks`. A conferência só lê; quem liga é a seção de baixo, que roda na mesma chamada.
+
+- **É problema:** regra não relatada ao hub, apagada, desligada, sem o gatilho de comentário, com outra palavra, limitada a outro post antes de ir ao ar, ou com mudança salva e não publicada. Chave do Gaio recusada também aparece como problema, com esse nome.
+- **Gaio fora do ar:** a rodada pula e tenta de novo na próxima; vale a última conferência.
+- **No hub:** o card Material mostra "Quem comentar X pode ficar sem o Direct" e o motivo. Não depende de nenhum bot ligado.
+- **Aviso ao bot:** o Social Media recebe `regra_dm_com_problema` (`item_id`, `code`, `title`, `scheduled_at`, `workflow_id`, `keyword`, `problem`) assim que o problema aparece, depois a cada 6 h, e a cada rodada de 1 h antes a 2 h depois de ir ao ar.
+- **Limite da API do Gaio:** ela mostra o gatilho do rascunho, não o que está no ar. Por isso "mudança não publicada" conta como problema.
+
+Precisa do segredo `GAIO_API_KEY` na função: chave criada em Configurações > Desenvolvedores > Chaves de API do Gaio, só com Automações: `workflows:read`, `workflows:write` e `workflows:publish`. O código não usa conversas nem mensagens. Para trocar a chave, basta gravar o segredo de novo. Toda chave do Gaio vence (no máximo 1 ano). Sem ela a ação responde 501 e nada muda.
+
+Regra e testes: `supabase/functions/_shared/gaioRule.ts`, migração `20261218150000_conferir_regra_gaio.sql`.
+
+Agendamento (rodar uma vez no SQL Editor, depois da chave, da migração e da função):
+
+```sql
+select cron.schedule('conferir-regra-gaio', '*/15 * * * *', $$
+  select net.http_post(
+    url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/production-room',
+    headers := jsonb_build_object('Content-Type','application/json',
+      'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'publishable_key')),
+    body := jsonb_build_object('action','check_dm_rules',
+      'cron_key', (select decrypted_secret from vault.decrypted_secrets where name = 'cleanup_cron_key')),
+    timeout_milliseconds := 120000);
+$$);
+```
+
+## O hub liga a regra no Gaio sozinho
+
+Pedido do Felipe em 18/12/2026. Com o piloto ligado, a DM aprovada no hub vira regra publicada no Gaio sem passar pelo bot. Roda na hora da aprovação e a cada 15 min, junto com `check_dm_rules`.
+
+1. **Aprovou:** `approve_dm` guarda o texto exato em `content_dm_approvals`. O hub cria a regra, ou corrige a do `workflow_id` relatado ou a que tem `(Rxx)` no título, com a palavra exata (`equals`) em qualquer post, publica e lê de volta.
+2. **O Reels saiu:** acha o post pelo link publicado ou pelo horário e começo da legenda, limita a regra a ele, troca para `contains`, publica e lê de volta.
+3. **Deu errado:** o motivo aparece no card e o Social Media recebe `regra_dm_com_problema`, no mesmo ritmo da conferência. Gaio fora do ar: tenta na próxima rodada.
+
+Quem mexe em cada regra:
+
+| `dm_aprovada` chega com | Quem liga no Gaio | O que o Social Media faz |
+|---|---|---|
+| `hub_liga_regra: true` | o hub | não cria, não edita e não publica a regra; agenda quando receber `regra_dm_ligada` |
+| `hub_liga_regra: false` | o Social Media | como antes, inclusive limitar ao post |
+
+`regra_dm_ligada`: `item_id`, `code`, `title`, `scheduled_at`, `workflow_id`, `keyword`, `scope` (`qualquer_post` ou `post`). Sai uma vez por aprovação.
+
+**Travas:** só DM aprovada no hub e link que abre sem conta; nunca apaga nem desliga regra; só mexe em regra com o código do vídeo no título e na conta do Victor; duas regras do mesmo vídeo, ou a palavra já usada por outra regra ligada, param com aviso. R10 e R19 (feitas à mão) ficam sempre com o Social Media. Se alguém editar a regra no Gaio ao mesmo tempo, o hub não sobrescreve.
+
+**Desligar:** no card, em Resposta automática no Gaio, "Desligar em todos os vídeos". O que o hub ainda não terminou volta para o Social Media com `hub_liga_regra: false`. As regras já ligadas continuam no ar. Emergência pelo SQL (não avisa o bot): `update content_dm_autopilot set enabled = false;`
+
+Código e testes: `supabase/functions/_shared/gaioWriter.ts`, `buildDmRules` em `productionRoom.ts`, migração `20261218180000_hub_liga_regra_gaio.sql`.
+
+## Agendar o vídeo longo pelo hub (Repositórios da Semana)
+
+Pedido do Felipe em 18/12/2026. No vídeo aprovado (`video_longo` do Repositórios da Semana), a pessoa escolhe dia e hora em **Publicação na comunidade**. O item vai para Agendado com `scheduled_at` e, na hora marcada, o hub avisa o bot. O bot não precisa ficar conferindo a fila.
+
+Avisos para a rotina de webhook do Repositórios da Semana, assinados como os outros:
+
+```json
+{"type":"publicar_agora","event":"publicar_agora","timestamp":"<ISO>","code":"RS-AAAA-MM-DD","content_kind":"video_longo","scheduled_at":"2026-12-25T11:00:00-03:00","comment":null}
+```
+
+| `event` | Quando sai | O que o bot faz |
+|---|---|---|
+| `publicar_agora` | na hora marcada, uma vez por agendamento | confere se segue Agendado, publica e chama `mark_published` |
+| `ajuste_pedido` | na hora do pedido de ajuste | corrige e reenvia; `comment` traz o pedido, sem `scheduled_at` |
+| `reprovado` | na hora da reprovação | não publica; `comment` traz o motivo, sem `scheduled_at` |
+
+O Showrunner continua recebendo `decisao_do_victor` como antes. O ajuste é do Repositórios da Semana: não faça duas vezes.
+
+**Regras:**
+
+- Só dispara o que foi agendado no hub e continua Agendado no mesmo horário. Item que o próprio bot agendou aparece só para leitura e nunca dispara.
+- 429, 5xx ou sem resposta: o hub tenta de novo por 15 min, sempre com o mesmo `webhook-id`. O bot deve ignorar `webhook-id` repetido.
+- Outro erro, ou 15 min sem resposta: a tela mostra "O bot não foi avisado", o motivo e o botão "Avisar de novo e publicar agora". Atrasou mais de 15 min, o vídeo não sai sozinho.
+- Depois de chamar o bot, o horário fica travado por 30 min, para não publicar duas vezes.
+
+**Segredo da `production-room`:** `BOT_WEBHOOKS_REPOSITORIOS_SEMANA` = `{"Repositórios da Semana":{"url":"<url-da-rotina>","secret":"<segredo>"}}`. O nome de dentro precisa ser exatamente o do bot. Grave em Supabase > Edge Functions > Secrets.
+
+Ordem para ligar: migração `20261218210000_agendar_video_longo.sql`, segredo, deploy da `production-room`, o agendamento abaixo (uma vez no SQL Editor) e o app na Vercel.
+
+```sql
+select cron.schedule('publicar-video-longo', '* * * * *', $$
+  select net.http_post(
+    url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/production-room',
+    headers := jsonb_build_object('Content-Type','application/json',
+      'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'publishable_key')),
+    body := jsonb_build_object('action','fire_video_schedules',
+      'cron_key', (select decrypted_secret from vault.decrypted_secrets where name = 'cleanup_cron_key')),
+    timeout_milliseconds := 120000);
+$$);
+```
+
+Código e testes: `supabase/functions/_shared/videoSchedule.ts`, `src/production/VideoSchedule.jsx`.
+
 ## Nova ideia (o Victor manda uma ideia do zero)
 
 Pedido do Felipe em 14/12/2026. No topo do Transacional, do Fundo de funil e da Revisão dos bots tem o botão **Nova ideia**: o Victor escreve ou fala (ditado do Chrome, em português) a ideia e manda para o bot da página. Embaixo ficam as ideias mandadas: "Post LinkedIn fazendo o post" até o bot entregar, depois "Pronto · abrir".
@@ -1327,6 +1495,14 @@ Se a ideia não der para fazer, diga o motivo no chat e não entregue nada.
 1. Aplicar `supabase/migrations/20261205120000_ideias_dos_bots.sql` (coluna `ideas.origin_bot`, funções `idea_url_key` e `inbox_upsert_idea`). Só aditiva: as ideias atuais não mudam.
 2. Pôr a chave do `Garimpo LinkedIn` no `BOT_INBOX_KEYS` (arquivo `garimpo-linkedin.key` na pasta de chaves) e fazer deploy de novo da `production-inbox`.
 3. Post inteiro: aplicar `supabase/migrations/20261208131922_ideias_post_inteiro.sql` (colunas `ideas.full_text` e `ideas.media`, `inbox_upsert_idea` nova) e fazer deploy de novo da `production-inbox`. Só aditiva: votos, status, agendamento e texto final não mudam.
+
+### Segundo Cérebro
+
+1. Aplicar `supabase/migrations/20261216120000_etapa_do_funil.sql` (coluna `funnel_stage` e função `inbox_set_funnel_stage`). Só aditiva; roda duas vezes sem erro.
+2. Gerar a chave do bot (`openssl rand -hex 24`), guardar em `segundo-cerebro.key` na pasta de chaves e gravar o segredo `BOT_INBOX_KEYS_SEGUNDO_CEREBRO` = `{"<chave>":"Segundo Cérebro"}`.
+3. No OpenBot, criar o agente **Segundo Cérebro** com a instrução `instrucao-segundo-cerebro.txt`. Rodar primeiro o estudo inicial (`rotina-segundo-cerebro-estudo.txt`: lê o que o Victor e o Arthur já publicaram, com os posts do LinkedIn do Victor exportados do hub em `segundo-cerebro/estudo/linkedin-victor.csv`, e propõe um plano de 2 semanas). Só depois de o Felipe aprovar o plano, ligar a rotina agendada `rotina-segundo-cerebro-producao.txt` (seg, qua e sex às 08h) e a rotina de webhook "Decisão do Victor no hub" com `rotina-segundo-cerebro-decisao.txt`. Gravar a URL e o segredo dessa rotina em `BOT_WEBHOOKS_SEGUNDO_CEREBRO` = `{"Segundo Cérebro":{"url":"<url-da-rotina>","secret":"<segredo>"}}`.
+4. Deploy de novo da `production-inbox` (campo `funnel_stage`) e da `production-room` (página e decisão do Segundo Cérebro).
+5. Teste: um `upsert_item` com `code` de teste e `funnel_stage` responde `201` e aparece na página Segundo Cérebro com a etiqueta da etapa.
 
 ### Radar Conteúdo YouTube
 
