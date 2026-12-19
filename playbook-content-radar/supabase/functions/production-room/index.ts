@@ -39,6 +39,7 @@ import {
   type ResetResult,
   type SentNoteRow,
   type RoomDeps,
+  optionsAfterEdit,
 } from '../_shared/productionRoom.ts';
 import { IDEA_FEED_COLUMNS, type IdeaFeedRow, type SavedIdeaRequest } from '../_shared/ideaRequests.ts';
 import { REFERENCE_FEED_COLUMNS, type ReferenceFeedRow, type SavedReference } from '../_shared/contentReferences.ts';
@@ -510,6 +511,7 @@ function deps(): RoomDeps {
     },
     warn,
     async editText(input) {
+      const { data: prev } = await items().select('caption, caption_options').eq('id', input.id).maybeSingle();
       const { data, error } = await client.rpc('edit_content_text', {
         p_item_id: input.id,
         p_version: input.version,
@@ -518,6 +520,12 @@ function deps(): RoomDeps {
         p_editor: input.editor,
       });
       if (error) throw error;
+      // A copy que ficou no post vira a opção 1 (fundo de funil e quem tiver opções).
+      const next = optionsAfterEdit(prev?.caption_options, (prev?.caption as string | null) ?? null, input.caption ?? null);
+      if (next) {
+        const { error: optError } = await items().update({ caption_options: next }).eq('id', input.id);
+        if (optError) warn(`opções de copy de ${input.id}: ${optError.message}`);
+      }
       return data as ItemRow;
     },
     // Pedido a partir de uma ideia curtida (quadro Lead Magnet): public.request_idea_content

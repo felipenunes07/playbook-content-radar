@@ -685,6 +685,23 @@ const VICTOR_TEXT_FIELDS = ['script', 'caption'] as const;
  * (edited_by) e o bot manda um texto igual ao de uma versão anterior, fica o
  * texto atual. Texto novo de verdade passa: o ajuste pode ter pedido isso.
  */
+/**
+ * Opções de copy de um item que já existia: a copy mais nova é a opção 1 e é a
+ * que fica no post (Felipe, 18/12/2026). "Nova" = nunca foi a copy do post
+ * (nem agora, nem numa versão antiga). Se o bot mandou uma copy nova entre as
+ * opções, ela vai primeiro; senão, a primeira nova. Sem nenhuma nova, nada muda.
+ */
+export function newestCopyFirst(options: string[], current: string | null, past: PastText[], sent: string | null) {
+  const norm = (t: string | null | undefined) => (t ?? '').trim();
+  const old = new Set([norm(current), ...past.map((p) => norm(p.caption))].filter(Boolean));
+  const fresh = options.filter((o) => !old.has(norm(o)));
+  if (!fresh.length) return { options, caption: null };
+  const lead = sent && fresh.some((o) => norm(o) === norm(sent)) ? fresh.find((o) => norm(o) === norm(sent))! : fresh[0];
+  const ordered = [lead, ...fresh.filter((o) => o !== lead), ...options.filter((o) => old.has(norm(o)))];
+  const sentOutside = !!sent && !old.has(norm(sent)) && !options.some((o) => norm(o) === norm(sent));
+  return { options: ordered, caption: sentOutside ? null : lead };
+}
+
 export function keepVictorText(before: InboxItem, item: Record<string, unknown>, past: PastText[]) {
   const kept: string[] = [];
   const out = { ...item };
@@ -1076,9 +1093,18 @@ export async function handleInbox(
   try {
     switch (req.action) {
       case 'upsert_item': {
-        const { caption_options: options, meta, funnel_stage: stage, ...item } = req.item;
+        const { caption_options: sentOptions, meta, funnel_stage: stage, ...item } = req.item;
         if (meta !== undefined && !deps.setMeta) return fail(501, 'meta ainda não está ligado');
         const before = await deps.findItem(item.code, item.content_kind);
+        // Refez um item que já existia: a copy nova vira a opção 1 e a copy do post.
+        let options = sentOptions;
+        if (sentOptions?.length && before && before.origin_bot === bot) {
+          const past = deps.pastTexts ? await deps.pastTexts(before.id) : [];
+          const sent = typeof (item as Record<string, unknown>).caption === 'string' ? (item as Record<string, unknown>).caption as string : null;
+          const fresh = newestCopyFirst(sentOptions, (before as Record<string, unknown>).caption as string | null ?? null, past, sent);
+          options = fresh.options;
+          if (fresh.caption) (item as Record<string, unknown>).caption = fresh.caption;
+        }
         let payload: Record<string, unknown> = item;
         let kept: string[] = [];
         const sendsText = VICTOR_TEXT_FIELDS.some((f) => typeof (item as Record<string, unknown>)[f] === 'string');

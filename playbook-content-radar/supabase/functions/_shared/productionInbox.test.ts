@@ -233,6 +233,32 @@ describe('productionInbox: opções de post (caption_options)', () => {
     }
   });
 
+  it('refez o item: a copy nova vira a opção 1 e a copy do post (caso NI-4CD3A739)', async () => {
+    const antiga = 'Copy que o Victor escreveu';
+    const item = { id: ITEM_ID, code: 'LM-1', content_kind: 'roteiro', origin_bot: 'Reels Editor', version: 6, status: 'Ajustar', updated_at: 't', caption: antiga, edited_by: 'Victor' } as InboxItem;
+    const { deps, calls, options } = fakeDeps({ item });
+    deps.pastTexts = async () => [{ caption: 'Copy da versão 1' }, { caption: antiga }];
+    await call(deps, { action: 'upsert_item', item: { ...base, caption_options: [antiga, 'Copy nova A', 'Copy nova B'] } });
+    expect(options[0].options).toEqual(['Copy nova A', 'Copy nova B', antiga]);
+    expect(calls[0].item).toMatchObject({ caption: 'Copy nova A' });
+  });
+
+  it('refez com caption nova mandada: ela é a opção 1', async () => {
+    const item = { id: ITEM_ID, code: 'LM-1', content_kind: 'roteiro', origin_bot: 'Reels Editor', version: 2, status: 'Ajustar', updated_at: 't', caption: 'Velha' } as InboxItem;
+    const { deps, calls, options } = fakeDeps({ item });
+    await call(deps, { action: 'upsert_item', item: { ...base, caption: 'Nova B', caption_options: ['Velha', 'Nova A', 'Nova B'] } });
+    expect(options[0].options).toEqual(['Nova B', 'Nova A', 'Velha']);
+    expect(calls[0].item).toMatchObject({ caption: 'Nova B' });
+  });
+
+  it('refez sem copy nova: nada muda de ordem', async () => {
+    const item = { id: ITEM_ID, code: 'LM-1', content_kind: 'roteiro', origin_bot: 'Reels Editor', version: 2, status: 'Ajustar', updated_at: 't', caption: 'B' } as InboxItem;
+    const { deps, options } = fakeDeps({ item });
+    deps.pastTexts = async () => [{ caption: 'A' }];
+    await call(deps, { action: 'upsert_item', item: { ...base, caption_options: ['A', 'B'] } });
+    expect(options[0].options).toEqual(['A', 'B']);
+  });
+
   it('se o item não gravou, as opções não são gravadas', async () => {
     const { deps, options } = fakeDeps({ upsertError: { code: '42501', message: 'item de outro bot' } });
     const res = await call(deps, { action: 'upsert_item', item: { ...base, caption_options: ['a', 'b'] } });

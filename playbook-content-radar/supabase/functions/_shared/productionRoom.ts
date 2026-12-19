@@ -1283,6 +1283,28 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 // ─── execução ───────────────────────────────────────────────────────────────
 
+/**
+ * Opções de copy depois que o time edita ou escolhe a copy: a que ficou no post
+ * vira a opção 1 (Felipe, 18/12/2026). Escolheu uma opção: ela sobe. Editou o
+ * texto de uma opção: o texto novo entra no lugar dela, em primeiro. Editou um
+ * texto que não era opção: entra em primeiro. Devolve null quando nada muda.
+ */
+export function optionsAfterEdit(options: unknown, before: string | null, after: string | null): string[] | null {
+  const list = Array.isArray(options) ? options.filter((o): o is string => typeof o === 'string' && o.trim() !== '') : [];
+  const text = (after ?? '').trim();
+  if (list.length < 2 || !text) return null;
+  const norm = (t: string | null) => (t ?? '').trim();
+  const at = list.findIndex((o) => norm(o) === text);
+  let next: string[];
+  if (at >= 0) next = [list[at], ...list.filter((_, i) => i !== at)];
+  else {
+    const old = list.findIndex((o) => norm(o) === norm(before));
+    const rest = old >= 0 ? list.filter((_, i) => i !== old) : list;
+    next = [after as string, ...rest].slice(0, 5);
+  }
+  return next.every((o, i) => o === list[i]) && next.length === list.length ? null : next;
+}
+
 export type RoomDeps = {
   /** Itens com origin_bot preenchido, filtrados, mais recentes primeiro, até `limit`. */
   listItems(filters: ListFilters, limit: number): Promise<ItemRow[]>;
