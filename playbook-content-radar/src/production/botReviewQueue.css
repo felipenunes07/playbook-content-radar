@@ -1132,3 +1132,11 @@
 .idea-production-workspace.brq .brq-ask-makers button:hover:not(:disabled){border-color:#0a66c2}
 .idea-production-workspace.brq .brq-ask-makers button.is-on{border-color:#0a66c2;background:#e8f1fb;color:#0a66c2}
 .idea-production-workspace.brq .brq-ask-makers button:disabled{opacity:.45;cursor:not-allowed}
+/* Baixar em toda mídia (Felipe, 19/12) */
+.idea-production-workspace.brq .brq-slide{position:relative}
+.idea-production-workspace.brq .brq-dl-cell{position:relative;display:block;min-width:0}
+.idea-production-workspace.brq .brq-dl-cell > .brq-cover-thumb,.idea-production-workspace.brq .brq-dl-cell > .brq-compare-card{width:100%}
+.idea-production-workspace.brq .brq-cover-thumbs .brq-dl-cell .dlb-over{top:4px;right:4px;width:24px;height:24px}
+.idea-production-workspace.brq .brq-video-wrap{display:grid;gap:8px;justify-items:start}
+.idea-production-workspace.brq .lfp-zoom-actions{display:flex;justify-content:center;margin-top:10px}
+.brq-lightbox-download{position:absolute;top:23px;right:72px;z-index:3}
