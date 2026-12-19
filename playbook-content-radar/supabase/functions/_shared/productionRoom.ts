@@ -21,7 +21,9 @@ import {
 } from './ideaRequests.ts';
 import { handleReference, isReferenceAction, type ReferenceDeps, type ReferenceWebhookPayload } from './contentReferences.ts';
 import { handleNewIdea, isNewIdeaAction, type NewIdeaDeps, type NewIdeaWebhookPayload } from './newIdeas.ts';
+import { handleVideo, isReposVideo, isVideoAction, videoEvent, type VideoDeps } from './videoSchedule.ts';
 import { handlePublication, isPublicationAction, type PublicationDeps, type PublicationContext } from './publications.ts';
+import { handleMedia, isMediaAction, type MediaDeps, type MediaFeedRow, type MediaWebhookPayload } from './mediaStudio.ts';
 
 export { BUCKET };
 
@@ -160,6 +162,13 @@ const EDIT_STATUSES = ['Aguardando Victor', 'Ajustar'];
  * material de quem comenta; só com ele pronto o Social Media agenda.
  */
 export const MATERIAL_QUEUE = 'material';
+/**
+ * Aba "Ajuste feito" (Felipe, 18/12/2026): o que o bot refez depois de um ajuste
+ * ou reprovação e espera o Victor. O status é Aguardando Victor; a aba só separa,
+ * e Aguardando Victor fica com o que é novo.
+ */
+export const RETURNED_QUEUE = 'ajuste_feito';
+const QUEUE_STATUS = 'Aguardando Victor';
 export const MATERIAL_BOT = 'Instagram Magnet';
 export const MATERIAL_EVENT = 'material_para_criar';
 /** Pedido de ajuste no material já entregue (vai com o comentário e o link atual). */
@@ -232,7 +241,7 @@ export type MaterialPayload = {
   links: Array<{ url: string; label?: string }>;
   reviewer: string;
 };
-type Queue = typeof RECORDING_QUEUE | typeof EDIT_QUEUE | typeof MATERIAL_QUEUE;
+type Queue = typeof RECORDING_QUEUE | typeof EDIT_QUEUE | typeof MATERIAL_QUEUE | typeof RETURNED_QUEUE;
 export function queueOf(row: { id?: string; status: string; content_kind: string | null; origin_bot: string | null }, recorded: Set<string>): Queue | null {
   if (row.content_kind === RECORDING_KIND) {
     if (EDIT_STATUSES.includes(row.status)) return EDIT_QUEUE;
@@ -371,6 +380,7 @@ export type RoomRequest =
   | { action: 'set_publish_slot'; id: string; reviewer: string; publish_date: string; publish_time: string }
   | { action: 'cancel_publish_slot'; id: string; reviewer: string }
   | ({ action: 'set_result' } & ResultInput)
+  | ({ action: 'mark_published' } & MarkPublishedInput)
   | { action: 'edit_material'; id: string; reviewer: string; notion_url: string; keyword: string | null }
   | { action: 'add_edit_note'; item_id: string; version: number; at_seconds: number | null; comment: string; image_path: string | null; reviewer: string }
   | { action: 'edit_note_upload'; item_id: string; mime: string; size: number; reviewer: string }
@@ -379,7 +389,7 @@ export type RoomRequest =
   | { action: 'news'; since: string }
   | ({ action: 'edit' } & EditInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'cancel_publish_slot', 'approve_dm', 'adjust_dm', 'set_dm_autopilot', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit', 'set_result'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'cancel_publish_slot', 'approve_dm', 'adjust_dm', 'set_dm_autopilot', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit', 'set_result', 'mark_published'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue', 'funnel_stage'],
   get: ['id'],
@@ -407,10 +417,13 @@ const FIELDS: Record<string, string[]> = {
   news: ['since'],
   edit: ['id', 'version', 'script', 'caption', 'editor'],
   set_result: ['id', 'reviewer', 'conversations_opened', 'published_url'],
+  mark_published: ['id', 'reviewer', 'published_url'],
 };
 
 /** Resultado do post, anotado depois de publicar: conversas abertas e link. */
 export type ResultInput = { id: string; reviewer: string; conversations_opened: number | null; published_url: string | null };
+/** Já publiquei: o Victor postou fora do hub e cola o link (19/12/2026). */
+export type MarkPublishedInput = { id: string; reviewer: string; published_url: string };
 export const MAX_CONVERSATIONS = 10_000;
 
 type Obj = Record<string, unknown>;
@@ -479,7 +492,7 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     const kind = filter(body, 'content_kind', 40, CONTENT_KINDS);
     const bot = filter(body, 'origin_bot', 60);
     const platform = filter(body, 'platform', 40);
-    const queue = filter(body, 'queue', 20, [RECORDING_QUEUE, EDIT_QUEUE, MATERIAL_QUEUE]);
+    const queue = filter(body, 'queue', 20, [RECORDING_QUEUE, EDIT_QUEUE, MATERIAL_QUEUE, RETURNED_QUEUE]);
     const stage = filter(body, 'funnel_stage', 10, FUNNEL_STAGES);
     if (queue) filters.queue = queue as Queue;
     if (stage) filters.funnel_stage = stage;
@@ -601,6 +614,14 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     }
     if (raw && (!/^https:\/\/\S+$/.test(raw) || raw.length > 2000)) throw new RoomError('O link publicado precisa começar com https://');
     return { action, id: uuid(body.id), reviewer: reviewerOf(body), conversations_opened: (n as number | null | undefined) ?? null, published_url: raw || null };
+  }
+
+  // Já publiquei: postou direto no LinkedIn; o link é obrigatório.
+  if (action === 'mark_published') {
+    if (typeof body.published_url !== 'string') throw new RoomError('Cole o link do post publicado');
+    const url = body.published_url.trim();
+    if (!/^https:\/\/[^/\s?#]+\S*$/.test(url) || url.length > 2000) throw new RoomError('O link publicado precisa começar com https://');
+    return { action, id: uuid(body.id), reviewer: reviewerOf(body), published_url: url };
   }
 
   // Aprovar a DM, com o texto que o Victor editou no hub se veio.
@@ -1181,7 +1202,7 @@ export function webhookPayload(request: RequestRow, roteiro: Pick<ItemRow, 'code
  * resposta de erro, rede fora ou mais de 20 s: false, e o bot vê o pedido na
  * próxima consulta de `requests`. Nunca lança.
  */
-type AnyBotPayload = BotEvent | IdeaWebhookPayload | ReferenceWebhookPayload | NewIdeaWebhookPayload | ResetWebhookPayload | ReopenWebhookPayload;
+type AnyBotPayload = BotEvent | IdeaWebhookPayload | ReferenceWebhookPayload | NewIdeaWebhookPayload | ResetWebhookPayload | ReopenWebhookPayload | MediaWebhookPayload;
 
 /** Avisa o bot. false = não chegou (o motivo vai para o log). */
 export async function notifyBot(deps: RoomDeps, bot: string, payload: AnyBotPayload): Promise<boolean> {
@@ -1189,7 +1210,9 @@ export async function notifyBot(deps: RoomDeps, bot: string, payload: AnyBotPayl
 }
 
 /** Como notifyBot, mas diz por que o aviso não chegou (o hub grava no histórico do material). */
-export async function notifyBotWhy(deps: RoomDeps, bot: string, payload: AnyBotPayload): Promise<{ ok: boolean; reason: string | null }> {
+export async function notifyBotWhy(
+  deps: RoomDeps, bot: string, payload: AnyBotPayload, deliveryId = `msg_${crypto.randomUUID()}`,
+): Promise<{ ok: boolean; reason: string | null; transient?: boolean }> {
   const hook = deps.webhooks[bot];
   if (!hook) {
     deps.warn(`production-room: sem rotina de webhook para "${bot}" no BOT_WEBHOOKS; o bot vê na próxima consulta`);
@@ -1199,12 +1222,12 @@ export async function notifyBotWhy(deps: RoomDeps, bot: string, payload: AnyBotP
   const body = JSON.stringify(payload);
   let signature: Record<string, string>;
   try {
-    signature = await signWebhook(body, hook.secret, Date.now(), `msg_${crypto.randomUUID()}`);
+    signature = await signWebhook(body, hook.secret, Date.now(), deliveryId);
   } catch (error) {
     deps.warn(`production-room: não consegui assinar o aviso para "${bot}" (${(error as Error)?.name || 'erro'}); o bot vê na próxima consulta`);
     return { ok: false, reason: 'O segredo da rotina deste bot está errado no hub' };
   }
-  let last: { ok: false; reason: string; log: string; retry: boolean } | null = null;
+  let last: { ok: false; reason: string; log: string; retry: boolean; transient: boolean } | null = null;
   for (let attempt = 1; attempt <= WEBHOOK_ATTEMPTS; attempt++) {
     if (attempt > 1) await (deps.sleep ?? sleep)(WEBHOOK_RETRY_DELAYS_MS[attempt - 2]);
     const result = await postOnce(deps, hook.url, body, signature);
@@ -1214,7 +1237,7 @@ export async function notifyBotWhy(deps: RoomDeps, bot: string, payload: AnyBotP
   }
   const tries = last!.retry ? ` (${WEBHOOK_ATTEMPTS} tentativas)` : '';
   deps.warn(`production-room: ${last!.log.replace('{bot}', `"${bot}"`)}${tries}; o bot vê na próxima consulta`);
-  return { ok: false, reason: last!.reason };
+  return { ok: false, reason: last!.reason, transient: last!.transient };
 }
 
 /** Erro passageiro do OpenBot (fora do ar, sobrecarregado): vale tentar de novo. */
@@ -1247,6 +1270,7 @@ async function postOnce(deps: RoomDeps, url: string, body: string, signature: Re
     return {
       ok: false as const,
       retry: RETRY_STATUS(res.status),
+      transient: RETRY_STATUS(res.status),
       log: `a rotina de {bot} respondeu HTTP ${res.status}${detail}`,
       reason: `HTTP ${res.status}${detail}`.slice(0, 300),
     };
@@ -1257,6 +1281,8 @@ async function postOnce(deps: RoomDeps, url: string, body: string, signature: Re
     return {
       ok: false as const,
       retry: !aborted,
+      // Sem resposta: só vale repetir mais tarde com o mesmo número de aviso.
+      transient: true,
       log: aborted ? `o aviso para {bot} passou de ${WEBHOOK_TIMEOUT_MS / 1000} s` : `o aviso para {bot} falhou (${name})`,
       reason: aborted ? `O bot não respondeu em ${WEBHOOK_TIMEOUT_MS / 1000} s` : `Falha de rede (${name})`,
     };
@@ -1268,6 +1294,28 @@ async function postOnce(deps: RoomDeps, url: string, body: string, signature: Re
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 // ─── execução ───────────────────────────────────────────────────────────────
+
+/**
+ * Opções de copy depois que o time edita ou escolhe a copy: a que ficou no post
+ * vira a opção 1 (Felipe, 18/12/2026). Escolheu uma opção: ela sobe. Editou o
+ * texto de uma opção: o texto novo entra no lugar dela, em primeiro. Editou um
+ * texto que não era opção: entra em primeiro. Devolve null quando nada muda.
+ */
+export function optionsAfterEdit(options: unknown, before: string | null, after: string | null): string[] | null {
+  const list = Array.isArray(options) ? options.filter((o): o is string => typeof o === 'string' && o.trim() !== '') : [];
+  const text = (after ?? '').trim();
+  if (list.length < 2 || !text) return null;
+  const norm = (t: string | null) => (t ?? '').trim();
+  const at = list.findIndex((o) => norm(o) === text);
+  let next: string[];
+  if (at >= 0) next = [list[at], ...list.filter((_, i) => i !== at)];
+  else {
+    const old = list.findIndex((o) => norm(o) === norm(before));
+    const rest = old >= 0 ? list.filter((_, i) => i !== old) : list;
+    next = [after as string, ...rest].slice(0, 5);
+  }
+  return next.every((o, i) => o === list[i]) && next.length === list.length ? null : next;
+}
 
 export type RoomDeps = {
   /** Itens com origin_bot preenchido, filtrados, mais recentes primeiro, até `limit`. */
@@ -1305,6 +1353,8 @@ export type RoomDeps = {
   setPublishSlot?(input: { id: string; reviewer: string; publish_date: string; publish_time: string }): Promise<ItemRow>;
   /** set_result: conversas abertas e link publicado (RPC set_content_result). */
   setResult?(input: ResultInput): Promise<ItemRow>;
+  /** mark_published: postou fora do hub, vai para Publicado (RPC mark_content_published). */
+  markPublished?(input: MarkPublishedInput): Promise<ItemRow>;
   /** cancel_publish_slot: apaga o dia e tira de Agendado (RPC clear_publish_slot). */
   clearPublishSlot?(input: { id: string; reviewer: string }): Promise<ItemRow>;
   /** reopen_edit: vídeo editado Aprovado volta para Aguardando Victor. */
@@ -1364,6 +1414,12 @@ export type RoomDeps = {
   newIdeas?: NewIdeaDeps;
   /** Agendamento pelo hub direto no Zernio: publications.ts. */
   publications?: PublicationDeps;
+  /** Página Mídia (pedir mídia a qualquer bot, biblioteca): mediaStudio.ts. */
+  media?: MediaDeps;
+  /** O pedido de mídia como o bot vê (v_media_request_feed), para o aviso. */
+  mediaFeedRow?(requestId: string): Promise<MediaFeedRow | null>;
+  /** Agendar o vídeo longo do Repositórios da Semana: videoSchedule.ts. */
+  videos?: VideoDeps;
   /** Cliente e contas do Zernio; sem a chave, o agendamento responde 503. */
   zernio?: Pick<PublicationContext, 'zernio' | 'accounts'>;
   /** Link de upload assinado no bucket, para o navegador fazer o PUT do vídeo direto. */
@@ -1413,12 +1469,20 @@ async function creatorsFor(deps: RoomDeps, handles: string[]) {
   };
 }
 
+/** Aguardando Victor conta só o novo; o que voltou do ajuste conta em returned. */
+function withReturned(facets: ReturnType<typeof summarizeFacets>, returned: number) {
+  const counts = { ...facets.counts };
+  if (returned) counts[QUEUE_STATUS] = Math.max(0, (counts[QUEUE_STATUS] ?? 0) - returned);
+  return { ...facets, counts, returned };
+}
+
 async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse> {
   const { queue, funnel_stage: stage, ...plain } = filters;
   const { status: _status, ...anyStatus } = plain;
   const query = queue === RECORDING_QUEUE ? { ...plain, status: 'Aprovado', content_kind: 'roteiro' }
     : queue === MATERIAL_QUEUE ? { ...plain, status: 'Aprovado', content_kind: RECORDING_KIND }
-    : queue === EDIT_QUEUE ? anyStatus : plain;
+    : queue === EDIT_QUEUE ? anyStatus
+    : queue === RETURNED_QUEUE ? { ...plain, status: QUEUE_STATUS } : plain;
   const [listed, allFacets, recordedIds, resets, materialIds] = await Promise.all([
     deps.listItems(query, LIST_LIMIT), deps.facetRows(), deps.recordedItemIds(), deps.recordingResets ? deps.recordingResets() : [],
     deps.materialItemIds ? deps.materialItemIds() : [],
@@ -1431,10 +1495,18 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
   const facets = allFacets.filter(onPage);
   const view = recordingView(facets, recordedIds, resets);
   const recorded = view.recorded;
+  // Quem voltou do ajuste: Aguardando Victor da página, versão 2 em diante, sem fila de vídeo.
+  const backCandidates = facets.filter((r) => r.id && r.status === QUEUE_STATUS && (r.version ?? 1) > 1 && !view.hidden.has(r.id) && !queueOf(r, recorded));
+  const backReviews = backCandidates.length ? await deps.reviewItemIds(backCandidates.map((r) => r.id as string)) : [];
+  const returnedIds = new Set(backCandidates
+    .filter((r) => returnedFrom({ version: r.version ?? 1 }, backReviews.filter((v) => v.item_id === r.id)))
+    .map((r) => r.id as string));
   // Fila: só quem está nela. Aba de status: sem quem está numa fila. Todos: tudo.
   const items = listed
     .filter((item) => !view.hidden.has(item.id) && onPage(item))
-    .filter((item) => (queue ? queueOf(item, recorded) === queue : !plain.status || !queueOf(item, recorded)));
+    .filter((item) => (queue === RETURNED_QUEUE ? returnedIds.has(item.id)
+      : queue ? queueOf(item, recorded) === queue
+      : !plain.status || (!queueOf(item, recorded) && !(plain.status === QUEUE_STATUS && returnedIds.has(item.id)))));
   const ids = items.map((i) => i.id);
   const [reviews, progress] = ids.length
     ? await Promise.all([deps.reviewItemIds(ids), deps.getProgress(ids)])
@@ -1467,7 +1539,7 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
           creator: creatorOf(mainHandle(item)),
         };
       }),
-      facets: summarizeFacets(facets, recorded, view.hidden),
+      facets: withReturned(summarizeFacets(facets, recorded, view.hidden), returnedIds.size),
       limit: LIST_LIMIT,
     },
   };
@@ -1518,7 +1590,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
   const item = await deps.getItem(id);
   if (!item || !item.origin_bot) return fail(404, 'Conteúdo não encontrado', 'not_found');
 
-  const [versions, reviews, progress, children, parent, requests, resets, notes, material, materialEvents, automation, ruleCheck, autopilot, approval] = await Promise.all([
+  const [versions, reviews, progress, children, parent, requests, resets, notes, material, materialEvents, automation, ruleCheck, autopilot, approval, videoSchedule] = await Promise.all([
     deps.getVersions(id),
     deps.getReviews(id),
     deps.getProgress([id]),
@@ -1535,6 +1607,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
     item.content_kind === RECORDING_KIND && deps.getRuleCheck ? deps.getRuleCheck(id) : Promise.resolve(null),
     item.content_kind === RECORDING_KIND && deps.dmBuilder ? deps.dmBuilder.autopilot() : Promise.resolve(null),
     item.content_kind === RECORDING_KIND && deps.dmBuilder ? deps.dmBuilder.getApproval(id) : Promise.resolve(null),
+    isReposVideo(item) && deps.videos ? deps.videos.get(id) : Promise.resolve(null),
   ]);
 
   const paths = new Set<string>();
@@ -1575,6 +1648,7 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
         conversations_opened: typeof item.conversations_opened === 'number' ? item.conversations_opened : null,
         attachments: withSignedUrls(item.attachments, signed),
         progress: currentProgress(item, progress, reviews),
+        ...(isReposVideo(item) && deps.videos ? { video_schedule: videoSchedule } : {}),
         ...(item.content_kind === RECORDING_KIND ? {
           material,
           automation,
@@ -1811,6 +1885,10 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
     // Carrossel e post tweet também: o Victor agenda pelo hub.
     events.push([SCHEDULING_BOT, approvedPayload(saved, input)]);
   }
+  // Vídeo do Repositórios da Semana: o bot também sabe na hora do ajuste e da reprovação.
+  if (isReposVideo(saved) && input.decision !== 'approve') {
+    events.push([REPOS_BOT, videoEvent(input.decision === 'adjust' ? 'ajuste_pedido' : 'reprovado', saved, { comment: input.comment ?? null }) as unknown as BotEvent]);
+  }
   const results = await Promise.all(events.map(([bot, payload]) => notifyBotWhy(deps, bot, payload)));
   const notified = Object.fromEntries(events.map(([bot], i) => [bot, results[i].ok]));
   const magnet = events.findIndex(([bot]) => bot === MATERIAL_BOT);
@@ -1900,6 +1978,11 @@ async function requestRecording(deps: RoomDeps, input: RecordingInput): Promise<
  * rotinas de webhook, ou o aviso da hora falhou). Entregue = existe filho do
  * roteiro com o mesmo code e o content_kind pedido, igual ao "Já criado" da tela.
  */
+function cronKeyOk(body: Obj, deps: RoomDeps): boolean {
+  const given = typeof body.cron_key === 'string' ? body.cron_key : '';
+  return Boolean(deps.cronKey && given && constantTimeEqual(given, deps.cronKey));
+}
+
 /** Pedidos parados avisados por rodada do cron. */
 export const NUDGE_LIMIT = 10;
 
@@ -1909,8 +1992,7 @@ export const NUDGE_LIMIT = 10;
  * Anota cada tentativa em content_request_nudges, para não insistir sem fim.
  */
 async function nudgeStuck(body: Obj, deps: RoomDeps): Promise<RoomResponse> {
-  const given = typeof body.cron_key === 'string' ? body.cron_key : '';
-  if (!deps.cronKey || !given || !constantTimeEqual(given, deps.cronKey)) return fail(401, 'Chave do cron inválida', 'unauthorized');
+  if (!cronKeyOk(body, deps)) return fail(401, 'Chave do cron inválida', 'unauthorized');
   if (!deps.stuckRequests || !deps.logNudge) return fail(501, 'O aviso de pedido parado ainda não está ligado');
   const ids = await deps.stuckRequests(NUDGE_LIMIT);
   const nudged: Array<{ request_id: string; bot: string; ok: boolean }> = [];
@@ -2081,6 +2163,24 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
         warn: deps.warn,
       });
     }
+    // Vídeo longo do Repositórios da Semana: à parte, em videoSchedule.ts.
+    if (isObj(body) && isVideoAction(body.action)) {
+      return await handleVideo(body, deps.videos, {
+        reviewers: REVIEWERS,
+        notify: (bot, payload, deliveryId) => notifyBotWhy(deps, bot, payload as unknown as BotEvent, deliveryId),
+        cron: cronKeyOk(body, deps),
+        onError: reviewErrorToResponse,
+      });
+    }
+    // Página Mídia: à parte, em mediaStudio.ts.
+    if (isObj(body) && isMediaAction(body.action)) {
+      return await handleMedia(body, deps.media, {
+        reviewers: REVIEWERS,
+        notify: (bot, payload) => notifyBot(deps, bot, payload),
+        feedRow: deps.mediaFeedRow,
+        warn: deps.warn,
+      });
+    }
     // Agendamento pelo hub no Zernio, sem bot: à parte, em publications.ts.
     if (isObj(body) && isPublicationAction(body.action)) {
       return await handlePublication(body, deps.publications, {
@@ -2244,6 +2344,16 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
         return reviewErrorToResponse(error, 'Não consegui salvar o resultado');
       }
       return { status: 200, body: { ok: true, conversations_opened: item.conversations_opened ?? null, published_url: item.published_url ?? null } };
+    }
+    case 'mark_published': {
+      if (!deps.markPublished) return fail(501, 'Marcar como publicado pelo hub ainda não está ligado');
+      let item: ItemRow;
+      try {
+        item = await deps.markPublished({ id: req.id, reviewer: req.reviewer, published_url: req.published_url });
+      } catch (error) {
+        return reviewErrorToResponse(error, 'Não consegui marcar como publicado');
+      }
+      return { status: 200, body: { ok: true, status: item.status, published_url: item.published_url ?? null } };
     }
     case 'cancel_publish_slot': {
       if (!deps.clearPublishSlot) return fail(501, 'Cancelar o agendamento pelo hub ainda não está ligado');

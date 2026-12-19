@@ -92,6 +92,9 @@ export function createProductionRoomApi(client) {
     requestSchedule: (payload) => call({ action: 'request_schedule', ...payload }),
     setPublishSlot: (payload) => call({ action: 'set_publish_slot', ...payload }),
     cancelPublishSlot: (payload) => call({ action: 'cancel_publish_slot', ...payload }),
+    scheduleVideo: (payload) => call({ action: 'schedule_video', ...payload }),
+    cancelVideoSchedule: (payload) => call({ action: 'cancel_video_schedule', ...payload }),
+    retryVideoNotice: (payload) => call({ action: 'retry_video_notice', ...payload }),
     approveDm: (payload) => call({ action: 'approve_dm', ...payload }),
     adjustDm: (payload) => call({ action: 'adjust_dm', ...payload }),
     setDmAutopilot: (payload) => call({ action: 'set_dm_autopilot', ...payload }),
@@ -102,6 +105,7 @@ export function createProductionRoomApi(client) {
     news: (since) => call({ action: 'news', since }),
     edit: (payload) => call({ action: 'edit', ...payload }),
     setResult: (payload) => call({ action: 'set_result', ...payload }),
+    markPublished: (payload) => call({ action: 'mark_published', ...payload }),
     /** Nova ideia do zero para o bot da página. Devolve { notified, request }. */
     sendNewIdea: ({ targetKind, idea, reviewer }) => call({ action: 'send_new_idea', target_kind: targetKind, idea, reviewer }),
     /** Ideias mandadas para um destino, mais novas primeiro, com o conteúdo quando o bot entregou. */
@@ -115,12 +119,26 @@ export function createProductionRoomApi(client) {
     saveIdeaDraft: ({ id = null, targetKind, idea, reviewer }) => call({ action: 'save_idea_draft', id, target_kind: targetKind, idea, reviewer }),
     sendIdeaDraft: ({ id, idea, reviewer }) => call({ action: 'send_idea_draft', id, idea, reviewer }),
     deleteIdeaDraft: ({ id, reviewer }) => call({ action: 'delete_idea_draft', id, reviewer }),
+    /** Arquiva rascunho ou mandada: some de Salvas e o bot deixa de ver. */
+    archiveIdea: ({ id, reviewer }) => call({ action: 'archive_idea', id, reviewer }),
     /** Agenda no Zernio pelo hub. Devolve { results: [{ network, ok, publication|error }], partial }. */
-    schedulePublication: ({ itemId, networks, date, time, reviewer }) => call({ action: 'schedule_publication', item_id: itemId, networks, date, time, reviewer }),
-    publishNow: ({ itemId, networks, reviewer }) => call({ action: 'publish_now', item_id: itemId, networks, reviewer }),
+    /** captions: { linkedin?, instagram? } só com a copy que mudou naquela rede. */
+    schedulePublication: ({ itemId, networks, date, time, reviewer, captions }) => call({ action: 'schedule_publication', item_id: itemId, networks, date, time, reviewer, ...(captions ? { captions } : {}) }),
+    publishNow: ({ itemId, networks, reviewer, captions }) => call({ action: 'publish_now', item_id: itemId, networks, reviewer, ...(captions ? { captions } : {}) }),
     cancelPublication: ({ id, reviewer }) => call({ action: 'cancel_publication', id, reviewer }),
     listPublications: async (itemId) => (await call({ action: 'publications', item_id: itemId })).publications || [],
     /** Lê no Zernio o resultado do que já passou do horário. */
     syncPublications: () => call({ action: 'sync_publications' }),
+    /** Página Mídia: pede a um bot mídia para um post do hub. */
+    requestMedia: ({ itemId, bot, note, reviewer }) => call({ action: 'request_media', item_id: itemId, target_bot: bot, note: note || null, reviewer }),
+    /** Pedidos de mídia (de um post ou todos), com link dos arquivos entregues. */
+    listMediaRequests: async (itemId) => (await call({ action: 'media_requests', ...(itemId ? { item_id: itemId } : {}) })).requests || [],
+    /** Tudo que os bots já criaram, com o feedback de cada arquivo. */
+    mediaLibrary: () => call({ action: 'media_library' }),
+    /** Todos os posts do hub, para escolher a quem pedir mídia. */
+    mediaPosts: () => call({ action: 'media_posts' }),
+    mediaFeedback: ({ path, itemId, bot, verdict, comment, reviewer }) => call({ action: 'media_feedback', path, item_id: itemId || null, maker_bot: bot || null, verdict, comment: comment || null, reviewer }),
+    /** Põe a imagem entregue como capa do post. */
+    useMedia: ({ requestId, path, reviewer }) => call({ action: 'use_media', request_id: requestId, path, reviewer }),
   };
 }

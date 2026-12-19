@@ -18,8 +18,9 @@ const ANTES = [
   '../migrations/20261210120000_post_transacional_linkedin.sql',
   '../migrations/20261210160000_dia_do_reels_no_hub.sql',
   '../migrations/20261214201708_agendamento_pelo_hub.sql',
+  '../migrations/20261218220000_copy_por_rede.sql',
 ].map(read);
-const MIGRACAO = read('../migrations/20261218220000_calendario_comunidade.sql');
+const MIGRACAO = read('../migrations/20261219130000_calendario_comunidade.sql');
 const PAPEIS = `
   create role anon nologin;
   create role authenticated nologin;
@@ -85,6 +86,13 @@ describe('migração: Repositórios da Semana na comunidade', { timeout: 60_000 
     await por('RS-B', `status = 'Published', published_url = $1`, [LINK]);
     const { rows: [i] } = await db.query(`select status_changed_at from public.content_production_items where code = 'RS-B'`);
     expect((await linha('RS-B')).scheduled_for).toEqual(i.status_changed_at);
+  });
+
+  it('agendado pelo hub mantém a copy daquela rede (copy_por_rede)', async () => {
+    await criar('L2', 'post_linkedin', 'Post LinkedIn', 'LinkedIn');
+    const { rows: [i] } = await db.query(`select id from public.content_production_items where code = 'L2'`);
+    await db.query(`insert into public.content_publications (item_id, network, scheduled_for, status, created_by, caption) values ($1, 'linkedin', $2, 'agendado', 'Victor', 'Copy só do LinkedIn')`, [i.id, QUANDO]);
+    expect((await linha('L2')).caption).toBe('Copy só do LinkedIn');
   });
 
   it('aguardando, aprovado ou reprovado não entra; a chave pública só lê', async () => {

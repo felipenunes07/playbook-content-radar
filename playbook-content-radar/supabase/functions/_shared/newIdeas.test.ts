@@ -36,6 +36,7 @@ function setup(over: Partial<NewIdeaDeps> = {}) {
     saveDraft: vi.fn(async () => saved({ id: 'r1', code: 'NI-00000001' })),
     sendDraft: vi.fn(async () => saved({ id: 'r1', code: 'NI-00000001' })),
     deleteDraft: vi.fn(async () => true),
+    archive: vi.fn(async () => true),
     listDrafts: vi.fn(async () => [saved({ id: 'r1', code: 'NI-00000001', idea: 'rascunho' })]),
     ...over,
   };
@@ -183,6 +184,33 @@ describe('rascunho (Victor, 14/12: anotar a ideia e trabalhar nela depois)', () 
     const { deps, ctx } = setup();
     const res = await handleNewIdea({ action: 'save_idea_draft', target_kind: 'post_linkedin', idea: 'x', reviewer: 'Gaio' }, deps, ctx);
     expect(res.status).toBe(403);
+  });
+});
+
+describe('arquivar (Felipe, 18/12: fica salva até o Victor arquivar)', () => {
+  it('reconhece a ação', () => {
+    expect(isNewIdeaAction('archive_idea')).toBe(true);
+  });
+
+  it('arquiva rascunho ou ideia mandada pelo id, sem acordar bot', async () => {
+    const { deps, ctx } = setup();
+    const res = await handleNewIdea({ action: 'archive_idea', id: R1, reviewer: 'Victor' }, deps, ctx);
+    expect(deps.archive).toHaveBeenCalledWith(R1);
+    expect(res).toMatchObject({ status: 200, body: { ok: true } });
+    expect(ctx.notify).not.toHaveBeenCalled();
+  });
+
+  it('ideia que não existe ou já arquivada dá 409', async () => {
+    const { deps, ctx } = setup({ archive: vi.fn(async () => false) });
+    const res = await handleNewIdea({ action: 'archive_idea', id: R1, reviewer: 'Victor' }, deps, ctx);
+    expect(res.status).toBe(409);
+  });
+
+  it('só o Victor e o Felipe arquivam, e o id tem de ser uuid', async () => {
+    const { deps, ctx } = setup();
+    expect((await handleNewIdea({ action: 'archive_idea', id: R1, reviewer: 'Gaio' }, deps, ctx)).status).toBe(403);
+    expect((await handleNewIdea({ action: 'archive_idea', id: 'p1', reviewer: 'Victor' }, deps, ctx)).status).toBe(400);
+    expect(deps.archive).not.toHaveBeenCalled();
   });
 });
 

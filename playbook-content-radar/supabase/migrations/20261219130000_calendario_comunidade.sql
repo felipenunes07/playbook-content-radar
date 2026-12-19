@@ -12,11 +12,12 @@
 -- 'comunidade'. Ordem para subir: tela na Vercel, depois esta migração.
 --
 -- Para desfazer: rodar de novo o create or replace view de
--- 20261214201708_agendamento_pelo_hub.sql.
+-- 20261218220000_copy_por_rede.sql. A primeira parte é a mesma dela (copy
+-- por rede); só muda a segunda.
 
 create or replace view public.v_calendar_publications as
 select p.id, p.item_id, p.network, p.scheduled_for, p.status, p.post_url, p.error, p.created_by, p.published_at,
-       i.code, i.title, i.content_kind, left(i.caption, 280) as caption, 'hub'::text as source
+       i.code, i.title, i.content_kind, left(coalesce(p.caption, i.caption), 280) as caption, 'hub'::text as source
   from public.content_publications p
   join public.content_production_items i on i.id = p.item_id
  where p.status <> 'cancelado'

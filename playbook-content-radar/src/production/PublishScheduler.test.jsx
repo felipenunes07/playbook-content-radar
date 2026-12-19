@@ -44,6 +44,40 @@ describe('Agendar publicação', () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 
+  it('fundo de funil também agenda', () => {
+    expect(publishableKind('post_linkedin_fundo')).toBe(true);
+  });
+
+  it('nos dois, muda a copy só do Instagram e manda só a que mudou', async () => {
+    const api = fakeApi();
+    render(<PublishScheduler item={{ ...post, caption: 'Copy do post' }} api={api} currentUser="Victor" onChanged={() => {}} />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Instagram' }));
+    fireEvent.click(screen.getByRole('button', { name: /Mudar a copy/ }));
+    expect(screen.getByLabelText('Copy no LinkedIn')).toHaveValue('Copy do post');
+    fireEvent.change(screen.getByLabelText('Copy no Instagram'), { target: { value: 'Copy do post\n\nLink na bio' } });
+    fireEvent.change(screen.getByLabelText('Dia'), { target: { value: '2030-01-10' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Agendar/ }));
+    await waitFor(() => expect(api.schedulePublication).toHaveBeenCalledWith({
+      itemId: 'i1', networks: ['linkedin', 'instagram'], date: '2030-01-10', time: '11:00', reviewer: 'Victor',
+      captions: { instagram: 'Copy do post\n\nLink na bio' },
+    }));
+  });
+
+  it('copy acima do limite da rede trava o agendar e diz quanto passou', async () => {
+    render(<PublishScheduler item={{ ...post, caption: 'Copy do post' }} api={fakeApi()} currentUser="Victor" onChanged={() => {}} />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Instagram' }));
+    fireEvent.click(screen.getByRole('button', { name: /Mudar a copy/ }));
+    fireEvent.change(screen.getByLabelText('Copy no Instagram'), { target: { value: 'x'.repeat(2201) } });
+    fireEvent.change(screen.getByLabelText('Dia'), { target: { value: '2030-01-10' } });
+    expect(screen.getByText('2201 / 2200')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Agendar/ })).toBeDisabled();
+  });
+
+  it('a copy própria aparece na linha do agendado', async () => {
+    render(<PublishScheduler item={{ ...post, status: 'Agendado' }} api={fakeApi([{ ...agendado, network: 'instagram', caption: 'Copy só do Instagram' }])} currentUser="Victor" onChanged={() => {}} />);
+    expect(await screen.findByText(/Copy só do Instagram/)).toBeInTheDocument();
+  });
+
   it('sem rede ou sem dia, o botão fica travado', async () => {
     render(<PublishScheduler item={post} api={fakeApi()} currentUser="Victor" onChanged={() => {}} />);
     const agendar = await screen.findByRole('button', { name: /Agendar/ });

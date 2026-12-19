@@ -7,6 +7,7 @@ import { handleLessons, type LessonDeps, LESSONS_ACTION } from './botLessons.ts'
 import { type IdeaFeedRow, ideaRequestForBot } from './ideaRequests.ts';
 import { type ReferenceFeedRow, referenceForBot } from './contentReferences.ts';
 import { type NewIdeaFeedRow, newIdeaForBot } from './newIdeas.ts';
+import { handleMediaInbox, isMediaInboxAction, type MediaFeedRow, type MediaInboxDeps, mediaPathsForBot, mediaRequestForBot } from './mediaStudio.ts';
 import { handleYoutube, isYoutubeAction, YOUTUBE_ACTIONS, type YoutubeDeps } from './youtubeInbox.ts';
 
 export const BUCKET = 'bot-deliveries';
@@ -684,6 +685,23 @@ const VICTOR_TEXT_FIELDS = ['script', 'caption'] as const;
  * (edited_by) e o bot manda um texto igual ao de uma versão anterior, fica o
  * texto atual. Texto novo de verdade passa: o ajuste pode ter pedido isso.
  */
+/**
+ * Opções de copy de um item que já existia: a copy mais nova é a opção 1 e é a
+ * que fica no post (Felipe, 18/12/2026). "Nova" = nunca foi a copy do post
+ * (nem agora, nem numa versão antiga). Se o bot mandou uma copy nova entre as
+ * opções, ela vai primeiro; senão, a primeira nova. Sem nenhuma nova, nada muda.
+ */
+export function newestCopyFirst(options: string[], current: string | null, past: PastText[], sent: string | null) {
+  const norm = (t: string | null | undefined) => (t ?? '').trim();
+  const old = new Set([norm(current), ...past.map((p) => norm(p.caption))].filter(Boolean));
+  const fresh = options.filter((o) => !old.has(norm(o)));
+  if (!fresh.length) return { options, caption: null };
+  const lead = sent && fresh.some((o) => norm(o) === norm(sent)) ? fresh.find((o) => norm(o) === norm(sent))! : fresh[0];
+  const ordered = [lead, ...fresh.filter((o) => o !== lead), ...options.filter((o) => old.has(norm(o)))];
+  const sentOutside = !!sent && !old.has(norm(sent)) && !options.some((o) => norm(o) === norm(sent));
+  return { options: ordered, caption: sentOutside ? null : lead };
+}
+
 export function keepVictorText(before: InboxItem, item: Record<string, unknown>, past: PastText[]) {
   const kept: string[] = [];
   const out = { ...item };
@@ -829,6 +847,10 @@ export type InboxDeps = {
   referenceRequests?(since: string, targetBot: string, limit: number): Promise<ReferenceFeedRow[]>;
   /** Ideias do zero do Victor (v_new_idea_feed), do bot, depois de `since`. */
   newIdeaRequests?(since: string, targetBot: string, limit: number): Promise<NewIdeaFeedRow[]>;
+  /** Pedidos de mídia da página Mídia (v_media_request_feed), do bot, depois de `since`. */
+  mediaRequests?(since: string, targetBot: string, limit: number): Promise<MediaFeedRow[]>;
+  /** media_upload e deliver_media (página Mídia). */
+  media?: MediaInboxDeps;
   /** Itens com status Aprovado e code, menos roteiro, por data sugerida. */
   listApproved(limit: number): Promise<ApprovedItem[]>;
   /** Links assinados de leitura. Path sem link fica fora do mapa. */
@@ -1051,6 +1073,13 @@ export async function handleInbox(
       if (!deps.youtube) return fail(500, 'Radar Conteúdo YouTube não configurado');
       return await handleYoutube(bot, body as Record<string, unknown>, deps.youtube);
     }
+    // Pedido de mídia da página Mídia: o bot sobe e entrega no pedido, não no item.
+    if (body && typeof body === 'object' && !Array.isArray(body) && isMediaInboxAction((body as Record<string, unknown>).action)) {
+      if (!deps.media) return fail(500, 'Página Mídia não configurada');
+      return await handleMediaInbox(bot, body as Record<string, unknown>, deps.media, {
+        mimeExt: MIME_EXT, fileExts: FILE_EXTS, maxBytes: MAX_UPLOAD_BYTES, uploadTtl: UPLOAD_URL_TTL_SECONDS,
+      });
+    }
     if (body && typeof body === 'object' && !Array.isArray(body) && (body as Record<string, unknown>).action === LESSONS_ACTION) {
       if (!deps.lessons) return fail(500, 'Ação lessons não configurada');
       return await handleLessons(bot, body as Record<string, unknown>, deps.lessons, deps.now?.() ?? new Date());
@@ -1064,9 +1093,18 @@ export async function handleInbox(
   try {
     switch (req.action) {
       case 'upsert_item': {
-        const { caption_options: options, meta, funnel_stage: stage, ...item } = req.item;
+        const { caption_options: sentOptions, meta, funnel_stage: stage, ...item } = req.item;
         if (meta !== undefined && !deps.setMeta) return fail(501, 'meta ainda não está ligado');
         const before = await deps.findItem(item.code, item.content_kind);
+        // Refez um item que já existia: a copy nova vira a opção 1 e a copy do post.
+        let options = sentOptions;
+        if (sentOptions?.length && before && before.origin_bot === bot) {
+          const past = deps.pastTexts ? await deps.pastTexts(before.id) : [];
+          const sent = typeof (item as Record<string, unknown>).caption === 'string' ? (item as Record<string, unknown>).caption as string : null;
+          const fresh = newestCopyFirst(sentOptions, (before as Record<string, unknown>).caption as string | null ?? null, past, sent);
+          options = fresh.options;
+          if (fresh.caption) (item as Record<string, unknown>).caption = fresh.caption;
+        }
         let payload: Record<string, unknown> = item;
         let kept: string[] = [];
         const sendsText = VICTOR_TEXT_FIELDS.some((f) => typeof (item as Record<string, unknown>)[f] === 'string');
@@ -1180,19 +1218,21 @@ export async function handleInbox(
         // Pedidos a partir de roteiro, de ideia (bot Lead Magnet), referências de
         // conteúdo (Showrunner) e ideias do zero do Victor, na ordem de chegada. Cada fonte vem limitada;
         // juntas, cortadas no limite.
-        const [rows, ideaRows, refRows, newRows] = await Promise.all([
+        const [rows, ideaRows, refRows, newRows, mediaRows] = await Promise.all([
           deps.requests(req.since, bot, req.limit),
           deps.ideaRequests ? deps.ideaRequests(req.since, bot, req.limit) : Promise.resolve([] as IdeaFeedRow[]),
           deps.referenceRequests ? deps.referenceRequests(req.since, bot, req.limit) : Promise.resolve([] as ReferenceFeedRow[]),
           deps.newIdeaRequests ? deps.newIdeaRequests(req.since, bot, req.limit) : Promise.resolve([] as NewIdeaFeedRow[]),
+          deps.mediaRequests ? deps.mediaRequests(req.since, bot, req.limit) : Promise.resolve([] as MediaFeedRow[]),
         ]);
-        const videos = rows.flatMap((r) => (r.recording_path ? [r.recording_path] : []));
+        const videos = [...rows.flatMap((r) => (r.recording_path ? [r.recording_path] : [])), ...mediaPathsForBot(mediaRows)];
         const signed = videos.length ? await deps.createSignedUrls(videos, SIGNED_URL_TTL_SECONDS) : {};
         const merged = [
           ...rows.map((r) => ({ at: r.created_at, id: r.request_id, item: roteiroRequestForBot(r, signed) })),
           ...ideaRows.map((r) => ({ at: r.created_at, id: r.request_id, item: ideaRequestForBot(r) })),
           ...refRows.map((r) => ({ at: r.created_at, id: r.request_id, item: referenceForBot(r) })),
           ...newRows.map((r) => ({ at: r.created_at, id: r.request_id, item: newIdeaForBot(r) })),
+          ...mediaRows.map((r) => ({ at: r.created_at, id: r.request_id, item: mediaRequestForBot(r, signed) })),
         ].sort((a, b) => cmp(a.at, b.at) || cmp(a.id, b.id));
         const page = merged.slice(0, req.limit);
         return {
@@ -1201,7 +1241,7 @@ export async function handleInbox(
             ok: true,
             items: page.map((p) => p.item),
             next_since: page.length ? page[page.length - 1].at : req.since,
-            has_more: merged.length > req.limit || [rows, ideaRows, refRows].some((r) => r.length === req.limit),
+            has_more: merged.length > req.limit || [rows, ideaRows, refRows, newRows, mediaRows].some((r) => r.length === req.limit),
           },
         };
       }

@@ -29,6 +29,7 @@ import {
   RECORDING_BOT,
   RECORDING_KIND,
   botWebhooksFromEnv,
+  optionsAfterEdit,
 } from './productionRoom.ts';
 import { MAX_UPLOAD_BYTES, UPLOAD_URL_TTL_SECONDS } from './productionInbox.ts';
 
@@ -900,6 +901,20 @@ describe('handleRoom', () => {
     expect((await call({ action: 'set_result', id: ID, reviewer: 'Bot', conversations_opened: 1 }, fakeDeps({ setResult }))).status).toBe(403);
     const travado = fakeDeps({ setResult: vi.fn(async () => { throw Object.assign(new Error('o F01 está Aguardando Victor'), { code: '55000' }); }) });
     expect((await call({ action: 'set_result', id: ID, reviewer: 'Felipe', conversations_opened: 1 }, travado)).status).toBe(409);
+  });
+
+  it('mark_published: o Victor postou fora do hub e marca como publicado com o link', async () => {
+    const markPublished = vi.fn(async () => row({ status: 'Published', published_url: 'https://www.linkedin.com/feed/update/x' }));
+    const res = await call({ action: 'mark_published', id: ID, reviewer: 'Victor', published_url: ' https://www.linkedin.com/feed/update/x ' }, fakeDeps({ markPublished }));
+    expect(res.status).toBe(200);
+    expect(markPublished).toHaveBeenCalledWith({ id: ID, reviewer: 'Victor', published_url: 'https://www.linkedin.com/feed/update/x' });
+    expect(res.body).toMatchObject({ ok: true, status: 'Published', published_url: 'https://www.linkedin.com/feed/update/x' });
+    for (const bad of [{}, { published_url: '' }, { published_url: 'http://x' }, { published_url: 3 }]) {
+      expect((await call({ action: 'mark_published', id: ID, reviewer: 'Victor', ...bad }, fakeDeps({ markPublished }))).status).toBe(400);
+    }
+    expect((await call({ action: 'mark_published', id: ID, reviewer: 'Bot', published_url: 'https://x.com/p' }, fakeDeps({ markPublished }))).status).toBe(403);
+    const reprovado = fakeDeps({ markPublished: vi.fn(async () => { throw Object.assign(new Error('o T01 está Reprovado'), { code: '55000' }); }) });
+    expect((await call({ action: 'mark_published', id: ID, reviewer: 'Victor', published_url: 'https://x.com/p' }, reprovado)).status).toBe(409);
   });
 
   it('get: mídia que não assinou fica com signed_url null', async () => {
@@ -1778,6 +1793,29 @@ describe('andamento, linha do tempo e novidades', () => {
     expect(await returned(1, [])).toBeNull();
   });
 
+  it('list: o que o bot refez depois do ajuste sai de Aguardando Victor e vai para a aba Ajuste feito, com a contagem', async () => {
+    const A = 'aaaaaaaa-0000-4000-8000-00000000000a';
+    const B = 'bbbbbbbb-0000-4000-8000-00000000000b';
+    const post = (id: string, version: number) => row({ id, version, content_kind: 'post_linkedin', origin_bot: 'Post LinkedIn', platform: 'LinkedIn', parent_id: null, code: id === A ? 'T01' : 'T02' });
+    const items = [post(A, 2), post(B, 1)];
+    const reviews = [{ item_id: A, version: 1, decision: 'adjust', reviewer: 'Victor', created_at: '2026-12-10T16:36:00Z' }];
+    const deps = fakeDeps({
+      listItems: vi.fn(async () => items),
+      facetRows: vi.fn(async () => items.map(({ id, status, content_kind, origin_bot, platform, parent_id, version }) => ({ id, status, content_kind, origin_bot, platform, parent_id, version }))),
+      reviewItemIds: vi.fn(async (ids: string[]) => reviews.filter((r) => ids.includes(r.item_id))),
+    });
+    const queue = (await call({ action: 'list', status: 'Aguardando Victor', content_kind: 'post_linkedin' }, deps)).body as any;
+    expect(queue.items.map((i: any) => i.code)).toEqual(['T02']);
+    expect(queue.facets.counts['Aguardando Victor']).toBe(1);
+    expect(queue.facets.returned).toBe(1);
+    const back = (await call({ action: 'list', queue: 'ajuste_feito', content_kind: 'post_linkedin' }, deps)).body as any;
+    expect(back.items.map((i: any) => i.code)).toEqual(['T01']);
+    expect(back.items[0].returned).toMatchObject({ decision: 'adjust', from_version: 1 });
+    // Todos: os dois.
+    const all = (await call({ action: 'list', content_kind: 'post_linkedin' }, deps)).body as any;
+    expect(all.items).toHaveLength(2);
+  });
+
   it('news: valida since e devolve as novidades', async () => {
     const news = [{ item_id: ID, code: 'R03', content_kind: 'reels_editado', origin_bot: 'Reels Editor', title: 'R03', kind: 'nova_versao' as const, version: 2, at: '2026-12-02T10:00:00Z', detail: null }];
     const deps = fakeDeps({ news: vi.fn(async () => news) });
@@ -2312,5 +2350,22 @@ describe('post transacional do LinkedIn', () => {
     const res = await call({ action: 'review', id: LI, version: 1, decision: 'approve', comment: null, reviewer: 'Victor' }, deps);
     expect(res.body.notified).toEqual({ 'Post LinkedIn': true });
     expect(urls(deps)).toEqual([HOOKS['Post LinkedIn'].url]);
+  });
+});
+
+describe('optionsAfterEdit: a copy que ficou no post vira a opção 1', () => {
+  it('escolheu a opção 3: ela sobe', () => {
+    expect(optionsAfterEdit(['A', 'B', 'C'], 'A', 'C')).toEqual(['C', 'A', 'B']);
+  });
+  it('editou a opção que estava no post: o texto novo entra no lugar dela, em primeiro', () => {
+    expect(optionsAfterEdit(['A', 'B', 'C'], 'B', 'B editada')).toEqual(['B editada', 'A', 'C']);
+  });
+  it('editou um texto que não era opção: entra em primeiro, até 5', () => {
+    expect(optionsAfterEdit(['A', 'B', 'C', 'D', 'E'], 'X', 'Y')).toEqual(['Y', 'A', 'B', 'C', 'D']);
+  });
+  it('sem opções ou já em primeiro: nada muda', () => {
+    expect(optionsAfterEdit([], 'A', 'B')).toBeNull();
+    expect(optionsAfterEdit(null, 'A', 'B')).toBeNull();
+    expect(optionsAfterEdit(['A', 'B'], 'A', 'A')).toBeNull();
   });
 });

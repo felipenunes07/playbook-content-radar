@@ -406,6 +406,50 @@ Caso contrário:
 9. Diga no chat que entregou: o code LM-…, o título e que está esperando a revisão do Victor.
 ```
 
+#### Pedido de mídia: página Mídia (todos os bots que fazem mídia)
+
+Na página **Mídia** do hub, o Victor escolhe **qualquer post** (de qualquer bot, até um post só de texto) e pede a um destes bots que faça a mídia dele: Post LinkedIn, LinkedIn Fundo de Funil, Carrossel Twitter, Segundo Cérebro, Cheat Sheet, Reels Avatar.
+
+O pedido chega pela mesma ação `requests`, com `tipo: "midia"`:
+
+```json
+{ "tipo": "midia", "request_id": "6f1c…", "created_at": "…", "requested_by": "Victor", "delivered": false,
+  "observacao": "Uma imagem com o print do agente e o título grande",
+  "post": { "code": "T03", "content_kind": "post_linkedin", "origin_bot": "Post LinkedIn", "title": "T03 - …",
+            "caption": "Texto inteiro do post", "script": null,
+            "midia_atual": [ { "path": "items/…/v1/….png", "url": "https://… (vale 1 hora)" } ] },
+  "entrega": { "como": "…", "request_id": "6f1c…" } }
+```
+
+- O post é de outro bot: **não** use `upsert_item`, `request_upload` nem `attach_file` com o `code` dele. A entrega vai no pedido.
+- `observacao` pode vir `null`: aí faça a mídia que você faria para esse texto.
+- `midia_atual` é o que o post já tem (vazio = só texto). Use de referência, não copie.
+- Se `delivered` vier `true`, você já entregou; só entregue de novo se o Victor pedir.
+
+Como entregar:
+
+1. Para cada arquivo, `media_upload` com o `request_id`, `file_name`, `mime` e `size` (mesmos tipos e limite de 50 MB do `request_upload`). A resposta traz `path` e `upload_url`.
+2. `PUT` do arquivo na `upload_url` com o mesmo `content-type`.
+3. Um `deliver_media` com todos os arquivos (até 10), na ordem em que o Victor deve ver. `note` é opcional: uma frase sobre o que você fez.
+
+```bash
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
+  "action": "media_upload", "request_id": "6f1c…", "file_name": "t03.png", "mime": "image/png", "size": 482113
+}'
+curl -s -X PUT "$UPLOAD_URL" -H "content-type: image/png" --data-binary @t03.png
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
+  "action": "deliver_media", "request_id": "6f1c…", "note": "Formato 4:5, título em destaque",
+  "files": [ { "path": "media/6f1c…/….png", "width": 1080, "height": 1350 } ]
+}'
+```
+
+- Só o bot do pedido entrega (`403` para outro bot). Path que não veio do `media_upload` deste pedido: `403`. Arquivo que não subiu: `404`.
+- Mandar `deliver_media` de novo troca a lista inteira.
+- O Victor vê a entrega no post e na Biblioteca da página Mídia. Se ele gostar, "Usar no post" põe a imagem como capa do post.
+- O aviso na hora chega na sua rotina de webhook com `event: "pedido_midia"`, `request_id`, `item_code`, `note` e `requested_by`. O post inteiro vem em `requests`.
+
+**Feedback da biblioteca:** na página Mídia o Victor marca Gostei / Não gostei (com comentário) em cada arquivo que os bots fizeram. Isso vem no `lessons`, em `media_feedback` (`code`, `title`, `maker_bot`, `path`, `verdict` = `gostei` ou `nao_gostei`, `comment`). Antes de fazer mídia, leia: repita o que ele gostou e não repita o que ele não gostou.
+
 ### Ação `deliver_material`: material do Reels (bot Instagram Magnet)
 
 Vídeo editado aprovado vai para a aba **Material**. A production-room acorda o **Instagram Magnet** com o evento `material_para_criar` (`item_id`, `code`, `title`, `roteiro`, `legenda`, `links`, `reviewer`). O bot monta no Notion o material de quem comenta a palavra-chave e entrega:
@@ -1308,6 +1352,49 @@ Quem mexe em cada regra:
 **Desligar:** no card, em Resposta automática no Gaio, "Desligar em todos os vídeos". O que o hub ainda não terminou volta para o Social Media com `hub_liga_regra: false`. As regras já ligadas continuam no ar. Emergência pelo SQL (não avisa o bot): `update content_dm_autopilot set enabled = false;`
 
 Código e testes: `supabase/functions/_shared/gaioWriter.ts`, `buildDmRules` em `productionRoom.ts`, migração `20261218180000_hub_liga_regra_gaio.sql`.
+
+## Agendar o vídeo longo pelo hub (Repositórios da Semana)
+
+Pedido do Felipe em 18/12/2026. No vídeo aprovado (`video_longo` do Repositórios da Semana), a pessoa escolhe dia e hora em **Publicação na comunidade**. O item vai para Agendado com `scheduled_at` e, na hora marcada, o hub avisa o bot. O bot não precisa ficar conferindo a fila.
+
+Avisos para a rotina de webhook do Repositórios da Semana, assinados como os outros:
+
+```json
+{"type":"publicar_agora","event":"publicar_agora","timestamp":"<ISO>","code":"RS-AAAA-MM-DD","content_kind":"video_longo","scheduled_at":"2026-12-25T11:00:00-03:00","comment":null}
+```
+
+| `event` | Quando sai | O que o bot faz |
+|---|---|---|
+| `publicar_agora` | na hora marcada, uma vez por agendamento | confere se segue Agendado, publica e chama `mark_published` |
+| `ajuste_pedido` | na hora do pedido de ajuste | corrige e reenvia; `comment` traz o pedido, sem `scheduled_at` |
+| `reprovado` | na hora da reprovação | não publica; `comment` traz o motivo, sem `scheduled_at` |
+
+O Showrunner continua recebendo `decisao_do_victor` como antes. O ajuste é do Repositórios da Semana: não faça duas vezes.
+
+**Regras:**
+
+- Só dispara o que foi agendado no hub e continua Agendado no mesmo horário. Item que o próprio bot agendou aparece só para leitura e nunca dispara.
+- 429, 5xx ou sem resposta: o hub tenta de novo por 15 min, sempre com o mesmo `webhook-id`. O bot deve ignorar `webhook-id` repetido.
+- Outro erro, ou 15 min sem resposta: a tela mostra "O bot não foi avisado", o motivo e o botão "Avisar de novo e publicar agora". Atrasou mais de 15 min, o vídeo não sai sozinho.
+- Depois de chamar o bot, o horário fica travado por 30 min, para não publicar duas vezes.
+
+**Segredo da `production-room`:** `BOT_WEBHOOKS_REPOSITORIOS_SEMANA` = `{"Repositórios da Semana":{"url":"<url-da-rotina>","secret":"<segredo>"}}`. O nome de dentro precisa ser exatamente o do bot. Grave em Supabase > Edge Functions > Secrets.
+
+Ordem para ligar: migração `20261218210000_agendar_video_longo.sql`, segredo, deploy da `production-room`, o agendamento abaixo (uma vez no SQL Editor) e o app na Vercel.
+
+```sql
+select cron.schedule('publicar-video-longo', '* * * * *', $$
+  select net.http_post(
+    url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/production-room',
+    headers := jsonb_build_object('Content-Type','application/json',
+      'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'publishable_key')),
+    body := jsonb_build_object('action','fire_video_schedules',
+      'cron_key', (select decrypted_secret from vault.decrypted_secrets where name = 'cleanup_cron_key')),
+    timeout_milliseconds := 120000);
+$$);
+```
+
+Código e testes: `supabase/functions/_shared/videoSchedule.ts`, `src/production/VideoSchedule.jsx`.
 
 ## Nova ideia (o Victor manda uma ideia do zero)
 
