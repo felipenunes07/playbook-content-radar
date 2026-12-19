@@ -65,6 +65,7 @@ describe('biblioteca: abrir a peça, comentar e mandar para edição', () => {
     const a = api();
     const peca = await abrirPeca(a);
     expect(within(peca).getByRole('img', { name: 'C12 · Carrossel' }).getAttribute('src')).toBe('https://signed/x.png');
+    expect(within(peca).getByRole('link', { name: 'Baixar a imagem' })).toBeTruthy();
     const box = within(peca).getByLabelText('O que mudar nesta peça?');
     fireEvent.change(box, { target: { value: 'Letra maior no título' } });
     fireEvent.click(within(peca).getByRole('button', { name: /Não gostei/ }));

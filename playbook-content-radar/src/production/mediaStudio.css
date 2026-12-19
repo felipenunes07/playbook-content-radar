@@ -141,3 +141,5 @@
 .mds-piece-send{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:38px;border:0;border-radius:999px;background:#0a66c2;color:#fff;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
 .mds-piece-send:disabled{opacity:.45;cursor:not-allowed}
 @media (max-width:860px){.mds-zoom-box.has-side .mds-zoom-main{grid-template-columns:1fr}}
+.mds-item{position:relative}
+.mds-req-files li{display:grid;gap:6px;justify-items:start}

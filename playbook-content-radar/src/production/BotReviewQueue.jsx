@@ -18,6 +18,7 @@ import {
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
   returnedLabel, RETURNED_QUEUE, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, onePagerFiles, REPOS_BOT, SECOND_BRAIN_BOT, FUNNEL_STAGES, stageLabel, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, MEDIA_MAKERS, askImagesComment, askGifComment, gifComment,
 } from './botReview.js';
+import DownloadButton from './DownloadButton.jsx';
 import { BOT_REVIEWERS } from '../teamConfig.js';
 import { botAvatar } from './botAvatars.js';
 import LinkedinIcon from '../LinkedinIcon.jsx';
@@ -335,6 +336,7 @@ function Lightbox({ images, start, onClose }) {
     <div className="brq-lightbox" role="dialog" aria-modal="true" aria-label={label}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <button type="button" className="brq-lightbox-close" onClick={onClose} aria-label="Fechar imagem"><X size={20} /></button>
+      <span className="brq-lightbox-download"><DownloadButton file={img} /></span>
       {total > 1 && <button type="button" className="brq-lightbox-nav is-prev" onClick={() => setIndex(index - 1)} disabled={index === 0} aria-label="Imagem anterior"><ChevronLeft size={24} /></button>}
       <figure>
         {src ? <img src={src} alt={label} /> : <Missing />}
@@ -380,6 +382,7 @@ export function Carousel({ images }) {
                   <span className="brq-slide-zoom-hint" aria-hidden="true"><Maximize2 size={14} /></span>
                 </button>
               ) : <Missing />}
+              {src && <DownloadButton file={img} compact className="dlb-over" label={`Baixar a imagem ${i + 1}`} />}
               {img.role === 'cover' && <span className="brq-slide-tag" data-testid="cover-tag"><Check size={12} /> Capa</span>}
               {img.role === 'cover_suggestion' && <span className="brq-slide-tag is-suggestion" data-testid="cover-tag">Sugestão · escolha a capa embaixo</span>}
             </figure>
@@ -403,10 +406,12 @@ export function Carousel({ images }) {
 function VideoPlayer({ attachment, compact = false, poster = null }) {
   const src = mediaSrc(attachment);
   if (!src) return <Missing />;
-  return (
+  const video = (
     <video className={`brq-video ${compact ? 'is-compact' : ''}`} src={src} controls playsInline preload={compact ? 'none' : 'metadata'}
       poster={poster || undefined} data-testid="bot-video" />
   );
+  if (compact) return video;
+  return <div className="brq-video-wrap">{video}<DownloadButton file={attachment} /></div>;
 }
 
 function LinkEmbed({ attachment, kind, title }) {
@@ -686,7 +691,8 @@ function CoverCompare({ options, chosen, onPick, onClose, what = 'capa' }) {
             const src = mediaSrc(opt);
             const isOn = i === chosen;
             return (
-              <button type="button" key={opt.path || i} className={`brq-compare-card ${isOn ? 'is-selected' : ''}`}
+              <span key={opt.path || i} className="brq-dl-cell">
+              <button type="button" className={`brq-compare-card ${isOn ? 'is-selected' : ''}`}
                 onClick={() => onPick(opt.path)} aria-label={`Usar a opção ${i + 1} como ${what}`} aria-pressed={isOn}>
                 <span className="brq-compare-img">{src ? <img src={src} alt="" /> : <Missing label="Imagem indisponível" />}</span>
                 <span className="brq-compare-foot">
@@ -694,6 +700,8 @@ function CoverCompare({ options, chosen, onPick, onClose, what = 'capa' }) {
                   <span className="brq-compare-cta">{isOn ? <><Check size={14} /> Escolhida</> : 'Usar esta'}</span>
                 </span>
               </button>
+              {src && <DownloadButton file={opt} compact className="dlb-over" label={`Baixar a opção ${i + 1} grande`} />}
+              </span>
             );
           })}
         </div>
@@ -730,11 +738,14 @@ export function CoverPicker({ options, selected, onSelect, disabled, what = 'cap
           const src = mediaSrc(o);
           const on = i === chosen;
           return (
-            <button type="button" key={o.path || i} className={`brq-cover-thumb ${on ? 'is-chosen' : ''}`} aria-pressed={on}
-              aria-label={`Usar a opção ${i + 1} como ${what}`} onClick={() => onSelect(o.path)} disabled={disabled}>
-              {src ? <img src={src} alt="" loading="lazy" /> : <Missing label="Sem imagem" />}
-              <span className="brq-cover-num" aria-hidden="true">{on ? <Check size={12} /> : i + 1}</span>
-            </button>
+            <span key={o.path || i} className="brq-dl-cell">
+              <button type="button" className={`brq-cover-thumb ${on ? 'is-chosen' : ''}`} aria-pressed={on}
+                aria-label={`Usar a opção ${i + 1} como ${what}`} onClick={() => onSelect(o.path)} disabled={disabled}>
+                {src ? <img src={src} alt="" loading="lazy" /> : <Missing label="Sem imagem" />}
+                <span className="brq-cover-num" aria-hidden="true">{on ? <Check size={12} /> : i + 1}</span>
+              </button>
+              {src && <DownloadButton file={o} compact className="dlb-over" label={`Baixar a opção ${i + 1}`} />}
+            </span>
           );
         })}
       </div>
@@ -1251,6 +1262,7 @@ function LinkedinFeedPost({ text, media, expanded = false, label = 'Como fica no
       {zoom && image && (
         <GridModal title="GIF do post" onClose={() => setZoom(false)}>
           <img className="lfp-zoom" src={mediaSrc(image)} alt="GIF do post em tamanho grande" />
+          <div className="lfp-zoom-actions"><DownloadButton file={image} /></div>
         </GridModal>
       )}
     </section>

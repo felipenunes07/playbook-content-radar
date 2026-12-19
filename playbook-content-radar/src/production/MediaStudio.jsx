@@ -9,6 +9,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, FileText, ImagePlus, Loader2, Maximize2, Pencil, Search, Send, ThumbsDown, ThumbsUp, Video, X } from 'lucide-react';
 import { canReview, KIND_LABELS, statusLabel } from './botReview.js';
+import DownloadButton from './DownloadButton.jsx';
 import './mediaStudio.css';
 
 export const MEDIA_BOTS = ['Post LinkedIn', 'LinkedIn Fundo de Funil', 'Carrossel Twitter', 'Segundo Cérebro', 'Cheat Sheet', 'Reels Avatar'];
@@ -43,7 +44,7 @@ export function MediaThumb({ file, alt = '' }) {
 }
 
 /** A mídia em tela cheia, no tamanho real; Esc ou clique fora fecha. */
-export function MediaZoom({ file, label, onClose, children = null }) {
+export function MediaZoom({ file, label, onClose, children = null, code = '' }) {
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', onKey);
@@ -55,6 +56,7 @@ export function MediaZoom({ file, label, onClose, children = null }) {
         <div className="mds-zoom-bar">
           <strong>{label}</strong>
           <span>
+            <DownloadButton file={file} code={code} />
             {file.url && <a href={file.url} target="_blank" rel="noreferrer">Abrir o original</a>}
             <button type="button" aria-label="Fechar" onClick={onClose}><X size={18} /></button>
           </span>
@@ -143,6 +145,7 @@ function RequestRow({ request, api, currentUser, onUsed }) {
           {files.map((f) => (
             <li key={f.path}>
               <MediaThumb file={f} alt={`Mídia do ${request.target_bot}`} />
+              <DownloadButton file={f} />
               {f.kind === 'image' && (request.used_path === f.path
                 ? <span className="mds-used"><Check size={13} aria-hidden="true" /> No post</span>
                 : canReview(currentUser) && (
@@ -357,6 +360,7 @@ function Library({ api, currentUser }) {
                       <span className="mds-item-zoom" aria-hidden="true"><Maximize2 size={14} /></span>
                     </button>
                   )}
+                <DownloadButton file={e} code={e.item.code} compact className="dlb-over" label={`Baixar ${postName(e.item)}`} />
                 <div className="mds-item-body">
                   <div className="mds-item-top">
                     <span className={`mds-tag is-${e.state}`}>{STATE_LABEL[e.state]}{e.state === 'antiga' && e.version ? ` V${e.version}` : ''}</span>
@@ -374,7 +378,7 @@ function Library({ api, currentUser }) {
           </ul>
         )}
       {openEntry && (
-        <MediaZoom file={openEntry} label={postName(openEntry.item)} onClose={() => setOpen(null)}>
+        <MediaZoom file={openEntry} code={openEntry.item.code} label={postName(openEntry.item)} onClose={() => setOpen(null)}>
           <PiecePanel key={openEntry.path} entry={openEntry} api={api} currentUser={currentUser} onSaved={load} />
         </MediaZoom>
       )}
@@ -450,7 +454,7 @@ function Generate({ api, currentUser }) {
                 </div>
               </section>
               {zoom && current.thumb_url && (
-                <MediaZoom file={{ url: current.thumb_url, kind: 'image' }} label="Mídia atual do post" onClose={() => setZoom(false)} />
+                <MediaZoom file={{ url: current.thumb_url, kind: 'image' }} code={current.code} label="Mídia atual do post" onClose={() => setZoom(false)} />
               )}
               <MediaRequests key={current.id} item={current} api={api} currentUser={currentUser} bots={data.bots} startOpen />
             </>

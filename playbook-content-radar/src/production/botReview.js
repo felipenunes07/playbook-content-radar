@@ -370,8 +370,8 @@ export function feedFold(text, { lines = 3, chars = 210 } = {}) {
  */
 export function downloadHref(a, code = '') {
   const src = mediaSrc(a);
-  if (!src || !a?.signed_url || !src.includes('/storage/v1/object/sign/')) return src;
-  const file = String(a.path || '').split('/').pop() || 'arquivo';
+  if (!src || !src.includes('/storage/v1/object/sign/')) return src;
+  const file = String(a.path || src.split('?')[0]).split('/').pop() || 'arquivo';
   const name = code ? `${code}-${file}` : file;
   return `${src}${src.includes('?') ? '&' : '?'}download=${encodeURIComponent(name)}`;
 }

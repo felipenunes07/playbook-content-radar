@@ -1,0 +1,8 @@
+/* Botão Baixar de qualquer mídia (Felipe, 19/12) */
+.dlb{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border:1px solid #d5dde7;border-radius:999px;background:#fff;color:#0f172a;font-size:13px;font-weight:600;line-height:1;text-decoration:none;white-space:nowrap;cursor:pointer}
+.dlb:hover{border-color:#0a66c2;color:#0a66c2}
+.dlb:focus-visible{outline:2px solid #0a66c2;outline-offset:2px}
+.dlb.is-compact{width:30px;height:30px;padding:0;border-color:transparent;background:rgba(15,23,42,.72);color:#fff}
+.dlb.is-compact:hover{background:#0a66c2;color:#fff}
+/* Sobre a imagem: canto de cima, à direita */
+.dlb-over{position:absolute;top:8px;right:8px;z-index:2}
