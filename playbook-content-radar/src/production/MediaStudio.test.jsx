@@ -53,6 +53,66 @@ describe('página Mídia', () => {
   });
 });
 
+describe('biblioteca: abrir a peça, comentar e mandar para edição', () => {
+  const abrirPeca = async (a) => {
+    render(<MediaStudio api={a} currentUser="Victor" />);
+    fireEvent.click(await screen.findByRole('tab', { name: /Capas não escolhidas/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir a peça C12 · Carrossel' }));
+    return screen.getByRole('dialog', { name: 'C12 · Carrossel' });
+  };
+
+  it('abre a peça grande, com o comentário à vista, e salva o comentário com o voto', async () => {
+    const a = api();
+    const peca = await abrirPeca(a);
+    expect(within(peca).getByRole('img', { name: 'C12 · Carrossel' }).getAttribute('src')).toBe('https://signed/x.png');
+    const box = within(peca).getByLabelText('O que mudar nesta peça?');
+    fireEvent.change(box, { target: { value: 'Letra maior no título' } });
+    fireEvent.click(within(peca).getByRole('button', { name: /Não gostei/ }));
+    await waitFor(() => expect(a.mediaFeedback).toHaveBeenCalledWith(expect.objectContaining({ path: 'items/a/v1/x.png', verdict: 'nao_gostei', comment: 'Letra maior no título' })));
+  });
+
+  it('"Mandar para edição" pede ao bot que fez, dizendo qual peça e o que mudar', async () => {
+    const a = api();
+    const peca = await abrirPeca(a);
+    const send = within(peca).getByRole('button', { name: /Mandar para edição/ });
+    expect(send.disabled).toBe(true);
+    fireEvent.change(within(peca).getByLabelText('O que mudar nesta peça?'), { target: { value: 'Trocar o fundo para verde' } });
+    fireEvent.click(send);
+    await waitFor(() => expect(a.requestMedia).toHaveBeenCalledWith({
+      itemId: 'p2', bot: 'Carrossel Twitter', reviewer: 'Victor',
+      note: 'Edição desta peça (items/a/v1/x.png): Trocar o fundo para verde',
+    }));
+    expect((await within(peca).findByRole('status')).textContent).toMatch(/Carrossel Twitter já foi avisado/);
+  });
+});
+
+describe('gerar mídia: ver a mídia atual do post escolhido', () => {
+  const COM_IMAGEM = { ...POST, id: 'p3', code: 'SC07', title: 'A sua IA é um funcionário novo', content_kind: 'carrossel', media_count: 6, thumb_url: 'https://signed/sc07.png' };
+  const abrir = async (post) => {
+    render(<MediaStudio api={api({ mediaPosts: vi.fn(async () => ({ bots: ['Post LinkedIn'], posts: [post] })) })} currentUser="Victor" />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Gerar mídia' }));
+    fireEvent.click(within(await screen.findByRole('list', { name: 'Posts do hub' })).getByRole('button', { name: new RegExp(post.code) }));
+    return screen.getByRole('region', { name: 'Post escolhido' });
+  };
+
+  it('mostra a imagem do post grande, quantos arquivos tem, e amplia no clique', async () => {
+    const card = await abrir(COM_IMAGEM);
+    expect(within(card).getByRole('img', { name: /Mídia atual de SC07/ }).getAttribute('src')).toBe('https://signed/sc07.png');
+    expect(card.textContent).toContain('Mídia atual · 6 arquivos');
+    fireEvent.click(within(card).getByRole('button', { name: 'Ver a imagem grande' }));
+    const zoom = screen.getByRole('dialog', { name: 'Mídia atual do post' });
+    expect(within(zoom).getByRole('img').getAttribute('src')).toBe('https://signed/sc07.png');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Mídia atual do post' })).toBeNull();
+  });
+
+  it('post só de texto diz que não tem mídia, sem imagem', async () => {
+    const card = await abrir(POST);
+    expect(within(card).queryByRole('img')).toBeNull();
+    expect(card.textContent).toContain('Só texto, sem mídia ainda');
+  });
+});
+
 describe('mídia pedida, no post', () => {
   const delivered = { id: 'r1', item_id: 'p1', target_bot: 'Carrossel Twitter', note: 'imagem', bot_note: null, delivered_at: 'x', used_path: null, files: [{ path: 'media/r1/f.png', kind: 'image', url: 'https://signed/f.png' }] };
 

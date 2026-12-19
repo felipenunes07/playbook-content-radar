@@ -7,7 +7,7 @@
 // O bloco MediaRequests também aparece no detalhe do post: pedir dali e "Usar no
 // post" (a imagem vira a capa). Regras no banco: 20261218230000_pagina_midia.sql.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, FileText, ImagePlus, Loader2, Search, Send, ThumbsDown, ThumbsUp, Video } from 'lucide-react';
+import { Check, FileText, ImagePlus, Loader2, Maximize2, Pencil, Search, Send, ThumbsDown, ThumbsUp, Video, X } from 'lucide-react';
 import { canReview, KIND_LABELS, statusLabel } from './botReview.js';
 import './mediaStudio.css';
 
@@ -40,6 +40,34 @@ export function MediaThumb({ file, alt = '' }) {
     return <a className="mds-thumb is-doc" href={file.url} target="_blank" rel="noreferrer"><FileText size={22} aria-hidden="true" /> Abrir o PDF</a>;
   }
   return <img className="mds-thumb" src={file.url} alt={alt} loading="lazy" />;
+}
+
+/** A mídia em tela cheia, no tamanho real; Esc ou clique fora fecha. */
+export function MediaZoom({ file, label, onClose, children = null }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="mds-zoom" role="dialog" aria-modal="true" aria-label={label} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className={`mds-zoom-box${children ? ' has-side' : ''}`}>
+        <div className="mds-zoom-bar">
+          <strong>{label}</strong>
+          <span>
+            {file.url && <a href={file.url} target="_blank" rel="noreferrer">Abrir o original</a>}
+            <button type="button" aria-label="Fechar" onClick={onClose}><X size={18} /></button>
+          </span>
+        </div>
+        <div className="mds-zoom-main">
+          {file.kind === 'video'
+            ? <video src={file.url} controls autoPlay className="mds-zoom-media" />
+            : <img src={file.url} alt={label} className="mds-zoom-media" />}
+          {children && <aside className="mds-zoom-side">{children}</aside>}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /** Escolhe o bot, escreve o que quer (opcional) e pede. */
@@ -168,7 +196,7 @@ export function MediaRequests({ item, api, currentUser, onChanged, bots, startOp
   );
 }
 
-function Feedback({ entry, api, currentUser, onSaved }) {
+function Feedback({ entry, api, currentUser, onSaved, compact = false }) {
   const [verdict, setVerdict] = useState(entry.feedback?.verdict ?? null);
   const [comment, setComment] = useState(entry.feedback?.comment ?? '');
   const [busy, setBusy] = useState(false);
@@ -200,7 +228,7 @@ function Feedback({ entry, api, currentUser, onSaved }) {
           <ThumbsDown size={13} aria-hidden="true" /> Não gostei
         </button>
       </div>
-      {verdict && (
+      {verdict && !compact && (
         <div className="mds-fb-comment">
           <input type="text" maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Por quê? (o bot lê)" aria-label="Comentário para o bot" />
           {changed && <button type="button" className="mds-link" disabled={busy} onClick={() => save(verdict)}>Salvar</button>}
@@ -211,11 +239,78 @@ function Feedback({ entry, api, currentUser, onSaved }) {
   );
 }
 
+/**
+ * A peça aberta (Felipe, 19/12): voto, o que mudar sempre à vista, salvar como
+ * comentário para o bot aprender ou mandar para edição ao bot que fez.
+ */
+function PiecePanel({ entry, api, currentUser, onSaved }) {
+  const [verdict, setVerdict] = useState(entry.feedback?.verdict ?? null);
+  const [text, setText] = useState(entry.feedback?.comment ?? '');
+  const [bot, setBot] = useState(MEDIA_BOTS.includes(entry.maker_bot) ? entry.maker_bot : MEDIA_BOTS[0]);
+  const [busy, setBusy] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const run = async (what, fn) => {
+    setBusy(what);
+    setMsg(null);
+    try {
+      setMsg(await fn());
+      onSaved?.();
+    } catch (e) {
+      setMsg({ tone: 'error', text: errorText(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+  const vote = (v) => run('vote', async () => {
+    await api.mediaFeedback({ path: entry.path, itemId: entry.item.id, bot: entry.maker_bot, verdict: v, comment: text.trim(), reviewer: currentUser });
+    setVerdict(v);
+    return { tone: 'ok', text: text.trim() ? 'Voto e comentário salvos. O bot lê na próxima peça.' : 'Voto salvo.' };
+  });
+  const edit = () => run('edit', async () => {
+    const res = await api.requestMedia({ itemId: entry.item.id, bot, note: `Edição desta peça (${entry.path}): ${text.trim()}`, reviewer: currentUser });
+    return res.notified
+      ? { tone: 'ok', text: `Mandado para edição. O ${bot} já foi avisado; a peça nova aparece em Pedidos.` }
+      : { tone: 'warn', text: `Pedido gravado, mas o aviso ao ${bot} não chegou. Ele pega na próxima consulta.` };
+  });
+  const meta = `${entry.maker_bot ?? 'Bot'} · ${KIND_LABELS[entry.item.content_kind] ?? entry.item.content_kind}`;
+  if (!canReview(currentUser)) return <p className="mds-muted">{meta}</p>;
+  return (
+    <div className="mds-piece">
+      <div className="mds-piece-head">
+        <span className={`mds-tag is-${entry.state}`}>{STATE_LABEL[entry.state]}{entry.state === 'antiga' && entry.version ? ` V${entry.version}` : ''}</span>
+        <small>{meta}</small>
+      </div>
+      <div className="mds-fb-btns">
+        <button type="button" className={`mds-fb-btn${verdict === 'gostei' ? ' is-like' : ''}`} aria-pressed={verdict === 'gostei'} disabled={Boolean(busy)} onClick={() => vote('gostei')}>
+          <ThumbsUp size={13} aria-hidden="true" /> Gostei
+        </button>
+        <button type="button" className={`mds-fb-btn${verdict === 'nao_gostei' ? ' is-dislike' : ''}`} aria-pressed={verdict === 'nao_gostei'} disabled={Boolean(busy)} onClick={() => vote('nao_gostei')}>
+          <ThumbsDown size={13} aria-hidden="true" /> Não gostei
+        </button>
+      </div>
+      <label className="mds-piece-label" htmlFor={`mds-piece-${entry.path}`}>O que mudar nesta peça?</label>
+      <textarea id={`mds-piece-${entry.path}`} rows={5} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)}
+        placeholder="Ex.: letra maior no título, fundo verde, tirar o print do meio" />
+      <p className="mds-piece-hint">Com Gostei ou Não gostei, o comentário vai junto e o bot aprende. Para refazer esta peça, mande para edição.</p>
+      <div className="mds-piece-edit">
+        <select className="mds-select" value={bot} onChange={(e) => setBot(e.target.value)} aria-label="Quem edita">
+          {MEDIA_BOTS.map((b) => <option key={b} value={b}>{b}</option>)}
+        </select>
+        <button type="button" className="mds-piece-send" disabled={!text.trim() || Boolean(busy)} onClick={edit}>
+          {busy === 'edit' ? <Loader2 size={14} className="mds-spin" aria-hidden="true" /> : <Pencil size={14} aria-hidden="true" />} Mandar para edição
+        </button>
+      </div>
+      {msg && <p className={`mds-notice is-${msg.tone}`} role={msg.tone === 'error' ? 'alert' : 'status'}>{msg.text}</p>}
+    </div>
+  );
+}
+
 function Library({ api, currentUser }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [state, setState] = useState('all');
   const [bot, setBot] = useState('');
+  const [open, setOpen] = useState(null);
   const load = useCallback(async () => {
     try {
       setData(await api.mediaLibrary());
@@ -228,6 +323,7 @@ function Library({ api, currentUser }) {
   const entries = data?.entries ?? [];
   const makers = useMemo(() => [...new Set(entries.map((e) => e.maker_bot).filter(Boolean))].sort(), [entries]);
   const shown = entries.filter((e) => (state === 'all' || e.state === state) && (!bot || e.maker_bot === bot));
+  const openEntry = entries.find((e) => e.path === open) ?? null;
   const counts = Object.fromEntries(STATES.map((s) => [s.key, s.key === 'all' ? entries.length : entries.filter((e) => e.state === s.key).length]));
 
   if (error) return <p className="mds-notice is-error" role="alert">{error}</p>;
@@ -253,7 +349,14 @@ function Library({ api, currentUser }) {
           <ul className="mds-grid">
             {shown.map((e) => (
               <li key={e.path} className="mds-item">
-                <MediaThumb file={e} alt={postName(e.item)} />
+                {e.kind === 'document'
+                  ? <MediaThumb file={e} alt={postName(e.item)} />
+                  : (
+                    <button type="button" className="mds-item-open" aria-label={`Abrir a peça ${postName(e.item)}`} onClick={() => setOpen(e.path)}>
+                      <MediaThumb file={e} alt={postName(e.item)} />
+                      <span className="mds-item-zoom" aria-hidden="true"><Maximize2 size={14} /></span>
+                    </button>
+                  )}
                 <div className="mds-item-body">
                   <div className="mds-item-top">
                     <span className={`mds-tag is-${e.state}`}>{STATE_LABEL[e.state]}{e.state === 'antiga' && e.version ? ` V${e.version}` : ''}</span>
@@ -261,12 +364,20 @@ function Library({ api, currentUser }) {
                   </div>
                   <strong className="mds-item-title">{postName(e.item)}</strong>
                   <small className="mds-item-meta">{e.maker_bot ?? 'Bot'} · {KIND_LABELS[e.item.content_kind] ?? e.item.content_kind}</small>
-                  <Feedback entry={e} api={api} currentUser={currentUser} />
+                  <Feedback entry={e} api={api} currentUser={currentUser} compact />
+                  {canReview(currentUser) && e.kind !== 'document' && (
+                    <button type="button" className="mds-link mds-item-comment" onClick={() => setOpen(e.path)}>Comentar ou mandar para edição</button>
+                  )}
                 </div>
               </li>
             ))}
           </ul>
         )}
+      {openEntry && (
+        <MediaZoom file={openEntry} label={postName(openEntry.item)} onClose={() => setOpen(null)}>
+          <PiecePanel key={openEntry.path} entry={openEntry} api={api} currentUser={currentUser} onSaved={load} />
+        </MediaZoom>
+      )}
     </div>
   );
 }
@@ -279,6 +390,7 @@ function Generate({ api, currentUser }) {
   const [q, setQ] = useState('');
   const [onlyText, setOnlyText] = useState(false);
   const [selected, setSelected] = useState(null);
+  const [zoom, setZoom] = useState(false);
   useEffect(() => {
     let live = true;
     api.mediaPosts().then((d) => live && setData(d)).catch((e) => live && setError(errorText(e)));
@@ -321,11 +433,25 @@ function Generate({ api, currentUser }) {
         {current
           ? (
             <>
-              <div className="mds-card mds-chosen">
-                <span className="mds-eyebrow">Post escolhido</span>
-                <strong>{postName(current)}</strong>
-                {current.caption && <p>{current.caption}{current.caption.length >= 280 ? '…' : ''}</p>}
-              </div>
+              <section className={`mds-card mds-chosen${current.thumb_url ? ' has-media' : ''}`} aria-label="Post escolhido">
+                {current.thumb_url && (
+                  <button type="button" className="mds-chosen-media" aria-label="Ver a imagem grande" onClick={() => setZoom(true)}>
+                    <img src={current.thumb_url} alt={`Mídia atual de ${postName(current)}`} />
+                    <span className="mds-chosen-zoom" aria-hidden="true"><Maximize2 size={14} /></span>
+                  </button>
+                )}
+                <div className="mds-chosen-body">
+                  <span className="mds-eyebrow">Post escolhido</span>
+                  <strong>{postName(current)}</strong>
+                  <small className="mds-chosen-count">
+                    {current.media_count ? `Mídia atual · ${current.media_count} ${current.media_count === 1 ? 'arquivo' : 'arquivos'}` : 'Só texto, sem mídia ainda'}
+                  </small>
+                  {current.caption && <p>{current.caption}{current.caption.length >= 280 ? '…' : ''}</p>}
+                </div>
+              </section>
+              {zoom && current.thumb_url && (
+                <MediaZoom file={{ url: current.thumb_url, kind: 'image' }} label="Mídia atual do post" onClose={() => setZoom(false)} />
+              )}
               <MediaRequests key={current.id} item={current} api={api} currentUser={currentUser} bots={data.bots} startOpen />
             </>
           )
