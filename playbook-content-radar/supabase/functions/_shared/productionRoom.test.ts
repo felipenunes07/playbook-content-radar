@@ -917,6 +917,24 @@ describe('handleRoom', () => {
     expect((await call({ action: 'mark_published', id: ID, reviewer: 'Victor', published_url: 'https://x.com/p' }, reprovado)).status).toBe(409);
   });
 
+  it('unmark_published: desfaz o Já publiquei e devolve a etapa de volta', async () => {
+    const unmarkPublished = vi.fn(async () => row({ status: 'Aguardando Victor', published_url: null }));
+    const res = await call({ action: 'unmark_published', id: ID, reviewer: 'Victor' }, fakeDeps({ unmarkPublished }));
+    expect(res.status).toBe(200);
+    expect(unmarkPublished).toHaveBeenCalledWith({ id: ID, reviewer: 'Victor' });
+    expect(res.body).toMatchObject({ ok: true, status: 'Aguardando Victor' });
+    expect((await call({ action: 'unmark_published', id: ID, reviewer: 'Bot' }, fakeDeps({ unmarkPublished }))).status).toBe(403);
+    const peloBot = fakeDeps({ unmarkPublished: vi.fn(async () => { throw Object.assign(new Error('o T01 não foi marcado no hub'), { code: '55000' }); }) });
+    expect((await call({ action: 'unmark_published', id: ID, reviewer: 'Victor' }, peloBot)).status).toBe(409);
+  });
+
+  it('get: diz se o post foi marcado à mão (para o Desfazer)', async () => {
+    const deps = fakeDeps({ getItem: vi.fn(async () => row({ parent_id: null, status: 'Published', published_by_hand_from: 'Aguardando Victor' })) });
+    expect(((await call({ action: 'get', id: ID }, deps)).body as any).item.published_by_hand).toBe(true);
+    const bot = fakeDeps({ getItem: vi.fn(async () => row({ parent_id: null, status: 'Published' })) });
+    expect(((await call({ action: 'get', id: ID }, bot)).body as any).item.published_by_hand).toBe(false);
+  });
+
   it('get: mídia que não assinou fica com signed_url null', async () => {
     const deps = fakeDeps({
       getItem: vi.fn(async () => row({ parent_id: null, attachments: [{ kind: 'image', provider: 'storage', path: 'sumiu.png' }] })),

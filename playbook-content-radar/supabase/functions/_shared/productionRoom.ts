@@ -381,6 +381,7 @@ export type RoomRequest =
   | { action: 'cancel_publish_slot'; id: string; reviewer: string }
   | ({ action: 'set_result' } & ResultInput)
   | ({ action: 'mark_published' } & MarkPublishedInput)
+  | { action: 'unmark_published'; id: string; reviewer: string }
   | { action: 'edit_material'; id: string; reviewer: string; notion_url: string; keyword: string | null }
   | { action: 'add_edit_note'; item_id: string; version: number; at_seconds: number | null; comment: string; image_path: string | null; reviewer: string }
   | { action: 'edit_note_upload'; item_id: string; mime: string; size: number; reviewer: string }
@@ -389,7 +390,7 @@ export type RoomRequest =
   | { action: 'news'; since: string }
   | ({ action: 'edit' } & EditInput);
 
-const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'cancel_publish_slot', 'approve_dm', 'adjust_dm', 'set_dm_autopilot', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit', 'set_result', 'mark_published'];
+const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'cancel_publish_slot', 'approve_dm', 'adjust_dm', 'set_dm_autopilot', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit', 'set_result', 'mark_published', 'unmark_published'];
 const FIELDS: Record<string, string[]> = {
   list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue', 'funnel_stage'],
   get: ['id'],
@@ -418,6 +419,7 @@ const FIELDS: Record<string, string[]> = {
   edit: ['id', 'version', 'script', 'caption', 'editor'],
   set_result: ['id', 'reviewer', 'conversations_opened', 'published_url'],
   mark_published: ['id', 'reviewer', 'published_url'],
+  unmark_published: ['id', 'reviewer'],
 };
 
 /** Resultado do post, anotado depois de publicar: conversas abertas e link. */
@@ -624,6 +626,9 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     return { action, id: uuid(body.id), reviewer: reviewerOf(body), published_url: url };
   }
 
+  // Desfazer o Já publiquei: volta para a etapa de antes.
+  if (action === 'unmark_published') return { action, id: uuid(body.id), reviewer: reviewerOf(body) };
+
   // Aprovar a DM, com o texto que o Victor editou no hub se veio.
   if (action === 'approve_dm') {
     const base = { action, id: uuid(body.id), reviewer: reviewerOf(body) } as const;
@@ -777,6 +782,7 @@ export type ItemRow = {
   inspiration?: unknown[] | null;
   scheduled_at?: string | null;
   published_url?: string | null;
+  published_by_hand_from?: string | null;
   status_changed_at?: string | null;
   caption_options?: unknown[] | null;
   /** Rótulos do bot (fundo de funil): {angulo, modelo, pedido}. */
@@ -829,7 +835,7 @@ export type FacetRow = { id?: string; status: string; content_kind: string | nul
 export const LIST_COLUMNS =
   'id, code, content_kind, origin_bot, title, status, platform, version, publish_date, publish_time, scheduled_at, created_at, updated_at, parent_id, attachments, cover_path, script, caption, inspiration, funnel_stage';
 export const DETAIL_COLUMNS =
-  `${LIST_COLUMNS}, source_links, published_url, status_changed_at, caption_options, meta, conversations_opened`;
+  `${LIST_COLUMNS}, source_links, published_url, status_changed_at, caption_options, meta, conversations_opened, published_by_hand_from`;
 
 const EXCERPT_MAX = 240;
 
@@ -1355,6 +1361,8 @@ export type RoomDeps = {
   setResult?(input: ResultInput): Promise<ItemRow>;
   /** mark_published: postou fora do hub, vai para Publicado (RPC mark_content_published). */
   markPublished?(input: MarkPublishedInput): Promise<ItemRow>;
+  /** unmark_published: desfaz o Já publiquei (RPC unmark_content_published). */
+  unmarkPublished?(input: { id: string; reviewer: string }): Promise<ItemRow>;
   /** cancel_publish_slot: apaga o dia e tira de Agendado (RPC clear_publish_slot). */
   clearPublishSlot?(input: { id: string; reviewer: string }): Promise<ItemRow>;
   /** reopen_edit: vídeo editado Aprovado volta para Aguardando Victor. */
@@ -1644,6 +1652,8 @@ async function get(deps: RoomDeps, id: string): Promise<RoomResponse> {
         scheduled_at: item.scheduled_at ?? null,
         publish_time: item.publish_time ?? null,
         published_url: item.published_url ?? null,
+        // Marcado como publicado à mão no hub: dá para desfazer.
+        published_by_hand: item.status === 'Published' && Boolean(item.published_by_hand_from),
         meta: isObj(item.meta) ? item.meta : {},
         conversations_opened: typeof item.conversations_opened === 'number' ? item.conversations_opened : null,
         attachments: withSignedUrls(item.attachments, signed),
@@ -2354,6 +2364,16 @@ export async function handleRoom(input: { method: string; body: string }, deps: 
         return reviewErrorToResponse(error, 'Não consegui marcar como publicado');
       }
       return { status: 200, body: { ok: true, status: item.status, published_url: item.published_url ?? null } };
+    }
+    case 'unmark_published': {
+      if (!deps.unmarkPublished) return fail(501, 'Desfazer o publicado pelo hub ainda não está ligado');
+      let item: ItemRow;
+      try {
+        item = await deps.unmarkPublished({ id: req.id, reviewer: req.reviewer });
+      } catch (error) {
+        return reviewErrorToResponse(error, 'Não consegui desfazer');
+      }
+      return { status: 200, body: { ok: true, status: item.status } };
     }
     case 'cancel_publish_slot': {
       if (!deps.clearPublishSlot) return fail(501, 'Cancelar o agendamento pelo hub ainda não está ligado');

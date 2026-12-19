@@ -1909,6 +1909,31 @@ describe('página Transacional (post do LinkedIn)', () => {
     expect(await within(box).findByRole('status')).toHaveTextContent('Marcado como publicado');
   });
 
+  it('Desfazer: post marcado à mão por engano volta para a etapa de antes, depois de confirmar', async () => {
+    const publicado = { ...post, status: 'Published' };
+    const unmarkPublished = vi.fn(async () => ({ ok: true, status: 'Aguardando Victor' }));
+    const a = api({ unmarkPublished, markPublished: vi.fn(),
+      list: vi.fn(async () => ({ ok: true, items: [publicado], facets: { counts: { Published: 1 }, total: 1, origin_bots: [], platforms: [], content_kinds: [] } })),
+      get: vi.fn(async () => detail({ ...publicado, caption: COPY, published_url: 'https://lnkd.in/x', published_by_hand: true })) });
+    render(<BotReviewQueue api={a} currentUser="Victor" page="linkedin" />);
+    const article = await openCard('As 10 ferramentas da Playbook');
+    const box = within(article).getByRole('region', { name: 'Marcado como publicado no hub' });
+    fireEvent.click(within(box).getByRole('button', { name: 'Desfazer' }));
+    expect(unmarkPublished).not.toHaveBeenCalled();
+    fireEvent.click(within(box).getByRole('button', { name: 'Sim, desfazer' }));
+    await waitFor(() => expect(unmarkPublished).toHaveBeenCalledWith({ id: POST, reviewer: 'Victor' }));
+  });
+
+  it('Desfazer não aparece em post publicado pelo agendador ou pelo bot', async () => {
+    const publicado = { ...post, status: 'Published' };
+    const a = api({ unmarkPublished: vi.fn(), markPublished: vi.fn(),
+      list: vi.fn(async () => ({ ok: true, items: [publicado], facets: { counts: { Published: 1 }, total: 1, origin_bots: [], platforms: [], content_kinds: [] } })),
+      get: vi.fn(async () => detail({ ...publicado, caption: COPY, published_url: 'https://lnkd.in/x', published_by_hand: false })) });
+    render(<BotReviewQueue api={a} currentUser="Victor" page="linkedin" />);
+    const article = await openCard('As 10 ferramentas da Playbook');
+    expect(within(article).queryByRole('button', { name: 'Desfazer' })).not.toBeInTheDocument();
+  });
+
   it('Já publiquei: link sem https não vai; post publicado não mostra o botão', async () => {
     const markPublished = vi.fn();
     render(<BotReviewQueue api={api({ markPublished })} currentUser="Victor" page="linkedin" />);
