@@ -2074,19 +2074,34 @@ describe('página Transacional (post do LinkedIn)', () => {
     const picker = within(article).getByRole('region', { name: 'Estilo do post' });
     const shown = () => within(feed).getByRole('img', { name: 'GIF do post' });
     expect(shown()).toHaveAttribute('src', 'https://signed/post.gif');
-    expect(within(picker).queryByRole('button', { name: 'Fazer o GIF neste estilo' })).not.toBeInTheDocument();
+    expect(within(picker).queryByRole('button', { name: 'Refazer o GIF neste estilo' })).not.toBeInTheDocument();
 
     fireEvent.click(within(picker).getByRole('button', { name: 'Usar a opção 3 como estilo' }));
     expect(shown()).toHaveAttribute('src', 'https://signed/estilo3.png');
     fireEvent.click(within(picker).getByRole('button', { name: 'Usar a opção 1 como estilo' }));
     expect(shown()).toHaveAttribute('src', 'https://signed/estilo1.png');
     // olhando um estilo, dá para pedir o GIF nele
-    expect(within(picker).getByRole('button', { name: 'Fazer o GIF neste estilo' })).toBeEnabled();
+    expect(within(picker).getByRole('button', { name: 'Refazer o GIF neste estilo' })).toBeEnabled();
 
     fireEvent.click(within(picker).getByRole('button', { name: 'Ver o GIF' }));
     expect(shown()).toHaveAttribute('src', 'https://signed/post.gif');
     expect(within(picker).queryByRole('button', { name: 'Ver o GIF' })).not.toBeInTheDocument();
     expect(within(picker).getByRole('button', { name: 'Usar a opção 1 como estilo' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('com GIF já enviado, clicar num estilo mostra o estilo e o botão diz Refazer o GIF', async () => {
+    const styles = [1, 2, 3].map((n) => ({ kind: 'image', provider: 'storage', role: 'cover_option', path: `items/t03/v1/estilo${n}.png`, order: n, signed_url: `https://signed/estilo${n}.png` }));
+    const gif = { kind: 'image', provider: 'storage', path: 'items/t03/v1/anim.gif', order: 0, signed_url: 'https://signed/anim.gif' };
+    const review = vi.fn(async () => ({ ok: true, notified: { 'Post LinkedIn': true } }));
+    const get = vi.fn(async () => detail({ ...post, caption: COPY, attachments: [...styles, gif] }));
+    render(<BotReviewQueue api={api({ get, review })} currentUser="Victor" page="linkedin" />);
+    const article = await openCard('As 10 ferramentas da Playbook');
+    const feed = within(article).getByRole('region', { name: 'Como fica no LinkedIn' });
+    expect(within(feed).getAllByRole('img').some((i) => i.getAttribute('src') === 'https://signed/anim.gif')).toBe(true);
+    fireEvent.click(within(article).getByRole('button', { name: /Usar a opção 2 como/ }));
+    expect(within(feed).getAllByRole('img').some((i) => i.getAttribute('src') === 'https://signed/estilo2.png')).toBe(true);
+    fireEvent.click(within(article).getByRole('button', { name: 'Refazer o GIF neste estilo' }));
+    await waitFor(() => expect(review).toHaveBeenCalledWith(expect.objectContaining({ decision: 'adjust', comment: expect.stringContaining('Faça o GIF animado no estilo 2.') })));
   });
 
   describe('estilos: pedidos prontos e pontos na imagem', () => {
@@ -2323,10 +2338,10 @@ describe('página Fundo de funil: copy primeiro, referência como post, resultad
     const picker = within(article).getByRole('region', { name: 'Imagem do post' });
     const shown = () => within(within(article).getByRole('region', { name: 'Como fica no LinkedIn' })).getByRole('img');
     expect(shown()).toHaveAttribute('src', 'https://signed/post.gif');
-    expect(within(picker).queryByRole('button', { name: 'Fazer o GIF neste estilo' })).not.toBeInTheDocument();
+    expect(within(picker).queryByRole('button', { name: 'Refazer o GIF neste estilo' })).not.toBeInTheDocument();
     fireEvent.click(within(picker).getByRole('button', { name: /Usar a opção 1/ }));
     expect(shown()).toHaveAttribute('src', 'https://signed/img1.png');
-    expect(within(picker).getByRole('button', { name: 'Fazer o GIF neste estilo' })).toBeEnabled();
+    expect(within(picker).getByRole('button', { name: 'Refazer o GIF neste estilo' })).toBeEnabled();
     fireEvent.click(within(picker).getByRole('button', { name: 'Ver o GIF' }));
     expect(shown()).toHaveAttribute('src', 'https://signed/post.gif');
   });

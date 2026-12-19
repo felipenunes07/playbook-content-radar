@@ -1297,14 +1297,14 @@ function LinkedinCompare({ posts, onClose }) {
 
 // O que dá para pedir ao bot a partir do estilo, como os botões do LinkedIn:
 // um principal, um de contorno e um só de texto.
-function StyleActions({ styleNumber, busy, pinning, canMakeGif, canPin, canVary, onMakeGif, onTogglePin, onVary }) {
+function StyleActions({ styleNumber, busy, pinning, canMakeGif, remakeGif = false, canPin, canVary, onMakeGif, onTogglePin, onVary }) {
   if (!canMakeGif && !canPin && !canVary) return null;
   return (
     <div className="lsa">
       {canMakeGif && (
         <button type="button" className="lsa-pill is-primary" disabled={busy || !styleNumber} onClick={onMakeGif}
-          aria-label="Fazer o GIF neste estilo" title={styleNumber ? `O bot anima a opção ${styleNumber} e manda de volta` : 'Escolha uma opção primeiro'}>
-          Fazer o GIF
+          aria-label={remakeGif ? 'Refazer o GIF neste estilo' : 'Fazer o GIF neste estilo'} title={styleNumber ? `O bot anima a opção ${styleNumber} e manda de volta` : 'Escolha uma opção primeiro'}>
+          {remakeGif ? 'Refazer o GIF' : 'Fazer o GIF'}
         </button>
       )}
       {canPin && (
@@ -2803,7 +2803,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
               <CoverPicker options={options} selected={cover} onSelect={(path) => { setCover(path); setViewStyle(Boolean(path)); }} disabled={Boolean(busy)} what="imagem"
                 tools={hasGif && !showsGif ? <button type="button" className="brq-cover-link" onClick={() => setViewStyle(false)}>Ver o GIF</button> : null}>
                 {canDecide && (
-                  <StyleActions styleNumber={styleNumber} busy={Boolean(busy)} pinning={pinning} canMakeGif={!showsGif}
+                  <StyleActions styleNumber={styleNumber} busy={Boolean(busy)} pinning={pinning} canMakeGif={!showsGif} remakeGif={hasGif}
                     canPin={media.some((a) => a.kind === 'image')} canVary
                     onMakeGif={() => decide('adjust', { comment: joinComment(gifComment(styleNumber), comment, pinnedText) })}
                     onTogglePin={() => setPinning((v) => !v)}
@@ -2843,7 +2843,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             {!shownOld && (() => {
               const actions = canDecide ? (
                 <StyleActions styleNumber={styleNumber} busy={Boolean(busy)} pinning={pinning}
-                  canMakeGif={options.length > 0 && !showsGif} canPin={media.some((a) => a.kind === 'image')} canVary={options.length > 0}
+                  canMakeGif={options.length > 0 && !showsGif} remakeGif={hasGif} canPin={media.some((a) => a.kind === 'image')} canVary={options.length > 0}
                   onMakeGif={() => decide('adjust', { comment: joinComment(gifComment(styleNumber), comment, pinnedText) })}
                   onTogglePin={() => setPinning((v) => !v)}
                   onVary={() => decide('adjust', { cover: null, comment: joinComment(VARIATIONS_COMMENT, comment) })} />
