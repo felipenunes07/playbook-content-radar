@@ -30,6 +30,7 @@ import { IDEA_FEED_COLUMNS, type IdeaFeedRow } from '../_shared/ideaRequests.ts'
 import { REFERENCE_FEED_COLUMNS, type ReferenceFeedRow } from '../_shared/contentReferences.ts';
 import { NEW_IDEA_FEED_COLUMNS, type NewIdeaFeedRow } from '../_shared/newIdeas.ts';
 import type { YoutubeVoteRow } from '../_shared/youtubeInbox.ts';
+import type { LifestyleVoteRow } from '../_shared/lifestyleInbox.ts';
 
 const ITEM_COLUMNS = 'id, code, content_kind, origin_bot, version, status, updated_at, title, parent_id, attachments, edited_by, script, caption';
 
@@ -303,6 +304,24 @@ function deps(keys: Array<[string, string]>): InboxDeps {
           .limit(limit);
         if (error) throw error;
         return (data ?? []) as YoutubeVoteRow[];
+      },
+    },
+    lifestyle: {
+      async upsert(bot, idea) {
+        const { data, error } = await client.rpc('inbox_upsert_lifestyle_idea', { p_bot: bot, p_idea: idea });
+        if (error) throw error;
+        return data;
+      },
+      async votes(since, limit) {
+        const { data, error } = await client
+          .from('lifestyle_video_ideas')
+          .select('id, platform, post_url, title, author_name, format, proposed_angle, vote, vote_comment, voted_by, voted_at')
+          .not('voted_at', 'is', null)
+          .gt('voted_at', since)
+          .order('voted_at', { ascending: true })
+          .limit(limit);
+        if (error) throw error;
+        return (data ?? []) as LifestyleVoteRow[];
       },
     },
     lessons: {

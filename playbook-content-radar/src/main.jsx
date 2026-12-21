@@ -49,6 +49,7 @@ const IdeaProductionWorkspace = React.lazy(() => import('./production/IdeaProduc
 const BotReviewQueue = React.lazy(() => import('./production/BotReviewQueue.jsx'));
 const MediaStudio = React.lazy(() => import('./production/MediaStudio.jsx'));
 const YouTubeRadar = React.lazy(() => import('./youtubeRadar/YouTubeRadar.jsx'));
+const LifestyleRadar = React.lazy(() => import('./lifestyleRadar/LifestyleRadar.jsx'));
 const CollaborativeStudioModal = React.lazy(() => import('./production/CollaborativeStudioModal.jsx'));
 const TeamWorkspace = React.lazy(() => import('./teamWorkspace/TeamWorkspace.jsx'));
 const ReferencesPage = React.lazy(() => import('./references/ReferencesPage.jsx'));
@@ -1150,7 +1151,7 @@ function App({ roomApiOverride = null, initialUser = null, linkedinRefsApiOverri
 
   return (
     <div className={user
-      ? `app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${theme === 'dark' ? ' theme-dark' : ''}${view === 'bot-review' || view === 'transacional' || view === 'fundo-funil' || view === 'cheat-sheet' || view === 'repositorios' || view === 'segundo-cerebro' ? ' on-bot-review' : ''}${view === 'production' ? ' on-lead-magnet' : ''}${view === 'youtube-radar' ? ' on-youtube-radar' : ''}${view === 'creators' ? ' on-creators' : ''}`
+      ? `app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${theme === 'dark' ? ' theme-dark' : ''}${view === 'bot-review' || view === 'transacional' || view === 'fundo-funil' || view === 'cheat-sheet' || view === 'repositorios' || view === 'segundo-cerebro' ? ' on-bot-review' : ''}${view === 'production' ? ' on-lead-magnet' : ''}${view === 'youtube-radar' || view === 'lifestyle-radar' ? ' on-youtube-radar' : ''}${view === 'creators' ? ' on-creators' : ''}`
       : "app-shell-centered"}>
       {user && sidebarCollapsed && (
         <button
@@ -1391,6 +1392,11 @@ function App({ roomApiOverride = null, initialUser = null, linkedinRefsApiOverri
           {view === 'youtube-radar' && (
             <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando radar do YouTube...</div>}>
               <YouTubeRadar client={supabase} currentUser={user} />
+            </React.Suspense>
+          )}
+          {view === 'lifestyle-radar' && (
+            <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando radar lifestyle...</div>}>
+              <LifestyleRadar client={supabase} currentUser={user} />
             </React.Suspense>
           )}
           {view === 'bot-review' && (

@@ -1,0 +1,17 @@
+/* Radar Lifestyle: usa a tabela do Radar YouTube (.yt-*) e só acrescenta o que é dele. */
+.ls-page .yt-thumb { width: 56px; aspect-ratio: 4 / 5; }
+.ls-page .yt-detail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ls-net { display: grid; gap: 3px; white-space: nowrap; }
+.ls-pill { justify-self: start; padding: 2px 8px; border-radius: 99px; background: var(--yt-panel-2); color: var(--yt-ink-2); font-size: 12px; font-weight: 700; }
+.ls-pill.is-linkedin { background: #e8f2fc; color: #0a66c2; }
+.ls-pill.is-instagram { background: #fdeef5; color: #b4235f; }
+.ls-pill.is-tiktok { background: #eef1f4; color: #111827; }
+.ls-pill.is-youtube { background: #fdecea; color: #c8372b; }
+.ls-net small { color: var(--yt-muted); font-size: 11px; }
+.ls-eng { display: grid; gap: 2px; justify-items: end; }
+.ls-eng small { color: var(--yt-muted); font-size: 11px; font-weight: 500; }
+.app-shell.theme-dark .ls-pill { background: var(--yt-panel-2); color: var(--yt-ink-2); }
+@media (max-width: 760px) {
+  .ls-page .yt-detail { grid-template-columns: 1fr; }
+  .ls-eng { justify-items: start; }
+}
