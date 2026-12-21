@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Archive, ArchiveRestore, ChevronDown, MessageSquare, Search, ThumbsDown, ThumbsUp } from 'lucide-react';
 import {
-  createLifestyleRadarApi, engagement, FILTERS, FORMAT_LABELS, formatCount, formatDay, matchesSearch, PLATFORM_LABELS, SORTS,
+  createLifestyleRadarApi, engagement, FILTERS, FORMAT_LABELS, formatCount, formatDay, matchesSearch, PLATFORM_LABELS, postEmbed, SORTS,
 } from './lifestyleRadar.js';
 import '../youtubeRadar/youtubeRadar.css';
 import './lifestyleRadar.css';
@@ -35,9 +35,17 @@ function Details({ idea, onComment, onStatus }) {
     if (next !== (idea.vote_comment || null)) onComment(idea.id, next);
   };
   const archived = idea.status === 'arquivada';
+  const embed = postEmbed(idea);
+  const network = PLATFORM_LABELS[idea.platform] || idea.platform;
   return (
     <tr className="yt-detail-row">
       <td colSpan={COLUMNS}>
+        <div className="ls-detail">
+        {embed && (
+          <div className={`ls-embed${embed.tall ? ' is-tall' : ''}`}>
+            <iframe title={`Post no ${network}`} src={embed.src} loading="lazy" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
+          </div>
+        )}
         <div className="yt-detail">
           <section>
             <h3>Gancho do post</h3>
@@ -62,6 +70,7 @@ function Details({ idea, onComment, onStatus }) {
               onBlur={saveComment}
             />
           </section>
+        </div>
         </div>
         <div className="yt-detail-foot">
           <span>
@@ -180,7 +189,7 @@ export default function LifestyleRadar({ client, currentUser, api: givenApi }) {
     <section className="yt-page ls-page">
       <header className="yt-head">
         <h1>Radar Lifestyle</h1>
-        <p>Posts de lifestyle que viralizaram no LinkedIn, no Instagram e no TikTok, com a ideia de como o Victor grava a versão dele. Gostei vira pauta de vídeo; o bot aprende com os votos e os comentários.</p>
+        <p>Posts de lifestyle que viralizaram no LinkedIn, no X, no Instagram e no TikTok, com a ideia de como o Victor grava a versão dele. Gostei vira pauta de vídeo; o bot aprende com os votos e os comentários.</p>
       </header>
 
       <div className="yt-toolbar">

@@ -54,6 +54,8 @@ export type LifestyleVoteRow = {
 export type LifestyleDeps = {
   upsert(bot: string, idea: LifestyleIdea): Promise<{ id: string; result: 'created' | 'updated'; filled?: string[] }>;
   votes(since: string, limit: number): Promise<LifestyleVoteRow[]>;
+  /** Copia a miniatura para o storage do hub (link de CDN de rede social expira) e devolve o link público. */
+  storeThumb?(postKey: string, url: string): Promise<string>;
 };
 
 export type LifestyleResponse = { status: number; body: Record<string, unknown> };
@@ -201,6 +203,13 @@ export async function handleLifestyle(bot: string, body: Obj, deps: LifestyleDep
       return { status: 200, body: { ok: true, summary, votes: rows, next_since: next, has_more: rows.length === limit } };
     }
     const idea = parseIdea(body.idea);
+    if (idea.thumbnail_url && deps.storeThumb) {
+      try {
+        idea.thumbnail_url = await deps.storeThumb(idea.post_key, idea.thumbnail_url);
+      } catch (error) {
+        console.warn('lifestyle thumb', idea.post_key, String((error as Error)?.message ?? error).slice(0, 200));
+      }
+    }
     const saved = await deps.upsert(bot, idea);
     return {
       status: saved.result === 'created' ? 201 : 200,

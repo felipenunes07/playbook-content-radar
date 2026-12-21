@@ -69,6 +69,7 @@ describe('Radar Lifestyle', () => {
     render(<LifestyleRadar api={api} currentUser="Victor" />);
     fireEvent.click(await screen.findByRole('button', { name: /Detalhes de/ }));
     expect(screen.getByText('Comenta SKILLS')).toBeInTheDocument();
+    expect(screen.getByTitle('Post no Instagram')).toHaveAttribute('src', 'https://www.instagram.com/p/DgfuRVgAbt-/embed/');
     const box = screen.getByRole('textbox', { name: /Comentário sobre/ });
     fireEvent.change(box, { target: { value: 'Gravar no carro' } });
     fireEvent.blur(box);
