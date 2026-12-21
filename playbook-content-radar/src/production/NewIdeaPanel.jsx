@@ -12,6 +12,10 @@ export const NEW_IDEA_TARGETS = {
   'linkedin-fundo': { kind: 'post_linkedin_fundo', bot: 'LinkedIn Fundo de Funil', what: 'o post' },
   revisao: { kind: 'roteiro', bot: 'Showrunner', what: 'o roteiro' },
   'lead-magnet': { kind: 'lead_magnet', bot: 'Lead Magnet', what: 'o roteiro' },
+  youtube: {
+    kind: 'capa_youtube', bot: 'YouTube', what: 'as capas', label: 'Qual é o vídeo?',
+    placeholder: 'Cole o link do vídeo (YouTube, mesmo não listado, ou Google Drive) e diga do que ele fala. O YouTube faz 5 capas e 5 títulos.',
+  },
 };
 
 const formatWhen = (value) => {
@@ -297,7 +301,7 @@ export default function NewIdeaPanel({ api, currentUser, target, onOpenItem, onS
     <div className="brq-idea">
       <form className="brq-idea-card" onSubmit={submit}>
         <div className="brq-idea-head">
-          <label htmlFor="brq-idea-text" className="brq-idea-label">Qual é a ideia?</label>
+          <label htmlFor="brq-idea-text" className="brq-idea-label">{target.label || 'Qual é a ideia?'}</label>
           {draftId && (
             <span className="brq-idea-editing">
               <Pencil size={12} /> Rascunho aberto
@@ -309,7 +313,7 @@ export default function NewIdeaPanel({ api, currentUser, target, onOpenItem, onS
           id="brq-idea-text"
           rows={5}
           autoFocus
-          placeholder={`Escreva do seu jeito, ou clique em Falar. O ${target.bot} transforma em ${target.what === 'o post' ? 'post' : 'roteiro'}.`}
+          placeholder={target.placeholder || `Escreva do seu jeito, ou clique em Falar. O ${target.bot} transforma em ${target.what === 'o post' ? 'post' : 'roteiro'}.`}
           value={idea}
           onChange={(e) => { setIdea(e.target.value); setBase(e.target.value); }}
         />

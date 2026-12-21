@@ -100,6 +100,7 @@ const ids = {
   cheat: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1',
   cheat2: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd2',
   cheatOk: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd0',
+  youtube: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1',
 };
 
 const ago = (h) => new Date(Date.now() - h * 3600_000).toISOString();
@@ -247,6 +248,21 @@ function seed() {
       script: null, caption: 'Quatro perguntas antes de marcar a segunda reunião.',
       source_links: [], inspiration: [],
       attachments: [stored('items/cs00/v2/bant.png', onePagerArt('Qualificação BANT', ['Budget', 'Authority', 'Need', 'Timing']), { kind: 'image', mime: 'image/png', order: 0, width: 1240, height: 1754 })],
+    },
+    // YouTube: 5 capas e 5 títulos de um vídeo longo (capas reais do canal, para ver o tamanho certo).
+    {
+      id: ids.youtube, code: 'NI-0A1B2C3D', content_kind: 'capa_youtube', origin_bot: 'YouTube', title: 'Prospecção com IA: a estratégia nova',
+      status: 'Aguardando Victor', platform: 'YouTube', version: 1, publish_date: null, created_at: ago(0.5), updated_at: ago(0.5), parent_id: null,
+      script: null, caption: 'Prospectar é difícil, até você aprender essa estratégia.',
+      caption_options: [
+        'Prospectar é difícil, até você aprender essa estratégia.',
+        'A nova prospecção: como eu acho cliente com IA (sem tráfego pago)',
+        'Encontre clientes que precisam do seu serviço AGORA (Claude + Google Maps)',
+        'Faturei R$750k prospectando com essa estratégia',
+        'Pare de prospectar no escuro: o método que eu uso com Claude',
+      ],
+      source_links: [{ url: 'https://www.youtube.com/watch?v=kd7ZMWgGAEk', label: 'Vídeo bruto' }], inspiration: [],
+      attachments: ['kd7ZMWgGAEk', 'YFSUASAKMO8', 'kDMQ-F4p1WI', 'lobiqN1XDH8', 'uiQCkx1ePD8'].map((v, i) => stored(`items/yt01/v1/capa-${i + 1}.jpg`, `https://i.ytimg.com/vi/${v}/maxresdefault.jpg`, { kind: 'image', mime: 'image/jpeg', role: 'cover_option', order: i + 1, width: 1280, height: 720 })),
     },
     // Segundo Cérebro: um conteúdo de cada etapa, um de cada formato.
     {

@@ -12,6 +12,7 @@ export const NEW_IDEA_BOTS = {
   post_linkedin_fundo: 'LinkedIn Fundo de Funil',
   roteiro: 'Showrunner',
   lead_magnet: 'Lead Magnet',
+  capa_youtube: 'YouTube',
 } as const;
 export type NewIdeaKind = keyof typeof NEW_IDEA_BOTS;
 export const NEW_IDEA_KINDS = Object.keys(NEW_IDEA_BOTS) as NewIdeaKind[];

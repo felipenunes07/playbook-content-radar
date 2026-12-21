@@ -73,11 +73,13 @@ export const LINKEDIN_KIND = 'post_linkedin';
 export const LINKEDIN_FUNNEL_KIND = 'post_linkedin_fundo';
 /** Cheat sheet / one-pager de vendas (página Cheat sheet, daily de 14/12/2026): PDF ou imagem para baixar. */
 export const CHEAT_SHEET_KIND = 'cheat_sheet';
+/** Capas do vídeo longo do YouTube (página YouTube, 21/12/2026): 5 capas (cover_option) e 5 títulos (caption_options), em pares pela ordem. */
+export const YOUTUBE_COVER_KIND = 'capa_youtube';
 /**
  * Tipos com página própria no hub: ficam fora da Revisão dos bots e a decisão
  * vai direto ao bot dono, sem Showrunner nem Social Media.
  */
-const OWN_PAGE_KINDS: readonly (string | null | undefined)[] = [LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND];
+const OWN_PAGE_KINDS: readonly (string | null | undefined)[] = [LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, YOUTUBE_COVER_KIND];
 const hasOwnPage = (row: { content_kind: string | null }) => OWN_PAGE_KINDS.includes(row.content_kind);
 const isLinkedinPost = (row: { content_kind: string | null }) => row.content_kind === LINKEDIN_KIND || row.content_kind === LINKEDIN_FUNNEL_KIND;
 type PageRow = { content_kind: string | null; origin_bot?: string | null; status?: string };

@@ -16,7 +16,7 @@ it('reconhece só as ações da nova ideia', () => {
 
 it('cada página manda para o bot dela', () => {
   expect(NEW_IDEA_BOTS).toEqual({
-    post_linkedin: 'Post LinkedIn', post_linkedin_fundo: 'LinkedIn Fundo de Funil', roteiro: 'Showrunner', lead_magnet: 'Lead Magnet',
+    post_linkedin: 'Post LinkedIn', post_linkedin_fundo: 'LinkedIn Fundo de Funil', roteiro: 'Showrunner', lead_magnet: 'Lead Magnet', capa_youtube: 'YouTube',
   });
 });
 
