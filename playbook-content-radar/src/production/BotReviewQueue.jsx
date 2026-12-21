@@ -2380,14 +2380,12 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const [cover, setCover] = useState(null);
   // Cheat sheet com várias opções de layout: a marcada vai no comentário da decisão.
   const [sheetPick, setSheetPick] = useState(null);
-  // YouTube: o título escolhido (null = o do par da capa).
-  const [ytTitle, setYtTitle] = useState(null);
   const [shownVersion, setShownVersion] = useState(null);
   const [pins, setPins] = useState([]);
   const [pinning, setPinning] = useState(false);
   // Post com GIF e opções de estilo: abre no GIF; clicar numa opção mostra a opção.
   const [viewStyle, setViewStyle] = useState(false);
-  useEffect(() => { setViewStyle(false); setSheetPick(null); setYtTitle(null); }, [id]);
+  useEffect(() => { setViewStyle(false); setSheetPick(null); }, [id]);
   useEffect(() => { setPins([]); setPinning(false); }, [id, cover, viewStyle]);
   const [comparing, setComparing] = useState(false);
   useEffect(() => { setShownVersion(null); setComparing(false); }, [id]);
@@ -2439,7 +2437,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     try {
       const options = coverOptions(data.item.attachments);
       const chosen = 'cover' in over ? over.cover : cover;
-      const picked = sheetPickComment(data.item.attachments, sheetPick) || youtubePickComment(data.item, chosen, ytTitle);
+      const picked = sheetPickComment(data.item.attachments, sheetPick) || youtubePickComment(data.item, chosen);
       const res = await api.review(reviewPayload(data.item, decision, over.comment ?? joinComment(picked, comment, pinnedText), currentUser, options.length ? chosen : null));
       setComment('');
       setPins([]);
@@ -2979,7 +2977,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
             {versionTabs}
             {shownOld
               ? <MediaPreview attachments={shownOld.attachments} kind={item.content_kind} title={item.title} />
-              : <YoutubeCovers item={item} cover={cover} titleIndex={ytTitle} onPick={setCover} onTitle={setYtTitle} disabled={Boolean(busy) || !canDecide} />}
+              : <YoutubeCovers item={item} cover={cover} onPick={setCover} disabled={Boolean(busy) || !canDecide} />}
           </div>
           <div className="lfp-side">
             <WhatChanged diff={diff} sectionRef={diffRef} />
@@ -3456,6 +3454,13 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
         </div>
       ) : (
         <div className={`ipw-workspace${ownPage?.stacked ? ' is-stacked' : ''}`}>
+          {ownPage?.stacked ? (data.items.length > 1 && (
+            <nav className="ytq" aria-label="Vídeos">
+              {data.items.map((c) => (
+                <button type="button" key={c.id} aria-pressed={c.id === selectedId} className={c.id === selectedId ? 'is-on' : ''} onClick={() => open(c.id)}>{c.title}</button>
+              ))}
+            </nav>
+          )) : (
           <aside className="ipw-work-rail">
             <div className="ipw-rail-header">
               <div><span>Fila</span><strong>{activeLabel}</strong></div>
@@ -3470,6 +3475,7 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
               )) : emptyList}
             </div>
           </aside>
+          )}
 
           <main className="ipw-focus-area" ref={focusRef}>
             {selectedId ? (

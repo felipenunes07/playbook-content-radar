@@ -2540,10 +2540,9 @@ describe('página YouTube: 5 capas e 5 títulos do vídeo longo', () => {
     expect(within(article).getByRole('button', { name: /^Aprovar/ })).toBeDisabled();
 
     fireEvent.click(within(block).getByRole('button', { name: 'Escolher a capa 2' }));
-    fireEvent.click(within(block).getByRole('radio', { name: 'Título quatro' }));
     fireEvent.click(within(article).getByRole('button', { name: /^Aprovar/ }));
     await waitFor(() => expect(review).toHaveBeenCalledWith(expect.objectContaining({
-      id: ID, decision: 'approve', cover_path: 'items/yt/v1/capa-2.jpg', comment: 'Capa 2 com o título 4: "Título quatro"',
+      id: ID, decision: 'approve', cover_path: 'items/yt/v1/capa-2.jpg', comment: 'Capa 2 com o título 2: "Título dois"',
     })));
     expect(await screen.findByText(/Baixe a capa e copie o título/)).toBeInTheDocument();
   });
