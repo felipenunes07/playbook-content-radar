@@ -1192,7 +1192,7 @@ curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT
 
 - Obrigatórios: `post_url` e `title` (até 300; o assunto em uma linha, em português).
 - `post_url` tem que ser o **link final do post**: Instagram `/p/`, `/reel/` ou `/tv/`; LinkedIn com `activity-…`, `urn:li:activity:…`, `ugcPost` ou `share`; TikTok `/video/`; YouTube (watch, youtu.be, shorts); X `/status/`. Link curto (`lnkd.in`, `vm.tiktok.com`) e perfil dão `400`: abra o link e mande o endereço final.
-- Opcionais: `author_name` (até 200), `author_url` (https), `format` (`reel`, `video`, `carrossel`, `texto` ou `foto`), `hook`, `why_it_worked` e `proposed_angle` (até 5.000), `views`, `likes`, `comments`, `shares` (inteiros ≥ 0), `thumbnail_url` (https), `published_at` (data ISO).
+- Opcionais: `author_name` (até 200), `author_url` (https), `format` (`reel`, `video`, `carrossel`, `texto` ou `foto`), `hook`, `why_it_worked` e `proposed_angle` (até 5.000), `views`, `likes`, `comments`, `shares` (inteiros ≥ 0), `thumbnail_url` (https; a função guarda uma cópia no storage do hub, porque o link de CDN do Instagram e do TikTok expira; mande o `og:image` do post), `published_at` (data ISO). O hub mostra o post com o player oficial da rede quando o Victor abre a linha.
 - **Sem duplicar:** o mesmo post (mesma rede e mesmo id, em qualquer formato de link) atualiza a ideia que já existe: `200` com `result: "updated"`. Os números ficam com o valor mais novo; os textos vazios são preenchidos (listados em `filled`). Título, voto, comentário e status **não mudam**.
 - Erro de validação: `400` com o motivo. Chave errada: `401`.
 

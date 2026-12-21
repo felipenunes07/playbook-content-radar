@@ -60,3 +60,43 @@ export function createLifestyleRadarApi(client) {
     setStatus: (id, status) => one(table().update({ status }).eq('id', id)),
   };
 }
+
+/**
+ * Player oficial do post (o mesmo "incorporar" de cada rede, sem login), para ver
+ * o post dentro do hub. `tall`: vídeo vertical. Link que não é de post: null.
+ */
+export function postEmbed(idea) {
+  let url;
+  try {
+    url = new URL(String(idea?.post_url || ''));
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:') return null;
+  const path = url.pathname;
+  const pick = (re) => path.match(re);
+  switch (idea.platform) {
+    case 'instagram': {
+      const m = pick(/\/(?:p|reels?|tv)\/([A-Za-z0-9_-]{5,40})/);
+      return m ? { src: `https://www.instagram.com/p/${m[1]}/embed/`, tall: true } : null;
+    }
+    case 'tiktok': {
+      const m = pick(/\/video\/(\d{8,25})/);
+      return m ? { src: `https://www.tiktok.com/embed/v2/${m[1]}`, tall: true } : null;
+    }
+    case 'linkedin': {
+      const m = decodeURIComponent(path).match(/(activity|ugcPost|share)[-:](\d{15,25})/);
+      return m ? { src: `https://www.linkedin.com/embed/feed/update/urn:li:${m[1]}:${m[2]}`, tall: false } : null;
+    }
+    case 'x': {
+      const m = pick(/\/status\/(\d{5,25})/);
+      return m ? { src: `https://platform.twitter.com/embed/Tweet.html?id=${m[1]}&dnt=true`, tall: false } : null;
+    }
+    case 'youtube': {
+      const id = url.searchParams.get('v') || pick(/\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{11})/)?.[1] || (url.hostname === 'youtu.be' ? path.slice(1, 12) : null);
+      return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? { src: `https://www.youtube-nocookie.com/embed/${id}`, tall: /\/shorts\//.test(path) } : null;
+    }
+    default:
+      return null;
+  }
+}

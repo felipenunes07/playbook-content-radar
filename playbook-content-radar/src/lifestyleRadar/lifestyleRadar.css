@@ -7,6 +7,7 @@
 .ls-pill.is-instagram { background: #fdeef5; color: #b4235f; }
 .ls-pill.is-tiktok { background: #eef1f4; color: #111827; }
 .ls-pill.is-youtube { background: #fdecea; color: #c8372b; }
+.ls-pill.is-x { background: #111827; color: #fff; }
 .ls-net small { color: var(--yt-muted); font-size: 11px; }
 .ls-eng { display: grid; gap: 2px; justify-items: end; }
 .ls-eng small { color: var(--yt-muted); font-size: 11px; font-weight: 500; }
@@ -14,4 +15,13 @@
 @media (max-width: 760px) {
   .ls-page .yt-detail { grid-template-columns: 1fr; }
   .ls-eng { justify-items: start; }
+}
+.ls-detail { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 12px; align-items: start; }
+.ls-detail:not(:has(.ls-embed)) { grid-template-columns: minmax(0, 1fr); }
+.ls-embed { overflow: hidden; border: 1px solid var(--yt-line); border-radius: 10px; background: var(--yt-panel); }
+.ls-embed iframe { display: block; width: 100%; height: 520px; border: 0; }
+.ls-embed.is-tall iframe { height: 640px; }
+@media (max-width: 960px) {
+  .ls-detail { grid-template-columns: 1fr; }
+  .ls-embed { max-width: 380px; }
 }

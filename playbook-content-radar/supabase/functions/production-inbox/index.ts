@@ -323,6 +323,16 @@ function deps(keys: Array<[string, string]>): InboxDeps {
         if (error) throw error;
         return (data ?? []) as LifestyleVoteRow[];
       },
+      async storeThumb(postKey, url) {
+        const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+        const type = res.headers.get('content-type') || '';
+        if (!res.ok || !type.startsWith('image/')) throw new Error(`miniatura ${res.status} ${type}`);
+        const path = `lifestyle/${postKey.replace(':', '_')}.jpg`;
+        const photos = client.storage.from('creator-photos');
+        const { error } = await photos.upload(path, new Uint8Array(await res.arrayBuffer()), { contentType: type, upsert: true });
+        if (error) throw error;
+        return photos.getPublicUrl(path).data.publicUrl;
+      },
     },
     lessons: {
       async mediaFeedback(makerBot, since, limit) {

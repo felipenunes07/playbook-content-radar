@@ -6,7 +6,7 @@ const KEY = 'radar-lifestyle-chave-teste-0001';
 const KEYS = parseBotKeys(JSON.stringify({ [KEY]: 'Radar Lifestyle' }));
 const REEL = 'https://www.instagram.com/reel/DgfuRVgAbt-/?igsh=abc';
 
-function fakeDeps(opts: { votes?: LifestyleVoteRow[]; dbError?: { code: string; message: string } } = {}) {
+function fakeDeps(opts: { votes?: LifestyleVoteRow[]; dbError?: { code: string; message: string }; storeThumb?: LifestyleDeps['storeThumb'] } = {}) {
   const calls: Array<{ bot: string; idea: Record<string, unknown> }> = [];
   const voteQueries: Array<{ since: string; limit: number }> = [];
   const lifestyle: LifestyleDeps = {
@@ -19,6 +19,7 @@ function fakeDeps(opts: { votes?: LifestyleVoteRow[]; dbError?: { code: string; 
       voteQueries.push({ since, limit });
       return opts.votes ?? [];
     },
+    storeThumb: opts.storeThumb,
   };
   const deps = { keys: KEYS, lifestyle } as unknown as InboxDeps;
   const call = (body: unknown, key = KEY) => handleInbox({ method: 'POST', botKey: key, body: JSON.stringify(body) }, deps);
@@ -127,5 +128,25 @@ describe('lifestyle_votes', () => {
     const { call } = fakeDeps();
     const res = await call({ action: 'lifestyle_votes', since: 'semana passada' });
     expect(res.status).toBe(400);
+  });
+});
+
+describe('miniatura do post', () => {
+  const idea = { post_url: REEL, title: 'Lista de skills', thumbnail_url: 'https://cdn.instagram.com/x.jpg?oe=expira' };
+
+  it('guarda uma cópia da miniatura e grava o link da cópia (o do CDN expira)', async () => {
+    const stored: Array<[string, string]> = [];
+    const { call, calls } = fakeDeps({ storeThumb: async (key, url) => { stored.push([key, url]); return 'https://hub/storage/lifestyle/instagram_DgfuRVgAbt-.jpg'; } });
+    const res = await call({ action: 'upsert_lifestyle_idea', idea });
+    expect(res.status).toBe(201);
+    expect(stored).toEqual([['instagram:DgfuRVgAbt-', 'https://cdn.instagram.com/x.jpg?oe=expira']]);
+    expect(calls[0].idea.thumbnail_url).toBe('https://hub/storage/lifestyle/instagram_DgfuRVgAbt-.jpg');
+  });
+
+  it('se a cópia falhar, a ideia entra com o link original', async () => {
+    const { call, calls } = fakeDeps({ storeThumb: async () => { throw new Error('403'); } });
+    const res = await call({ action: 'upsert_lifestyle_idea', idea });
+    expect(res.status).toBe(201);
+    expect(calls[0].idea.thumbnail_url).toBe('https://cdn.instagram.com/x.jpg?oe=expira');
   });
 });
