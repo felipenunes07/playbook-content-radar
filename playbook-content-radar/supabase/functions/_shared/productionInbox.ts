@@ -9,6 +9,7 @@ import { type ReferenceFeedRow, referenceForBot } from './contentReferences.ts';
 import { type NewIdeaFeedRow, newIdeaForBot } from './newIdeas.ts';
 import { handleMediaInbox, isMediaInboxAction, type MediaFeedRow, type MediaInboxDeps, mediaPathsForBot, mediaRequestForBot } from './mediaStudio.ts';
 import { handleYoutube, isYoutubeAction, YOUTUBE_ACTIONS, type YoutubeDeps } from './youtubeInbox.ts';
+import { handleLifestyle, isLifestyleAction, LIFESTYLE_ACTIONS, type LifestyleDeps } from './lifestyleInbox.ts';
 
 export const BUCKET = 'bot-deliveries';
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -493,7 +494,7 @@ export function parseInboxRequest(body: unknown): InboxRequest {
   if (!isObj(body)) throw new InboxError('O corpo precisa ser um objeto JSON');
   const action = body.action;
   if (typeof action !== 'string' || !ACTIONS.includes(action)) {
-    throw new InboxError(`Ação desconhecida. Use uma destas: ${[...ACTIONS, LESSONS_ACTION, ...IDEA_ACTIONS, ...YOUTUBE_ACTIONS].join(', ')}`);
+    throw new InboxError(`Ação desconhecida. Use uma destas: ${[...ACTIONS, LESSONS_ACTION, ...IDEA_ACTIONS, ...YOUTUBE_ACTIONS, ...LIFESTYLE_ACTIONS].join(', ')}`);
   }
 
   if (action === 'upsert_item') return { action, item: parseItem(body.item) };
@@ -889,6 +890,8 @@ export type InboxDeps = {
   lessons?: LessonDeps;
   /** Radar Conteúdo YouTube (youtube_video_ideas). */
   youtube?: YoutubeDeps;
+  /** Radar Lifestyle (lifestyle_video_ideas). */
+  lifestyle?: LifestyleDeps;
   /** Relógio (testes passam um fixo). */
   now?: () => Date;
 };
@@ -1085,6 +1088,11 @@ export async function handleInbox(
     if (body && typeof body === 'object' && !Array.isArray(body) && isYoutubeAction((body as Record<string, unknown>).action)) {
       if (!deps.youtube) return fail(500, 'Radar Conteúdo YouTube não configurado');
       return await handleYoutube(bot, body as Record<string, unknown>, deps.youtube);
+    }
+    // Posts de lifestyle que viralizaram vão para lifestyle_video_ideas (Radar Lifestyle).
+    if (body && typeof body === 'object' && !Array.isArray(body) && isLifestyleAction((body as Record<string, unknown>).action)) {
+      if (!deps.lifestyle) return fail(500, 'Radar Lifestyle não configurado');
+      return await handleLifestyle(bot, body as Record<string, unknown>, deps.lifestyle);
     }
     // Pedido de mídia da página Mídia: o bot sobe e entrega no pedido, não no item.
     if (body && typeof body === 'object' && !Array.isArray(body) && isMediaInboxAction((body as Record<string, unknown>).action)) {

@@ -1161,6 +1161,59 @@ order by voted_at;
 - O app só muda `vote`, `vote_comment`, `voted_by` e `status` (`ativa` ou `arquivada`). Nada é apagado: o Victor arquiva.
 - `voted_at` é carimbado pelo banco quando o voto ou o comentário muda.
 
+## Radar Lifestyle (bot Radar Lifestyle)
+
+Post de **lifestyle** que viralizou (história pessoal, bastidor, rotina, "larguei o emprego", reel com isca de comentário, mesa de trabalho, dia a dia de fundador) vira uma **ideia de vídeo** na aba **Radar Lifestyle** (bloco Ideias, logo abaixo do Radar YouTube). Vale LinkedIn, Instagram, TikTok, YouTube e X. O Victor marca **Gostei** (vira pauta de vídeo) ou **Não gostei** e pode deixar um comentário; o bot lê os votos para aprender. Mesmo endereço (`$INBOX`) e mesmo cabeçalho `x-bot-key`; a origem (`origin_bot`) vem da chave. Tabela: `public.lifestyle_video_ideas`.
+
+- Chave do bot: arquivo `radar-lifestyle.key` na pasta de chaves (`Shared/playbook-lab/.chaves-sala-producao/`), nome `Radar Lifestyle`, no segredo `BOT_INBOX_KEYS_RADAR_LIFESTYLE`. Nunca imprima nem cole a chave.
+
+### Ação `upsert_lifestyle_idea`: manda um post (sem duplicar)
+
+```bash
+BOT_KEY="$(cat "$KEYS_DIR/radar-lifestyle.key")"
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" -d '{
+  "action": "upsert_lifestyle_idea",
+  "idea": {
+    "post_url": "https://www.instagram.com/reel/DgfuRVgAbt-/",
+    "title": "Lista das skills que ele usa, com isca de comentário",
+    "author_name": "Ben Broch",
+    "author_url": "https://www.instagram.com/brochbuilds/",
+    "format": "reel",
+    "hook": "O que aparece/é dito nos primeiros 3 segundos.",
+    "likes": 1100,
+    "comments": 301,
+    "why_it_worked": "Áudio em alta, lista salvável e comentário com palavra-chave.",
+    "proposed_angle": "Victor na mesa dele mostrando as 5 skills que usa todo dia; comenta SKILLS para receber.",
+    "published_at": "2026-12-03T12:00:00Z"
+  }
+}'
+# → 201 {"ok":true,"idea":{"id":"…","result":"created","filled":[],"platform":"instagram","post_key":"instagram:DgfuRVgAbt-"}}
+```
+
+- Obrigatórios: `post_url` e `title` (até 300; o assunto em uma linha, em português).
+- `post_url` tem que ser o **link final do post**: Instagram `/p/`, `/reel/` ou `/tv/`; LinkedIn com `activity-…`, `urn:li:activity:…`, `ugcPost` ou `share`; TikTok `/video/`; YouTube (watch, youtu.be, shorts); X `/status/`. Link curto (`lnkd.in`, `vm.tiktok.com`) e perfil dão `400`: abra o link e mande o endereço final.
+- Opcionais: `author_name` (até 200), `author_url` (https), `format` (`reel`, `video`, `carrossel`, `texto` ou `foto`), `hook`, `why_it_worked` e `proposed_angle` (até 5.000), `views`, `likes`, `comments`, `shares` (inteiros ≥ 0), `thumbnail_url` (https), `published_at` (data ISO).
+- **Sem duplicar:** o mesmo post (mesma rede e mesmo id, em qualquer formato de link) atualiza a ideia que já existe: `200` com `result: "updated"`. Os números ficam com o valor mais novo; os textos vazios são preenchidos (listados em `filled`). Título, voto, comentário e status **não mudam**.
+- Erro de validação: `400` com o motivo. Chave errada: `401`.
+
+### Ação `lifestyle_votes`: o que o Victor achou
+
+```bash
+curl -s -X POST "$INBOX" -H "Content-Type: application/json" -H "x-bot-key: $BOT_KEY" \
+  -d '{"action":"lifestyle_votes","since":"2026-12-21T00:00:00Z","limit":100}'
+# → {"ok":true,"summary":{"gostei":3,"nao_gostei":1,"so_comentario":0},
+#    "votes":[{"id":"…","platform":"instagram","post_url":"…","title":"…","author_name":"…","format":"reel",
+#              "proposed_angle":"…","vote":"gostei","vote_comment":"gravar no carro","voted_by":"Victor","voted_at":"…"}],
+#    "next_since":"…","has_more":false}
+```
+
+- Igual ao `youtube_votes`: votados ou comentados depois de `since`, do mais antigo ao mais novo, até `limit` (1 a 500). Guarde `next_since`.
+
+### Regras
+
+- O app só muda `vote`, `vote_comment`, `voted_by` e `status` (`ativa` ou `arquivada`). Nada é apagado: o Victor arquiva.
+- `voted_at` é carimbado pelo banco quando o voto ou o comentário muda.
+
 ## Segundo Cérebro (bot Segundo Cérebro)
 
 Conteúdo para vender o curso de segundo cérebro da Playbook Lab (https://cursosegundocerebro.playbooklab.com.br/), em três etapas de funil e três formatos. Um bot só para isso, no hub com o nome **Segundo Cérebro**. A revisão do Victor fica na página **Segundo Cérebro** do hub, que mostra tudo o que esse bot entregou, com a etapa em cada cartão e um filtro de etapa. A instrução do bot está em `OpenBot/Shared/playbook-lab/instrucao-segundo-cerebro.txt`; as rotinas, em `rotina-segundo-cerebro-producao.txt` e `rotina-segundo-cerebro-decisao.txt`.
@@ -1524,6 +1577,13 @@ Se a ideia não der para fazer, diga o motivo no chat e não entregue nada.
 2. Gravar o segredo `BOT_INBOX_KEYS_RADAR_CONTEUDO` = `{"<chave>":"Radar de Conteúdo"}`, com a chave do arquivo `radar-de-conteudo.key` na pasta de chaves (por arquivo: `supabase secrets set --env-file …`).
 3. Deploy de novo da `production-inbox` (ações `upsert_youtube_idea` e `youtube_votes`).
 4. Teste: um `upsert_youtube_idea` responde `201`; o mesmo envio de novo responde `200` com `result: "updated"`.
+
+### Radar Lifestyle
+
+1. Aplicar `supabase/migrations/20261221130000_radar_lifestyle.sql` (tabela `lifestyle_video_ideas` e função `inbox_upsert_lifestyle_idea`). Só aditiva; roda duas vezes sem erro.
+2. Gravar o segredo `BOT_INBOX_KEYS_RADAR_LIFESTYLE` = `{"<chave>":"Radar Lifestyle"}`, com a chave do arquivo `radar-lifestyle.key` na pasta de chaves.
+3. Deploy de novo da `production-inbox` (ações `upsert_lifestyle_idea` e `lifestyle_votes`).
+4. Teste: um `upsert_lifestyle_idea` responde `201`; o mesmo envio de novo responde `200` com `result: "updated"`.
 
 ## Ideias com o post inteiro pela Bright Data (idea-enrich)
 
