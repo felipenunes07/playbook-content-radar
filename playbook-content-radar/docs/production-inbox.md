@@ -1580,7 +1580,7 @@ Se a ideia não der para fazer, diga o motivo no chat e não entregue nada.
 
 ### Radar Lifestyle
 
-1. Aplicar `supabase/migrations/20261221120000_radar_lifestyle.sql` (tabela `lifestyle_video_ideas` e função `inbox_upsert_lifestyle_idea`). Só aditiva; roda duas vezes sem erro.
+1. Aplicar `supabase/migrations/20261221130000_radar_lifestyle.sql` (tabela `lifestyle_video_ideas` e função `inbox_upsert_lifestyle_idea`). Só aditiva; roda duas vezes sem erro.
 2. Gravar o segredo `BOT_INBOX_KEYS_RADAR_LIFESTYLE` = `{"<chave>":"Radar Lifestyle"}`, com a chave do arquivo `radar-lifestyle.key` na pasta de chaves.
 3. Deploy de novo da `production-inbox` (ações `upsert_lifestyle_idea` e `lifestyle_votes`).
 4. Teste: um `upsert_lifestyle_idea` responde `201`; o mesmo envio de novo responde `200` com `result: "updated"`.

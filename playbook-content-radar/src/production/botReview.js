@@ -12,6 +12,7 @@ export const KIND_LABELS = {
   post_linkedin: 'Post LinkedIn',
   post_linkedin_fundo: 'Post fundo de funil',
   cheat_sheet: 'Cheat sheet',
+  capa_youtube: 'Capas do YouTube',
 };
 
 /** Post transacional do LinkedIn: página própria (Transacional), decisão vai direto ao bot dono. */
@@ -33,6 +34,9 @@ export const stageLabel = (stage) => FUNNEL_STAGES.find((s) => s.key === stage)?
 export const isLinkedinKind = (kind) => kind === LINKEDIN_KIND || kind === LINKEDIN_FUNNEL_KIND;
 /** Cheat sheet / one-pager de vendas (página Cheat sheet): PDF ou imagem para baixar e postar; decisão vai direto ao bot dono. */
 export const CHEAT_SHEET_KIND = 'cheat_sheet';
+/** Capas do vídeo longo (página YouTube): o bot YouTube manda 5 capas e 5 títulos, em pares pela ordem. */
+export const YOUTUBE_KIND = 'capa_youtube';
+export const YOUTUBE_BOT = 'YouTube';
 
 export const kindLabel = (kind) => KIND_LABELS[kind] || kind || 'Conteúdo';
 
@@ -402,6 +406,22 @@ export const sheetOptions = (list) => sortMedia(list).filter((a) => a.kind === '
  * Frase que vai no comentário da decisão quando o Victor marca uma opção:
  * "Opção escolhida: C (de 5)." Uma imagem só, ou nada marcado: vazio.
  */
+/** Os pares do YouTube: capa N (cover_option na ordem) com o título N (caption_options). */
+export function youtubePairs(item) {
+  const titles = (Array.isArray(item?.caption_options) ? item.caption_options : []).filter((t) => typeof t === 'string' && t.trim());
+  return coverOptions(item?.attachments).map((cover, i) => ({ cover, title: titles[i] ?? titles[0] ?? item?.caption ?? '' }));
+}
+
+/** O que vai junto com a decisão: a capa escolhida e o título (que pode ser de outro par). */
+export function youtubePickComment(item, coverPath, titleIndex) {
+  if (item?.content_kind !== YOUTUBE_KIND) return '';
+  const pairs = youtubePairs(item);
+  const c = pairs.findIndex((p) => p.cover.path === coverPath);
+  if (c < 0) return '';
+  const t = Number.isInteger(titleIndex) && pairs[titleIndex] ? titleIndex : c;
+  return `Capa ${c + 1} com o título ${t + 1}: "${pairs[t].title.trim()}"`;
+}
+
 export function sheetPickComment(list, path) {
   const options = sheetOptions(list);
   const i = options.findIndex((a) => a.path === path);
@@ -656,6 +676,7 @@ export function nextStep(item) {
     case 'Aprovado':
       if (isLinkedinKind(item.content_kind)) return 'Pronto para agendar';
       if (item.content_kind === CHEAT_SHEET_KIND) return 'Pronto para baixar e postar';
+      if (item.content_kind === YOUTUBE_KIND) return 'Pronto para subir no YouTube';
       return item.content_kind === 'roteiro' ? null : 'Esperando o Social Media agendar';
     case 'Agendado': return 'Esperando publicar';
     default: return null;
@@ -672,11 +693,12 @@ export function decisionToast(decision, item, when = new Date(), notified = null
   const at = hourOf(when);
   const now = (who) => notified?.[who] === true;
   // Bot que recebe a decisão direto, sem passar pelo Showrunner.
-  if (isLinkedinKind(item.content_kind) || item.content_kind === CHEAT_SHEET_KIND || bot === SECOND_BRAIN_BOT) {
+  if (isLinkedinKind(item.content_kind) || item.content_kind === CHEAT_SHEET_KIND || item.content_kind === YOUTUBE_KIND || bot === SECOND_BRAIN_BOT) {
     if (decision === 'approve' && item.content_kind === 'roteiro') {
       return `${code}Roteiro aprovado às ${at}. Saiu desta página e foi para a Gravação, na página Instagram.`;
     }
     if (decision === 'approve') {
+      if (item.content_kind === YOUTUBE_KIND) return `${code}Aprovado às ${at}. Baixe a capa e copie o título aqui mesmo para subir no YouTube.`;
       return item.content_kind === CHEAT_SHEET_KIND
         ? `${code}Aprovado às ${at}. Baixe o arquivo aqui mesmo para postar ou mandar como lead magnet.`
         : `${code}Aprovado às ${at}. Agende em Publicação, ao lado do post: escolha a rede, o dia e a hora.`;

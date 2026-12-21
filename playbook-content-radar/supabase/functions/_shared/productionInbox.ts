@@ -29,7 +29,7 @@ export const SECOND_BRAIN_BOT = 'Segundo Cérebro';
 /** Etapas do funil que o bot pode marcar no item (coluna funnel_stage). */
 export const FUNNEL_STAGES = ['topo', 'meio', 'fundo'] as const;
 export type FunnelStage = typeof FUNNEL_STAGES[number];
-export const CONTENT_KINDS = ['roteiro', 'reels_editado', 'reels_avatar', 'carrossel', 'post_tweet', 'video_longo', 'post_linkedin', 'post_linkedin_fundo', 'cheat_sheet'] as const;
+export const CONTENT_KINDS = ['roteiro', 'reels_editado', 'reels_avatar', 'carrossel', 'post_tweet', 'video_longo', 'post_linkedin', 'post_linkedin_fundo', 'cheat_sheet', 'capa_youtube'] as const;
 export type ContentKind = typeof CONTENT_KINDS[number];
 
 export const MIME_EXT: Record<string, string> = {

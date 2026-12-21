@@ -2323,6 +2323,35 @@ describe('post transacional do LinkedIn', () => {
     });
   });
 
+  describe('capas do YouTube: página própria, a decisão vai só para o bot YouTube', () => {
+    const capa = (over: Partial<ItemRow> = {}) => post({ id: CHILD, code: 'NI-0A1B2C3D', content_kind: 'capa_youtube', origin_bot: 'YouTube', platform: 'YouTube', title: 'Claude Cowork para vendas', ...over });
+
+    it('a página YouTube vê só as capas; Transacional e Revisão dos bots não veem', async () => {
+      const deps = () => fakeDeps({
+        listItems: vi.fn(async () => [reels, post(), capa()]),
+        facetRows: vi.fn(async () => [facet(reels), facet(post()), facet(capa())]),
+      });
+      const codes = async (body: Record<string, unknown>) => {
+        const res = await call({ action: 'list', ...body }, deps());
+        return { codes: (res.body.items as any[]).map((i) => i.code), total: (res.body.facets as any).total };
+      };
+      expect(await codes({ content_kind: 'capa_youtube' })).toEqual({ codes: ['NI-0A1B2C3D'], total: 1 });
+      expect(await codes({ content_kind: 'post_linkedin' })).toEqual({ codes: ['T01'], total: 1 });
+      expect(await codes({})).toEqual({ codes: ['R03'], total: 1 });
+    });
+
+    it('aprovar acorda só o YouTube, com a capa escolhida', async () => {
+      const hooks = { ...HOOKS, YouTube: { url: 'https://bots.example/rotinas/youtube', secret: 'whsec_' + btoa('segredo-do-bot-youtube-0001') } };
+      const deps = fakeDeps({ webhooks: hooks, reviewItem: vi.fn(async () => capa({ status: 'Aprovado', cover_path: 'items/x/v1/capa-3.jpg' })) });
+      const res = await call({ action: 'review', id: CHILD, version: 1, decision: 'approve', reviewer: 'Victor', comment: 'Capa 3 com o título 3' }, deps);
+      expect(res.status).toBe(200);
+      expect(urls(deps)).toEqual(['https://bots.example/rotinas/youtube']);
+      expect(res.body.notified).toEqual({ YouTube: true });
+      const body = JSON.parse((deps.postWebhook as any).mock.calls[0][1].body);
+      expect(body).toMatchObject({ event: 'decisao_do_victor', code: 'NI-0A1B2C3D', content_kind: 'capa_youtube', decision: 'approve', comment: 'Capa 3 com o título 3' });
+    });
+  });
+
   it('Repositórios da Semana tem página própria: a Revisão dos bots não vê nem conta o vídeo dele', async () => {
     const rs = row({ id: CHILD, code: 'RS-2026-12-09', content_kind: 'video_longo', origin_bot: 'Repositórios da Semana', platform: 'YouTube', parent_id: null, title: 'Repositórios da Semana #02' });
     const deps = () => fakeDeps({

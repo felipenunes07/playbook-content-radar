@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, AlignLeft, ArrowRightCircle, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, ClipboardList, Clock3,
   ExternalLink, FileText, GitCompare, History, Hourglass, Image as ImageIcon, Images, Layers, LayoutGrid, Link2, List, Loader2, PenLine, PlayCircle,
-  Bell, BellRing, Bookmark, Bot, Copy, Download, Globe2, MessageSquare, Repeat2, ThumbsUp, Gift, Hand, Maximize2, Plus, MapPin, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, User, X, XCircle,
+  Bell, BellRing, Bookmark, Bot, Copy, Download, Globe2, MessageSquare, Repeat2, ThumbsUp, Gift, Hand, Maximize2, Plus, MapPin, Paperclip, RefreshCw, RotateCcw, Save, Scissors, Send, Trash2, Sparkles, Upload, User, X, XCircle, MonitorPlay,
 } from 'lucide-react';
 import './ideaProduction.css';
 import './botReviewQueue.css';
@@ -16,7 +16,7 @@ import {
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, tabLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
-  returnedLabel, RETURNED_QUEUE, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, onePagerFiles, optionLetter, sheetOptions, sheetPickComment, REPOS_BOT, SECOND_BRAIN_BOT, FUNNEL_STAGES, stageLabel, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, MEDIA_MAKERS, askImagesComment, askGifComment, gifComment,
+  returnedLabel, RETURNED_QUEUE, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, YOUTUBE_KIND, youtubePickComment, onePagerFiles, optionLetter, sheetOptions, sheetPickComment, REPOS_BOT, SECOND_BRAIN_BOT, FUNNEL_STAGES, stageLabel, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, MEDIA_MAKERS, askImagesComment, askGifComment, gifComment,
 } from './botReview.js';
 import DownloadButton from './DownloadButton.jsx';
 import { BOT_REVIEWERS } from '../teamConfig.js';
@@ -24,6 +24,7 @@ import { botAvatar } from './botAvatars.js';
 import LinkedinIcon from '../LinkedinIcon.jsx';
 import LinkedinReferences from './LinkedinReferences.jsx';
 import NewIdeaPanel, { NEW_IDEA_TARGETS, useIdeaSavedCount } from './NewIdeaPanel.jsx';
+import YoutubeCovers from './YoutubeCovers.jsx';
 import PublishScheduler, { publishableKind } from './PublishScheduler.jsx';
 import MarkPublished, { canMarkPublished } from './MarkPublished.jsx';
 import { MediaRequests } from './MediaStudio.jsx';
@@ -40,6 +41,7 @@ const KIND_ICON = {
   post_linkedin: LinkedinIcon,
   post_linkedin_fundo: LinkedinIcon,
   cheat_sheet: ClipboardList,
+  capa_youtube: MonitorPlay,
 };
 
 const STATUS_ICON = {
@@ -1276,7 +1278,7 @@ function LinkList({ title, items, render }) {
 }
 
 // Carrossel e post tweet não têm roteiro, só legenda.
-const NO_SCRIPT_KINDS = ['carrossel', 'post_tweet', LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND];
+const NO_SCRIPT_KINDS = ['carrossel', 'post_tweet', LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, YOUTUBE_KIND];
 
 // Post do LinkedIn: a prévia como o post aparece no feed (foto, nome, a copy
 // cortada no "…mais" do LinkedIn e o GIF), para o Victor julgar o gancho como
@@ -1672,6 +1674,8 @@ function TextBlocks({ item, currentUser, draft, setDraft, saving, notice, onStar
       ? { key: 'caption', label: 'Copy do post', icon: AlignLeft, empty: 'O bot não mandou a copy.' }
       : item.content_kind === CHEAT_SHEET_KIND
         ? { key: 'caption', label: 'Texto do post', icon: AlignLeft, empty: 'Sem texto ainda.' }
+      : item.content_kind === YOUTUBE_KIND
+        ? { key: 'caption', label: 'Título', icon: AlignLeft, empty: 'Sem título ainda.' }
         : { key: 'caption', label: 'Legenda', icon: AlignLeft, empty: 'Sem legenda ainda.' },
   ].filter((f) => !(f.key === 'script' && noScript));
   const shown = all.filter((f) => item[f.key] || (!blocked && (f.key === 'caption' ? item.content_kind !== 'roteiro' : true)));
@@ -2433,7 +2437,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
     try {
       const options = coverOptions(data.item.attachments);
       const chosen = 'cover' in over ? over.cover : cover;
-      const picked = sheetPickComment(data.item.attachments, sheetPick);
+      const picked = sheetPickComment(data.item.attachments, sheetPick) || youtubePickComment(data.item, chosen);
       const res = await api.review(reviewPayload(data.item, decision, over.comment ?? joinComment(picked, comment, pinnedText), currentUser, options.length ? chosen : null));
       setComment('');
       setPins([]);
@@ -2701,6 +2705,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const isLinkedin = isLinkedinKind(item?.content_kind);
   const isFunnel = item?.content_kind === LINKEDIN_FUNNEL_KIND;
   const isCheatSheet = item?.content_kind === CHEAT_SHEET_KIND;
+  const isYoutube = item?.content_kind === YOUTUBE_KIND;
   // Agendar pelo hub no Zernio (sem bot) depois de aprovado.
   const scheduler = item && api.schedulePublication && publishableKind(item.content_kind) && ['Aprovado', 'Agendado', 'Published'].includes(item.status)
     ? <PublishScheduler key={`${item.id}-${item.status}`} item={item} api={api} currentUser={currentUser} onChanged={() => { load(); onChanged(); }} />
@@ -2966,7 +2971,25 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
           </div>
         </div>
       )}
-      {item && !isLinkedin && !isCheatSheet && (
+      {item && isYoutube && (
+        <div className="lfp-grid is-youtube">
+          <div className="lfp-col">
+            {versionTabs}
+            {shownOld
+              ? <MediaPreview attachments={shownOld.attachments} kind={item.content_kind} title={item.title} />
+              : <YoutubeCovers item={item} cover={cover} onPick={setCover} disabled={Boolean(busy) || !canDecide} />}
+          </div>
+          <div className="lfp-side">
+            <WhatChanged diff={diff} sectionRef={diffRef} />
+            <LinkList title="Vídeo" items={item.source_links} render={(l, i) => {
+              const href = safeHref(l?.url);
+              return <li key={i}>{href ? <a className="ipw-inline-link" href={href} target="_blank" rel="noreferrer noopener">{l.label || hostLabel(href)} <ExternalLink size={12} /></a> : <span>{l?.label || 'link inválido'}</span>}<small>{href && hostLabel(href)}</small></li>;
+            }} />
+            <Timeline events={data.timeline} item={item} />
+          </div>
+        </div>
+      )}
+      {item && !isLinkedin && !isCheatSheet && !isYoutube && (
         <div className={`ipw-editorial-grid ${hasMedia ? '' : 'is-text-only'}`}>
           {hasMedia && (
             <section className="ipw-original-pane" aria-label="Prévia">
@@ -3134,6 +3157,11 @@ const PAGES = {
     linkedin: false, wide: true, scope: { origin_bot: REPOS_BOT }, eyebrow: 'Comunidade', title: 'Repositórios da Semana',
     one: 'vídeo aguarda', many: 'vídeos aguardam', lead: 'O bot publica na comunidade toda sexta.',
     emptyTitle: 'Nenhum vídeo aqui', empty: 'Quando o bot entregar o vídeo da semana, aparece aqui.',
+  },
+  youtube: {
+    linkedin: false, reviewOnly: true, stacked: true, scope: { content_kind: YOUTUBE_KIND }, eyebrow: 'Canal do Victor', title: 'YouTube',
+    one: 'vídeo aguarda', many: 'vídeos aguardam', lead: 'Cole o link do vídeo em Nova ideia: o bot faz 5 capas e 5 títulos. A aprovada você baixa aqui mesmo.',
+    emptyTitle: 'Nenhuma capa aqui', empty: 'Mande o link de um vídeo em Nova ideia e as capas aparecem aqui.',
   },
   'segundo-cerebro': {
     linkedin: false, stages: true, scope: { origin_bot: SECOND_BRAIN_BOT }, eyebrow: 'Curso Segundo Cérebro', title: 'Segundo Cérebro',
@@ -3425,7 +3453,14 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
           )}
         </div>
       ) : (
-        <div className="ipw-workspace">
+        <div className={`ipw-workspace${ownPage?.stacked ? ' is-stacked' : ''}`}>
+          {ownPage?.stacked ? (data.items.length > 1 && (
+            <nav className="ytq" aria-label="Vídeos">
+              {data.items.map((c) => (
+                <button type="button" key={c.id} aria-pressed={c.id === selectedId} className={c.id === selectedId ? 'is-on' : ''} onClick={() => open(c.id)}>{c.title}</button>
+              ))}
+            </nav>
+          )) : (
           <aside className="ipw-work-rail">
             <div className="ipw-rail-header">
               <div><span>Fila</span><strong>{activeLabel}</strong></div>
@@ -3440,6 +3475,7 @@ export default function BotReviewQueue({ api, currentUser, focusId = null, page 
               )) : emptyList}
             </div>
           </aside>
+          )}
 
           <main className="ipw-focus-area" ref={focusRef}>
             {selectedId ? (
