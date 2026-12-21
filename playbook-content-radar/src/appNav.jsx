@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import {
   BarChart3, Calendar, Camera, ChevronDown, CirclePlay, ClipboardList, Download, FileText, FolderGit2, KanbanSquare, ListTodo,
-  Brain, Handshake, Images, Magnet, Megaphone, Plus, RotateCcw, Target, ThumbsUp, TrendingUp, Users, Zap,
+  Brain, Handshake, Images, Magnet, Megaphone, Plus, RotateCcw, Target, ThumbsUp, TrendingUp, Users, MonitorPlay, Zap,
 } from 'lucide-react';
 import LinkedinIcon from './LinkedinIcon.jsx';
 
@@ -37,6 +37,7 @@ export const NAV_SECTIONS = [
       { view: 'cheat-sheet', label: 'Cheat sheet', short: 'Cheat sheet', icon: ClipboardList },
       { view: 'repositorios', label: 'Repositórios da Semana', short: 'Repositórios', icon: FolderGit2 },
       { view: 'segundo-cerebro', label: 'Segundo Cérebro', short: '2º Cérebro', icon: Brain },
+      { view: 'youtube', label: 'YouTube', short: 'YouTube', icon: MonitorPlay },
     ],
   },
   {

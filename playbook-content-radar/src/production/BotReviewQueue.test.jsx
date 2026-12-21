@@ -2507,3 +2507,43 @@ describe('página Cheat sheet: one-pager de vendas para imprimir e rabiscar', ()
     });
   });
 });
+
+describe('página YouTube: 5 capas e 5 títulos do vídeo longo', () => {
+  const ID = '99999999-9999-4999-8999-999999999999';
+  const signed = (p) => `https://x.supabase.co/storage/v1/object/sign/bot-deliveries/${p}?token=t`;
+  const capa = card({
+    id: ID, code: 'NI-0A1B2C3D', content_kind: 'capa_youtube', origin_bot: 'YouTube', title: 'Claude Cowork para vendas',
+    platform: 'YouTube', version: 1, media_kind: 'image', media_count: 0, cover_url: null, review_count: 0,
+  });
+  const COVERS = [1, 2, 3, 4, 5].map((n) => ({ kind: 'image', provider: 'storage', role: 'cover_option', path: `items/yt/v1/capa-${n}.jpg`, order: n, width: 1280, height: 720, signed_url: signed(`items/yt/v1/capa-${n}.jpg`) }));
+  const TITLES = ['Claude Cowork ACABOU com o trabalho manual em vendas', 'Título dois', 'Título três', 'Título quatro', 'Título cinco'];
+  const api = (over = {}) => fakeApi({
+    list: vi.fn(async () => ({ ok: true, items: [capa], facets: { counts: { 'Aguardando Victor': 1 }, total: 1, origin_bots: ['YouTube'], platforms: ['YouTube'], content_kinds: ['capa_youtube'] } })),
+    get: vi.fn(async () => detail({ ...capa, caption: TITLES[0], caption_options: TITLES, attachments: COVERS, source_links: [{ url: 'https://youtu.be/QWpNXBMeG00', label: 'Vídeo' }] })),
+    ...over,
+  });
+
+  it('pede só as capas do YouTube', async () => {
+    const a = api();
+    render(<BotReviewQueue api={a} currentUser="Victor" page="youtube" />);
+    expect(await screen.findByRole('heading', { name: 'YouTube' })).toBeInTheDocument();
+    await waitFor(() => expect(a.list).toHaveBeenCalledWith({ status: 'Aguardando Victor', content_kind: 'capa_youtube' }));
+  });
+
+  it('mostra as 5 capas com os títulos e só aprova depois de escolher', async () => {
+    const review = vi.fn(async () => ({ ok: true, item: { ...capa, status: 'Aprovado' }, notified: { YouTube: true } }));
+    render(<BotReviewQueue api={api({ review })} currentUser="Victor" page="youtube" />);
+    const article = await openCard('Claude Cowork para vendas');
+    const block = within(article).getByRole('region', { name: 'Capas e títulos' });
+    expect(within(block).getAllByRole('button', { name: /Escolher a capa/ })).toHaveLength(5);
+    expect(within(block).getByText(TITLES[0])).toBeInTheDocument();
+    expect(within(article).getByRole('button', { name: /^Aprovar/ })).toBeDisabled();
+
+    fireEvent.click(within(block).getByRole('button', { name: 'Escolher a capa 2' }));
+    fireEvent.click(within(article).getByRole('button', { name: /^Aprovar/ }));
+    await waitFor(() => expect(review).toHaveBeenCalledWith(expect.objectContaining({
+      id: ID, decision: 'approve', cover_path: 'items/yt/v1/capa-2.jpg', comment: 'Capa 2 com o título 2: "Título dois"',
+    })));
+    expect(await screen.findByText(/Baixe a capa e copie o título/)).toBeInTheDocument();
+  });
+});

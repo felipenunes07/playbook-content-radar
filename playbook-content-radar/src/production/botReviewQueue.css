@@ -1159,3 +1159,11 @@
 .idea-production-workspace.brq .brq-video-wrap{display:grid;gap:8px;justify-items:start}
 .idea-production-workspace.brq .lfp-zoom-actions{display:flex;justify-content:center;margin-top:10px}
 .brq-lightbox-download{position:absolute;top:23px;right:72px;z-index:3}
+/* YouTube: só as capas, como o início do YouTube. Sem caixa cinza; vídeo e histórico embaixo. */
+.idea-production-workspace.brq .lfp-grid.is-youtube{grid-template-columns:minmax(0,1fr);padding:24px 28px 28px;gap:28px}
+.idea-production-workspace.brq .lfp-grid.is-youtube .lfp-col{justify-items:stretch;padding:0;background:transparent;border-radius:0}
+.idea-production-workspace.brq .lfp-grid.is-youtube .lfp-side{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:24px;align-items:start;padding-top:20px;border-top:1px solid var(--ipw-line)}
+.idea-production-workspace.brq .ipw-workspace.is-stacked{grid-template-columns:minmax(0,1fr)}
+.idea-production-workspace.brq .ytq{display:flex;gap:8px;overflow-x:auto;padding:14px 28px;border-bottom:1px solid var(--ipw-line)}
+.idea-production-workspace.brq .ytq button{flex:0 0 auto;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:8px 14px;border:0;border-radius:8px;background:#f2f2f2;color:#0f0f0f;font-size:13px;font-weight:600;cursor:pointer}
+.idea-production-workspace.brq .ytq button.is-on{background:#0f0f0f;color:#fff}

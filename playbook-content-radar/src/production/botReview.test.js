@@ -3,7 +3,7 @@ import {
   DERIVATIVE_KINDS, decisionBlock, derivativePayload, derivativeState, driveId, embedUrl, groupMedia, requestBlock, reviewPayload, safeHref,
   versionDiff, versionMedia, waitingNotice, youtubeId, decisionToast, REPOS_BOT, onePagerFiles, newsLine, nextStep, timelineLabel, returnedLabel, revisionNotice,
   materialTrack, airSlot, airLabel, monthGrid, phaseHint, wordDiff, kindLabel, downloadHref, feedFold, versionPosts, linkedinMedia, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, gifComment, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem,
-  tabLabel,
+  tabLabel, youtubePairs, youtubePickComment,
 } from './botReview.js';
 
 describe('links e embeds', () => {
@@ -772,5 +772,33 @@ describe('quando vai ao ar (Agendado e calendário)', () => {
   it('materialTrack agendado: diz quando vai ao ar, sem "material entregue"', () => {
     const t = materialTrack({ status: 'Agendado', scheduled_at: '2026-12-11T14:00:00+00:00', publishDate: '2026-12-11', material: { notion_url: 'https://x.notion.site/a', keyword: 'A', delivered_at: '2026-12-09T14:30:00Z' }, automation: { status: 'ligado' } });
     expect(t.headline.text).toBe('Agendado no Zernio: vai ao ar sex, 11/12 às 11:00.');
+  });
+});
+
+describe('capas do YouTube', () => {
+  const capa = (i) => ({ path: `items/x/v1/capa-${i}.jpg`, kind: 'image', role: 'cover_option', order: i });
+  const item = {
+    code: 'NI-0A1B2C3D', content_kind: 'capa_youtube', origin_bot: 'YouTube',
+    attachments: [capa(2), capa(1), capa(3)],
+    caption_options: ['Título um', 'Título dois', 'Título três'],
+  };
+
+  it('junta capa N com título N pela ordem', () => {
+    expect(youtubePairs(item).map((p) => [p.cover.path, p.title])).toEqual([
+      ['items/x/v1/capa-1.jpg', 'Título um'], ['items/x/v1/capa-2.jpg', 'Título dois'], ['items/x/v1/capa-3.jpg', 'Título três'],
+    ]);
+  });
+
+  it('o comentário leva a capa e o título; o título pode ser de outro par', () => {
+    expect(youtubePickComment(item, 'items/x/v1/capa-2.jpg')).toBe('Capa 2 com o título 2: "Título dois"');
+    expect(youtubePickComment(item, 'items/x/v1/capa-2.jpg', 2)).toBe('Capa 2 com o título 3: "Título três"');
+    expect(youtubePickComment(item, null)).toBe('');
+    expect(youtubePickComment({ ...item, content_kind: 'carrossel' }, 'items/x/v1/capa-2.jpg')).toBe('');
+  });
+
+  it('aprovado: o aviso manda baixar a capa, e a decisão vai direto ao bot YouTube', () => {
+    const when = new Date('2026-12-21T14:05:00-03:00');
+    expect(decisionToast('approve', item, when)).toMatch(/Baixe a capa e copie o título/);
+    expect(decisionToast('adjust', item, when, { YouTube: true })).toMatch(/O YouTube foi avisado agora/);
   });
 });
