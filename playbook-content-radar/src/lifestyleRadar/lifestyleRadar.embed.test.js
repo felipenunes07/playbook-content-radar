@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { postEmbed } from './lifestyleRadar.js';
+import { parseGuide, postEmbed } from './lifestyleRadar.js';
 
 describe('postEmbed', () => {
   it('monta o player oficial de cada rede a partir do link do post', () => {
@@ -20,5 +20,23 @@ describe('postEmbed', () => {
   it('link que não é de post não vira player', () => {
     expect(postEmbed({ platform: 'linkedin', post_url: 'https://www.linkedin.com/in/alguem/' })).toBeNull();
     expect(postEmbed({ platform: 'x', post_url: 'javascript:alert(1)' })).toBeNull();
+  });
+});
+
+describe('parseGuide', () => {
+  it('separa a ideia das partes do roteiro', () => {
+    expect(parseGuide('A cena do aluguel.\nFormato: câmera, 45 s\nAbre com: "Eu tinha: quase 30"\nVictor completa: o que ouviu')).toEqual({
+      idea: 'A cena do aluguel.',
+      steps: [
+        { label: 'Formato', text: 'câmera, 45 s' },
+        { label: 'Abre com', text: '"Eu tinha: quase 30"' },
+        { label: 'Victor completa', text: 'o que ouviu' },
+      ],
+    });
+  });
+
+  it('texto corrido antigo continua aparecendo inteiro', () => {
+    expect(parseGuide('Victor na mesa: fala do setup.')).toEqual({ idea: 'Victor na mesa: fala do setup.', steps: [] });
+    expect(parseGuide(null)).toEqual({ idea: '', steps: [] });
   });
 });

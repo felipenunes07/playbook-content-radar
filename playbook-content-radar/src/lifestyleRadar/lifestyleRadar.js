@@ -61,6 +61,24 @@ export function createLifestyleRadarApi(client) {
   };
 }
 
+const GUIDE_LABELS = ['Formato', 'Abre com', 'Conta', 'Mostra', 'Fecha com', 'História real', 'Victor completa'];
+/**
+ * "Como o Victor grava" vem em linhas: a primeira é a ideia, as outras são
+ * "Rótulo: texto". Linha sem rótulo conhecido continua a parte anterior.
+ */
+export function parseGuide(text) {
+  const [idea = '', ...rest] = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const steps = [];
+  let summary = idea;
+  for (const line of rest) {
+    const label = GUIDE_LABELS.find((l) => line.startsWith(`${l}:`));
+    if (label) steps.push({ label, text: line.slice(label.length + 1).trim() });
+    else if (steps.length) steps[steps.length - 1].text += ` ${line}`;
+    else summary += ` ${line}`;
+  }
+  return { idea: summary, steps };
+}
+
 /**
  * Player oficial do post (o mesmo "incorporar" de cada rede, sem login), para ver
  * o post dentro do hub. `tall`: vídeo vertical. Link que não é de post: null.
