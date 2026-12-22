@@ -25,3 +25,14 @@
   .ls-detail { grid-template-columns: 1fr; }
   .ls-embed { max-width: 380px; }
 }
+.ls-guide, .ls-page .yt-detail-comment { grid-column: 1 / -1; }
+.ls-guide > p { font-size: 15px; font-weight: 600; }
+.ls-guide dl { display: grid; gap: 10px; margin: 14px 0 0; }
+.ls-guide dl > div { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 12px; }
+.ls-guide dt { color: var(--yt-muted); font-size: 13px; font-weight: 600; line-height: 1.5; }
+.ls-guide dd { margin: 0; color: var(--yt-ink); font-size: 13px; line-height: 1.5; }
+.ls-guide .is-todo dt, .ls-guide .is-todo dd { font-weight: 700; }
+/* A tabela tem que caber sem rolar para o lado: voto e setinha sempre à vista. */
+.ls-page .yt-angle { min-width: 160px; }
+.ls-page .yt-table th, .ls-page .yt-table td { padding-left: 9px; padding-right: 9px; }
+@media (max-width: 760px) { .ls-guide dl > div { grid-template-columns: 1fr; gap: 2px; } }

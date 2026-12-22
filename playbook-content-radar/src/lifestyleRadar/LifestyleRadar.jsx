@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Archive, ArchiveRestore, ChevronDown, MessageSquare, Search, ThumbsDown, ThumbsUp } from 'lucide-react';
 import {
-  createLifestyleRadarApi, engagement, FILTERS, FORMAT_LABELS, formatCount, formatDay, matchesSearch, PLATFORM_LABELS, postEmbed, SORTS,
+  createLifestyleRadarApi, engagement, FILTERS, FORMAT_LABELS, formatCount, formatDay, matchesSearch, parseGuide, PLATFORM_LABELS, postEmbed, SORTS,
 } from './lifestyleRadar.js';
 import '../youtubeRadar/youtubeRadar.css';
 import './lifestyleRadar.css';
@@ -36,6 +36,7 @@ function Details({ idea, onComment, onStatus }) {
   };
   const archived = idea.status === 'arquivada';
   const embed = postEmbed(idea);
+  const guide = parseGuide(idea.proposed_angle);
   const network = PLATFORM_LABELS[idea.platform] || idea.platform;
   return (
     <tr className="yt-detail-row">
@@ -47,6 +48,20 @@ function Details({ idea, onComment, onStatus }) {
           </div>
         )}
         <div className="yt-detail">
+          <section className="ls-guide">
+            <h3>Como o Victor grava</h3>
+            <p>{guide.idea || 'O bot não mandou ângulo.'}</p>
+            {guide.steps.length > 0 && (
+              <dl>
+                {guide.steps.map((step) => (
+                  <div key={step.label} className={step.label === 'Victor completa' ? 'is-todo' : undefined}>
+                    <dt>{step.label}</dt>
+                    <dd>{step.text}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </section>
           <section>
             <h3>Gancho do post</h3>
             <p>{idea.hook || 'O bot não mandou o gancho.'}</p>
@@ -54,10 +69,6 @@ function Details({ idea, onComment, onStatus }) {
           <section>
             <h3>Por que viralizou</h3>
             <p>{idea.why_it_worked || 'O bot não explicou.'}</p>
-          </section>
-          <section>
-            <h3>Como o Victor grava</h3>
-            <p>{idea.proposed_angle || 'O bot não mandou ângulo.'}</p>
           </section>
           <section className="yt-detail-comment">
             <h3>Comentário para o bot</h3>
@@ -121,7 +132,7 @@ function IdeaRow({ idea, open, onToggle, onVote, onComment, onStatus }) {
           {idea.views != null && <div className="ls-eng"><small>{formatCount(idea.views)} views</small></div>}
         </td>
         <td className="yt-date" data-label="Publicado">{idea.published_at ? formatDay(idea.published_at) : '—'}</td>
-        <td className="yt-angle" data-label="Como o Victor grava"><span>{idea.proposed_angle || '—'}</span></td>
+        <td className="yt-angle" data-label="Como o Victor grava"><span>{parseGuide(idea.proposed_angle).idea || '—'}</span></td>
         <td data-label="Voto"><VoteButtons idea={idea} onVote={onVote} /></td>
         <td className="yt-toggle-cell">
           <button type="button" className="yt-toggle" aria-label={`Detalhes de ${idea.title}`} aria-expanded={open} onClick={onToggle}>
