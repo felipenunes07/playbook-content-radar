@@ -1151,7 +1151,7 @@ function App({ roomApiOverride = null, initialUser = null, linkedinRefsApiOverri
 
   return (
     <div className={user
-      ? `app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${theme === 'dark' ? ' theme-dark' : ''}${view === 'bot-review' || view === 'transacional' || view === 'fundo-funil' || view === 'cheat-sheet' || view === 'repositorios' || view === 'segundo-cerebro' || view === 'youtube' ? ' on-bot-review' : ''}${view === 'production' ? ' on-lead-magnet' : ''}${view === 'youtube-radar' || view === 'lifestyle-radar' ? ' on-youtube-radar' : ''}${view === 'creators' ? ' on-creators' : ''}`
+      ? `app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${theme === 'dark' ? ' theme-dark' : ''}${view === 'bot-review' || view === 'transacional' || view === 'fundo-funil' || view === 'cheat-sheet' || view === 'repositorios' || view === 'segundo-cerebro' || view === 'playbooklab' || view === 'youtube' ? ' on-bot-review' : ''}${view === 'production' ? ' on-lead-magnet' : ''}${view === 'youtube-radar' || view === 'lifestyle-radar' ? ' on-youtube-radar' : ''}${view === 'creators' ? ' on-creators' : ''}`
       : "app-shell-centered"}>
       {user && sidebarCollapsed && (
         <button
@@ -1432,6 +1432,11 @@ function App({ roomApiOverride = null, initialUser = null, linkedinRefsApiOverri
           {view === 'segundo-cerebro' && (
             <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando Segundo Cérebro...</div>}>
               <BotReviewQueue key="segundo-cerebro" api={roomApi} currentUser={user} page="segundo-cerebro" />
+            </React.Suspense>
+          )}
+          {view === 'playbooklab' && (
+            <React.Suspense fallback={<div style={{ minHeight: '60vh', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '13px' }}>Carregando PlaybookLab...</div>}>
+              <BotReviewQueue key="playbooklab" api={roomApi} currentUser={user} page="playbooklab" />
             </React.Suspense>
           )}
           {view === 'youtube' && (

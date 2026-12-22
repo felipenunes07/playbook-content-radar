@@ -26,6 +26,12 @@ export const APPROVED_MAX_LIMIT = 100;
 export const REPOS_BOT = 'Repositórios da Semana';
 /** Bot do curso de segundo cérebro: topo, meio e fundo de funil em post do LinkedIn, carrossel e roteiro. Página própria no hub. */
 export const SECOND_BRAIN_BOT = 'Segundo Cérebro';
+/**
+ * Bots do Instagram da Playbook Lab (página PlaybookLab no hub): a decisão vai só
+ * para o bot dono, e o Social Media não agenda nada deles (não é o Instagram do Victor).
+ */
+export const PLAYBOOKLAB_BOTS: readonly string[] = ['Reels Diagrama', 'Carrossel Noticia'];
+export const isPlaybookLabBot = (bot: string | null | undefined) => PLAYBOOKLAB_BOTS.includes(bot ?? '');
 /** Etapas do funil que o bot pode marcar no item (coluna funnel_stage). */
 export const FUNNEL_STAGES = ['topo', 'meio', 'fundo'] as const;
 export type FunnelStage = typeof FUNNEL_STAGES[number];
@@ -1281,8 +1287,9 @@ export async function handleInbox(
         // Roteiro é só texto: aprovado, vira Reels ou carrossel, não post.
         // Reels só sai com o dia escolhido no hub: quem decide o dia é o time, não o bot.
         // Repositórios da Semana também não: o bot dele posta na comunidade, não o Social Media.
+        // Nem os bots da Playbook Lab: o Instagram deles não é o do Victor.
         const approved = (await deps.listApproved(req.limit))
-          .filter((i) => i.content_kind !== 'roteiro' && i.origin_bot !== REPOS_BOT && (i.content_kind !== 'reels_editado' || i.publish_date));
+          .filter((i) => i.content_kind !== 'roteiro' && i.origin_bot !== REPOS_BOT && !isPlaybookLabBot(i.origin_bot) && (i.content_kind !== 'reels_editado' || i.publish_date));
         // Vídeo do Reels só sai para agendar com o material do Instagram Magnet pronto.
         const mats = deps.materials ? await deps.materials(approved.map((i) => i.id)) : null;
         const matOf = (id: string) => mats?.find((m) => m.item_id === id) ?? null;

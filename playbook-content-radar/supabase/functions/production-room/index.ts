@@ -226,6 +226,7 @@ function deps(): RoomDeps {
       if (filters.status) query = query.eq('status', filters.status);
       if (filters.content_kind) query = query.eq('content_kind', filters.content_kind);
       if (filters.origin_bot) query = query.eq('origin_bot', filters.origin_bot);
+      if (filters.origin_bots?.length) query = query.in('origin_bot', [...filters.origin_bots]);
       if (filters.platform) query = query.eq('platform', filters.platform);
       const { data, error } = await query.order('created_at', { ascending: false }).limit(limit);
       if (error) throw error;

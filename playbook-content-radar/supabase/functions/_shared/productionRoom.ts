@@ -6,7 +6,7 @@
 // logado no app como `reviewer`, e ele precisa estar em REVIEWERS.
 
 import {
-  BUCKET, CONTENT_KINDS, type EditNoteForBot, FUNNEL_STAGES, MAX_UPLOAD_BYTES, noteTime, notesForBot, REPOS_BOT, SECOND_BRAIN_BOT, type SentNoteRow, type StoredObject, UPLOAD_URL_TTL_SECONDS,
+  BUCKET, CONTENT_KINDS, type EditNoteForBot, FUNNEL_STAGES, isPlaybookLabBot, PLAYBOOKLAB_BOTS, MAX_UPLOAD_BYTES, noteTime, notesForBot, REPOS_BOT, SECOND_BRAIN_BOT, type SentNoteRow, type StoredObject, UPLOAD_URL_TTL_SECONDS,
   constantTimeEqual,
 } from './productionInbox.ts';
 import { ruleProblem, shouldAlert, type GaioRead, type RuleCheckRow, type RuleToCheck } from './gaioRule.ts';
@@ -82,6 +82,8 @@ export const YOUTUBE_COVER_KIND = 'capa_youtube';
 const OWN_PAGE_KINDS: readonly (string | null | undefined)[] = [LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, YOUTUBE_COVER_KIND];
 const hasOwnPage = (row: { content_kind: string | null }) => OWN_PAGE_KINDS.includes(row.content_kind);
 const isLinkedinPost = (row: { content_kind: string | null }) => row.content_kind === LINKEDIN_KIND || row.content_kind === LINKEDIN_FUNNEL_KIND;
+/** Página PlaybookLab: Instagram da Playbook Lab, com os bots de PLAYBOOKLAB_BOTS. */
+export const PLAYBOOKLAB_PAGE = 'playbooklab';
 type PageRow = { content_kind: string | null; origin_bot?: string | null; status?: string };
 /** Roteiro aprovado vai para a esteira dos vídeos (Gravação, Edição, Material) na página Instagram. */
 const inVideoLine = (row: PageRow) => row.content_kind === 'roteiro' && row.status === 'Aprovado';
@@ -90,6 +92,7 @@ const inVideoLine = (row: PageRow) => row.content_kind === 'roteiro' && row.stat
  * vem antes do LinkedIn: o post do LinkedIn dele mora na página dele.
  */
 const pageOf = (row: PageRow) => (row.origin_bot === SECOND_BRAIN_BOT && !inVideoLine(row) ? SECOND_BRAIN_BOT
+  : isPlaybookLabBot(row.origin_bot) ? PLAYBOOKLAB_PAGE
   : hasOwnPage(row) ? row.content_kind
   : row.origin_bot === REPOS_BOT ? REPOS_BOT : null);
 export const RECORDING_BOT = 'Reels Editor';
@@ -245,6 +248,8 @@ export type MaterialPayload = {
 };
 type Queue = typeof RECORDING_QUEUE | typeof EDIT_QUEUE | typeof MATERIAL_QUEUE | typeof RETURNED_QUEUE;
 export function queueOf(row: { id?: string; status: string; content_kind: string | null; origin_bot: string | null }, recorded: Set<string>): Queue | null {
+  // Reels da Playbook Lab não passa por Edição nem Material: fica no status dele.
+  if (isPlaybookLabBot(row.origin_bot)) return null;
   if (row.content_kind === RECORDING_KIND) {
     if (EDIT_STATUSES.includes(row.status)) return EDIT_QUEUE;
     return row.status === 'Aprovado' ? MATERIAL_QUEUE : null;
@@ -294,6 +299,10 @@ export type ListFilters = {
   queue?: Queue;
   /** Etapa do funil (página Segundo Cérebro). Filtrada aqui, não no banco. */
   funnel_stage?: string;
+  /** Página com vários bots (ex.: playbooklab). */
+  page?: string;
+  /** Bots da página; preenchido a partir de `page`, nunca pelo navegador. */
+  origin_bots?: readonly string[];
 };
 
 export type ReviewInput = {
@@ -394,7 +403,7 @@ export type RoomRequest =
 
 const ACTIONS = ['list', 'get', 'review', 'request_derivative', 'notify_request', 'recording_upload', 'request_recording', 'request_recording_link', 'reset_recording', 'reopen_edit', 'request_material', 'adjust_material', 'edit_material', 'request_schedule', 'set_publish_slot', 'cancel_publish_slot', 'approve_dm', 'adjust_dm', 'set_dm_autopilot', 'add_edit_note', 'edit_note_upload', 'delete_edit_note', 'send_edit_notes', 'news', 'edit', 'set_result', 'mark_published', 'unmark_published'];
 const FIELDS: Record<string, string[]> = {
-  list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue', 'funnel_stage'],
+  list: ['status', 'content_kind', 'origin_bot', 'platform', 'queue', 'funnel_stage', 'page'],
   get: ['id'],
   review: ['id', 'version', 'decision', 'comment', 'reviewer', 'cover_path'],
   request_derivative: ['item_id', 'target_kind', 'comment', 'reviewer'],
@@ -498,6 +507,8 @@ export function parseRoomRequest(body: unknown): RoomRequest {
     const platform = filter(body, 'platform', 40);
     const queue = filter(body, 'queue', 20, [RECORDING_QUEUE, EDIT_QUEUE, MATERIAL_QUEUE, RETURNED_QUEUE]);
     const stage = filter(body, 'funnel_stage', 10, FUNNEL_STAGES);
+    const page = filter(body, 'page', 20, [PLAYBOOKLAB_PAGE]);
+    if (page) Object.assign(filters, { page, origin_bots: PLAYBOOKLAB_BOTS });
     if (queue) filters.queue = queue as Queue;
     if (stage) filters.funnel_stage = stage;
     if (status) filters.status = status;
@@ -1487,7 +1498,7 @@ function withReturned(facets: ReturnType<typeof summarizeFacets>, returned: numb
 }
 
 async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse> {
-  const { queue, funnel_stage: stage, ...plain } = filters;
+  const { queue, funnel_stage: stage, page: pageKey, ...plain } = filters;
   const { status: _status, ...anyStatus } = plain;
   const query = queue === RECORDING_QUEUE ? { ...plain, status: 'Aprovado', content_kind: 'roteiro' }
     : queue === MATERIAL_QUEUE ? { ...plain, status: 'Aprovado', content_kind: RECORDING_KIND }
@@ -1500,7 +1511,7 @@ async function list(deps: RoomDeps, filters: ListFilters): Promise<RoomResponse>
   const withMaterial = new Set(materialIds);
   // Transacional, Fundo de funil, Repositórios da Semana e Revisão dos bots não se
   // misturam: cada página vê só o que é dela, e a Revisão dos bots, o resto.
-  const page = pageOf({ content_kind: plain.content_kind ?? null, origin_bot: plain.origin_bot });
+  const page = pageKey ?? pageOf({ content_kind: plain.content_kind ?? null, origin_bot: plain.origin_bot });
   const onPage = (r: PageRow & { funnel_stage?: string | null }) => pageOf(r) === page && (!stage || r.funnel_stage === stage);
   const facets = allFacets.filter(onPage);
   const view = recordingView(facets, recordedIds, resets);
@@ -1868,7 +1879,8 @@ async function review(deps: RoomDeps, input: ReviewInput): Promise<RoomResponse>
   } catch (error) {
     return reviewErrorToResponse(error);
   }
-  if (hasOwnPage(saved)) {
+  // Página própria (por tipo, ou PlaybookLab por bot): a decisão vai só para o bot dono.
+  if (hasOwnPage(saved) || isPlaybookLabBot(saved.origin_bot)) {
     const owner = saved.origin_bot;
     const payload = isLinkedinPost(saved) ? { ...decisionPayload(saved, input), ...chosenStyle(saved) } : decisionPayload(saved, input);
     const notified = owner ? { [owner]: await notifyBot(deps, owner, payload) } : {};

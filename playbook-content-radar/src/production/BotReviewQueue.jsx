@@ -16,7 +16,7 @@ import {
   canReview, chosenCover, coverOptions, decisionBlock, derivativePayload, derivativeState, draftChanged, editBlock, editPayload, embedUrl, formatDateTime, fileSizeLabel, formatDay, formatViews, groupMedia, hostLabel,
   isVerticalLink, kindLabel, mediaSrc, postMedia, referenceEmbed, referenceThumb, requestBlock, reviewPayload, safeHref, sortMedia, statusLabel, tabLabel, versionDiff, versionMedia, waitingNotice,
   PROGRESS_LABELS, RECORDING_KIND, RECORDING_MAX_BYTES, driveFileLink, recordingLinkPayload, recordingMime, recordingPayload, recordingProblem, decisionToast, newsLine, nextStep, readNewsSeen, timelineLabel, writeNewsSeen,
-  returnedLabel, RETURNED_QUEUE, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, YOUTUBE_KIND, youtubePickComment, onePagerFiles, optionLetter, sheetOptions, sheetPickComment, REPOS_BOT, SECOND_BRAIN_BOT, FUNNEL_STAGES, stageLabel, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, MEDIA_MAKERS, askImagesComment, askGifComment, gifComment,
+  returnedLabel, RETURNED_QUEUE, revisionNotice, LINKEDIN_KIND, LINKEDIN_FUNNEL_KIND, CHEAT_SHEET_KIND, YOUTUBE_KIND, youtubePickComment, onePagerFiles, optionLetter, sheetOptions, sheetPickComment, REPOS_BOT, SECOND_BRAIN_BOT, isPlaybookLabBot, FUNNEL_STAGES, stageLabel, isLinkedinKind, downloadHref, feedFold, versionPosts, linkedinMedia, isCoverOption, pinPoint, pinsComment, joinComment, VARIATIONS_COMMENT, MEDIA_MAKERS, askImagesComment, askGifComment, gifComment,
 } from './botReview.js';
 import DownloadButton from './DownloadButton.jsx';
 import { BOT_REVIEWERS } from '../teamConfig.js';
@@ -2707,7 +2707,7 @@ function BotReviewDetail({ id, api, currentUser, onDecided, onChanged, onOpenIte
   const isCheatSheet = item?.content_kind === CHEAT_SHEET_KIND;
   const isYoutube = item?.content_kind === YOUTUBE_KIND;
   // Agendar pelo hub no Zernio (sem bot) depois de aprovado.
-  const scheduler = item && api.schedulePublication && publishableKind(item.content_kind) && ['Aprovado', 'Agendado', 'Published'].includes(item.status)
+  const scheduler = item && api.schedulePublication && publishableKind(item.content_kind) && !isPlaybookLabBot(item.origin_bot) && ['Aprovado', 'Agendado', 'Published'].includes(item.status)
     ? <PublishScheduler key={`${item.id}-${item.status}`} item={item} api={api} currentUser={currentUser} onChanged={() => { load(); onChanged(); }} />
     : api.scheduleVideo && schedulesVideo(item)
       ? <VideoSchedule key={`${item.id}-${item.status}-${item.scheduled_at}`} item={item} api={api} currentUser={currentUser} onChanged={() => { load(); onChanged(); }} />
@@ -3167,6 +3167,13 @@ const PAGES = {
     linkedin: false, stages: true, scope: { origin_bot: SECOND_BRAIN_BOT }, eyebrow: 'Curso Segundo Cérebro', title: 'Segundo Cérebro',
     one: 'conteúdo aguarda', many: 'conteúdos aguardam', lead: 'Post e carrossel aprovados você agenda aqui mesmo. Roteiro aprovado vai para a Gravação, no Instagram.',
     emptyTitle: 'Nenhum conteúdo aqui', empty: 'Quando o bot entregar um conteúdo do curso, aparece aqui.',
+  },
+  // PlaybookLab: Reels Diagrama e Carrossel Noticia, para o Instagram da Playbook Lab.
+  // Só revisão: nada se agenda nem publica daqui.
+  playbooklab: {
+    linkedin: false, reviewOnly: true, scope: { page: 'playbooklab' }, eyebrow: 'Instagram da Playbook Lab', title: 'PlaybookLab',
+    one: 'post aguarda', many: 'posts aguardam', lead: 'Reels e carrosséis para o Instagram da Playbook Lab. Aqui só se aprova: nada é agendado nem publicado daqui.',
+    emptyTitle: 'Nenhum post aqui', empty: 'Quando o Reels Diagrama ou o Carrossel Noticia entregar, aparece aqui.',
   },
 };
 

@@ -78,6 +78,8 @@ const coverSvg = (i) => {
 };
 
 const ids = {
+  diagrama: 'dddddddd-0001-4ddd-8ddd-dddddddddddd',
+  noticia: 'dddddddd-0002-4ddd-8ddd-dddddddddddd',
   roteiro: '11111111-1111-4111-8111-111111111111',
   reels: '22222222-2222-4222-8222-222222222222',
   carrossel: '33333333-3333-4333-8333-333333333333',
@@ -287,6 +289,24 @@ function seed() {
       caption: 'Comenta CÉREBRO e eu te mando o link.',
       source_links: [{ url: 'https://cursosegundocerebro.playbooklab.com.br/', label: 'Curso Segundo Cérebro' }], inspiration: [], attachments: [],
     },
+    // PlaybookLab: os dois bots do Instagram da Playbook Lab.
+    {
+      id: ids.diagrama, code: 'RD-2026-12-22', content_kind: 'reels_editado', origin_bot: 'Reels Diagrama', title: 'RD - Como um agente de IA decide o próximo passo',
+      status: 'Aguardando Victor', platform: 'Instagram', version: 1, publish_date: null, created_at: ago(2), updated_at: ago(2), parent_id: null, script: null,
+      caption: 'Um agente de IA não "pensa": ele lê o pedido, escolhe uma ferramenta e confere o resultado. O diagrama mostra o ciclo inteiro.\n\nSalva para rever depois.',
+      source_links: [{ url: 'https://www.anthropic.com/engineering/building-effective-agents', label: 'Building effective agents' }], inspiration: [],
+      attachments: [
+        stored('items/rd/v1/final.mp4', MP4, { kind: 'video', mime: 'video/mp4', order: 0, width: 1080, height: 1920 }),
+        stored('items/rd/v1/capa.png', coverSvg(1), { kind: 'image', mime: 'image/png', order: 1, width: 1080, height: 1920 }),
+      ],
+    },
+    {
+      id: ids.noticia, code: 'CN-2026-12-22', content_kind: 'carrossel', origin_bot: 'Carrossel Noticia', title: 'CN - A notícia de IA da semana em 6 slides',
+      status: 'Aguardando Victor', platform: 'Instagram', version: 1, publish_date: null, created_at: ago(1), updated_at: ago(1), parent_id: null, script: null,
+      caption: 'O que mudou nesta semana e o que isso muda para quem usa IA no trabalho.\n\nQual slide te surpreendeu?',
+      source_links: [{ url: 'https://example.com/noticia', label: 'Fonte da notícia' }], inspiration: [],
+      attachments: Array.from({ length: 6 }, (_, i) => stored(`items/cn/v1/${i + 1}.png`, slide(i), { kind: 'image', mime: 'image/png', order: i, width: 1080, height: 1350 })),
+    },
     {
       id: ids.carrossel, code: 'C12', content_kind: 'carrossel', origin_bot: 'Carrossel Twitter', title: 'C12 - Cursor 3 em 7 slides',
       status: 'Aguardando Victor', platform: 'Instagram', version: 1, publish_date: '2026-12-12', created_at: ago(5), updated_at: ago(5), parent_id: null,
@@ -416,7 +436,7 @@ export function createDemoRoomApi() {
   const deps = {
     async listItems(filters) {
       return db.items
-        .filter((i) => i.origin_bot && Object.entries(filters).every(([k, v]) => i[k] === v))
+        .filter((i) => i.origin_bot && Object.entries(filters).every(([k, v]) => (k === 'origin_bots' ? v.includes(i.origin_bot) : i[k] === v)))
         .sort((a, b) => b.created_at.localeCompare(a.created_at));
     },
     async facetRows() { return db.items.filter((i) => i.origin_bot); },

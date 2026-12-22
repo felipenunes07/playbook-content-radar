@@ -24,6 +24,9 @@ export const LINKEDIN_FUNNEL_KIND = 'post_linkedin_fundo';
 export const REPOS_BOT = 'Repositórios da Semana';
 /** Bot do curso de segundo cérebro: topo, meio e fundo de funil em post do LinkedIn, carrossel e roteiro. Página própria (Segundo Cérebro). */
 export const SECOND_BRAIN_BOT = 'Segundo Cérebro';
+/** Bots do Instagram da Playbook Lab: página própria (PlaybookLab), sem agendar daqui nem passar pela fila do Victor. */
+export const PLAYBOOKLAB_BOTS = ['Reels Diagrama', 'Carrossel Noticia'];
+export const isPlaybookLabBot = (bot) => PLAYBOOKLAB_BOTS.includes(bot ?? '');
 /** Etapas do funil, na ordem: a etiqueta do cartão e o filtro da página Segundo Cérebro. */
 export const FUNNEL_STAGES = [
   { key: 'topo', label: 'Topo' },

@@ -214,6 +214,14 @@ describe('productionInbox: list_approved', () => {
     expect((res.body.items as Array<{ code: string }>).map((i) => i.code)).toEqual(['R03']);
   });
 
+  it('Reels Diagrama e Carrossel Noticia aprovados não entram: são do Instagram da Playbook Lab, não do Victor', async () => {
+    const rd: ApprovedItem = { ...approved[0], id: 'rd', code: 'RD-2026-12-22', origin_bot: 'Reels Diagrama' };
+    const cn: ApprovedItem = { ...approved[0], id: 'cn', code: 'CN-2026-12-22', content_kind: 'carrossel', origin_bot: 'Carrossel Noticia' };
+    const { deps } = fakeDeps({ approved: [rd, cn, approved[0]] });
+    const res = await call(deps, { action: 'list_approved' });
+    expect((res.body.items as Array<{ code: string }>).map((i) => i.code)).toEqual(['R03']);
+  });
+
   it('roteiro aprovado não entra: é só texto, não vai para o Instagram', async () => {
     const roteiro: ApprovedItem = { ...approved[1], id: 'r10', code: 'R10', content_kind: 'roteiro', attachments: [] };
     const { deps } = fakeDeps({ approved: [roteiro, approved[0]] });

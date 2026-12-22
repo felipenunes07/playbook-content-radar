@@ -2292,6 +2292,54 @@ describe('post transacional do LinkedIn', () => {
     });
   });
 
+  describe('PlaybookLab: Reels Diagrama e Carrossel Noticia numa página própria, pelo bot', () => {
+    const RD = 'Reels Diagrama';
+    const CN = 'Carrossel Noticia';
+    const diagrama = row({ id: 'b1b2c3d4-0000-4000-8000-000000000001', code: 'RD-2026-12-22', content_kind: 'reels_editado', origin_bot: RD, parent_id: null });
+    const noticia = row({ id: 'b1b2c3d4-0000-4000-8000-000000000002', code: 'CN-2026-12-22', content_kind: 'carrossel', origin_bot: CN, parent_id: null });
+    const aprovado = row({ id: 'b1b2c3d4-0000-4000-8000-000000000003', code: 'RD-2026-12-21', content_kind: 'reels_editado', origin_bot: RD, parent_id: null, status: 'Aprovado' });
+    const all = [reels, post(), diagrama, noticia, aprovado];
+    const deps = () => fakeDeps({ listItems: vi.fn(async () => all), facetRows: vi.fn(async () => all.map(facet)) });
+    const list = async (body: Record<string, unknown>) => {
+      const res = await call({ action: 'list', ...body }, deps());
+      return { codes: (res.body.items as any[]).map((i) => i.code), total: (res.body.facets as any).total };
+    };
+
+    it('a página PlaybookLab vê só os dois bots e pede ao banco só eles; a Revisão dos bots não vê nenhum', async () => {
+      expect((await list({ page: 'playbooklab' })).codes).toEqual(['RD-2026-12-22', 'CN-2026-12-22', 'RD-2026-12-21']);
+      const d = deps();
+      await call({ action: 'list', page: 'playbooklab' }, d);
+      expect((d.listItems as any).mock.calls[0][0]).toMatchObject({ origin_bots: [RD, CN] });
+      const revisao = (await list({})).codes;
+      expect(revisao).not.toContain('RD-2026-12-22');
+      expect(revisao).not.toContain('CN-2026-12-22');
+    });
+
+    it('Reels aprovado não entra na fila de Material nem da Edição', async () => {
+      expect((await list({ queue: 'material' })).codes).not.toContain('RD-2026-12-21');
+      expect((await list({ queue: 'edicao' })).codes).not.toContain('RD-2026-12-22');
+    });
+
+    it('página desconhecida é recusada', () => {
+      rejects({ action: 'list', page: 'qualquer' }, /page/);
+    });
+
+    it('a decisão acorda só o bot dono: nem Showrunner, nem Instagram Magnet, nem Social Media', async () => {
+      const hooks = {
+        ...HOOKS,
+        [RD]: { url: 'https://bots.example/rotinas/reels-diagrama', secret: 'whsec_' + btoa('segredo-do-reels-diagrama-1') },
+        [CN]: { url: 'https://bots.example/rotinas/carrossel-noticia', secret: 'whsec_' + btoa('segredo-do-carrossel-noticia') },
+      };
+      for (const [item, bot, url] of [[diagrama, RD, 'https://bots.example/rotinas/reels-diagrama'], [noticia, CN, 'https://bots.example/rotinas/carrossel-noticia']] as const) {
+        const d = fakeDeps({ webhooks: hooks, reviewItem: vi.fn(async () => ({ ...item, status: 'Aprovado' })) });
+        const res = await call({ action: 'review', id: item.id, version: 1, decision: 'approve', reviewer: 'Victor' }, d);
+        expect(res.status).toBe(200);
+        expect(res.body.notified).toEqual({ [bot]: true });
+        expect(urls(d)).toEqual([url]);
+      }
+    });
+  });
+
   describe('cheat sheet: página própria, fora da Revisão dos bots', () => {
     const cheat = (over: Partial<ItemRow> = {}) => post({ id: CHILD, code: 'CS01', content_kind: 'cheat_sheet', origin_bot: 'Cheat Sheet', title: 'One-on-one com o time de vendas', ...over });
 

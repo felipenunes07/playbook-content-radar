@@ -2547,3 +2547,37 @@ describe('página YouTube: 5 capas e 5 títulos do vídeo longo', () => {
     expect(await screen.findByText(/Baixe a capa e copie o título/)).toBeInTheDocument();
   });
 });
+describe('página PlaybookLab: Reels Diagrama e Carrossel Noticia, para o Instagram da Playbook Lab', () => {
+  const ID = '88888888-8888-4888-8888-888888888888';
+  const signed = (p) => `https://x.supabase.co/storage/v1/object/sign/bot-deliveries/${p}?token=t`;
+  const noticia = card({
+    id: ID, code: 'CN-2026-12-22', content_kind: 'carrossel', origin_bot: 'Carrossel Noticia', title: 'Notícia da semana em 6 slides',
+    platform: 'Instagram', version: 1, media_kind: 'image', media_count: 6, review_count: 0,
+  });
+  const SLIDES = Array.from({ length: 6 }, (_, i) => ({ kind: 'image', provider: 'storage', path: `items/cn/v1/${i + 1}.png`, order: i, signed_url: signed(`items/cn/v1/${i + 1}.png`) }));
+  const api = (item = {}, over = {}) => fakeApi({
+    list: vi.fn(async () => ({ ok: true, items: [noticia], facets: { counts: { 'Aguardando Victor': 1 }, total: 1, origin_bots: ['Carrossel Noticia'], platforms: ['Instagram'], content_kinds: ['carrossel'] } })),
+    get: vi.fn(async () => detail({ ...noticia, caption: 'Legenda da notícia', attachments: SLIDES, source_links: [{ url: 'https://exemplo.com/noticia', label: 'Fonte oficial' }], ...item })),
+    schedulePublication: vi.fn(),
+    ...over,
+  });
+
+  it('pede a página pelo nome, sem as abas Agendado e Publicado', async () => {
+    const a = api();
+    render(<BotReviewQueue api={a} currentUser="Victor" page="playbooklab" />);
+    expect(await screen.findByRole('heading', { name: 'PlaybookLab' })).toBeInTheDocument();
+    await waitFor(() => expect(a.list).toHaveBeenCalledWith({ status: 'Aguardando Victor', page: 'playbooklab' }));
+    const tabs = within(screen.getByRole('navigation', { name: 'Status' }));
+    expect(tabs.queryByRole('button', { name: /Agendado/ })).not.toBeInTheDocument();
+    expect(tabs.getByRole('button', { name: /Aprovado/ })).toBeInTheDocument();
+  });
+
+  it('mostra slides, legenda e fonte; aprovado não oferece agendar', async () => {
+    render(<BotReviewQueue api={api({ status: 'Aprovado' })} currentUser="Victor" page="playbooklab" />);
+    const article = await openCard('Notícia da semana em 6 slides');
+    expect(within(article).getByText('Legenda da notícia')).toBeInTheDocument();
+    expect(within(article).getByRole('link', { name: /Fonte oficial/ })).toHaveAttribute('href', 'https://exemplo.com/noticia');
+    expect(within(article).getAllByRole('img').length).toBeGreaterThanOrEqual(1);
+    expect(within(article).queryByRole('region', { name: 'Agendar publicação' })).not.toBeInTheDocument();
+  });
+});
